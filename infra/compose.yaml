@@ -1,0 +1,112 @@
+name: lanl-hdfs
+
+x-hadoop: &hadoop
+  image: ${HADOOP_IMAGE:?Load the repository .env first}
+  init: true
+  restart: unless-stopped
+  networks: [hdfs]
+  environment:
+    HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+    HADOOP_HEAPSIZE_MAX: "512"
+  entrypoint: ["/bin/bash", "/opt/lanl/start-hdfs.sh"]
+  stop_grace_period: 30s
+  mem_limit: 1g
+  cpus: 1.0
+  depends_on:
+    volume-init:
+      condition: service_completed_successfully
+
+services:
+  volume-init:
+    image: ${HADOOP_IMAGE:?Load the repository .env first}
+    user: "0:0"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        chown 1000:100 /volumes/name /volumes/dn1 /volumes/dn2 /volumes/dn3
+        chmod 750 /volumes/name /volumes/dn1 /volumes/dn2 /volumes/dn3
+    network_mode: none
+    mem_limit: 128m
+    volumes:
+      - namenode-data:/volumes/name
+      - datanode1-data:/volumes/dn1
+      - datanode2-data:/volumes/dn2
+      - datanode3-data:/volumes/dn3
+
+  namenode:
+    <<: *hadoop
+    hostname: namenode
+    command: ["namenode"]
+    mem_limit: 2g
+    environment:
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+      HADOOP_HEAPSIZE_MAX: "768"
+    ports:
+      - "127.0.0.1:9870:9870"
+    volumes:
+      - namenode-data:/data/name
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./start-hdfs.sh:/opt/lanl/start-hdfs.sh:ro
+      - type: bind
+        source: ${LANL_OUT:?Set LANL_OUT to the raw Parquet directory}
+        target: /input/raw
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:9870/jmx?qry=Hadoop:service=NameNode,name=NameNodeStatus"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  datanode1:
+    <<: *hadoop
+    hostname: datanode1
+    command: ["datanode"]
+    volumes:
+      - datanode1-data:/data/data
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./start-hdfs.sh:/opt/lanl/start-hdfs.sh:ro
+    healthcheck: &datanode-health
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:9864/jmx?qry=Hadoop:service=DataNode,name=DataNodeInfo"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  datanode2:
+    <<: *hadoop
+    hostname: datanode2
+    command: ["datanode"]
+    volumes:
+      - datanode2-data:/data/data
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./start-hdfs.sh:/opt/lanl/start-hdfs.sh:ro
+    healthcheck: *datanode-health
+
+  datanode3:
+    <<: *hadoop
+    hostname: datanode3
+    command: ["datanode"]
+    volumes:
+      - datanode3-data:/data/data
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./start-hdfs.sh:/opt/lanl/start-hdfs.sh:ro
+    healthcheck: *datanode-health
+
+networks:
+  # Only the NameNode web UI is published, on host loopback; RPC and DataNodes
+  # remain on this private bridge. An internal-only bridge suppresses host port
+  # publishing on Docker Desktop.
+  hdfs: {}
+
+volumes:
+  namenode-data:
+  datanode1-data:
+  datanode2-data:
+  datanode3-data:

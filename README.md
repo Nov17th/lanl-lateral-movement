@@ -1,7 +1,7 @@
 # Detecting lateral movement in the LANL dataset
 
-This repo holds the data pipeline, analysis and dashboard code. For now it contains the scripts
-that check whether the LANL dataset fits the project, and the reports from running them on the full data.
+This repo holds the data pipeline, analysis and dashboard code. It includes the dataset feasibility
+checks and reports, plus the local HDFS cluster and verified raw-data import tooling.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -20,6 +20,17 @@ conda create -n lanl python=3.11
 conda activate lanl
 pip install -r requirements.txt
 ```
+
+For TV2's local Python environment, external data paths and Docker/ARM64 setup,
+see [docs/tv2-setup.md](docs/tv2-setup.md).
+
+## HDFS
+
+The local cluster has one NameNode, three DataNodes and replication 2. Start it with
+`./infra/hdfs up -d --wait --wait-timeout 120`, then open the NameNode UI at
+[localhost:9870](http://localhost:9870/).
+See [docs/hdfs.md](docs/hdfs.md) for data import, checksum verification and shutdown commands.
+The [TV2 handoff](docs/tv2-handoff.md) explains the shared-store workflow and links to the Drive data.
 
 ## Running the checks
 
