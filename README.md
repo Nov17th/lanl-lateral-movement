@@ -24,7 +24,7 @@ pip install -r requirements.txt
 ## Running the checks
 
 `<gz>` is the folder with the downloaded `.txt.gz` files, `<out>` is where Parquet files and reports go
-(about 10 GB). Add `--memory-limit 14GB` on machines with 16 GB of RAM.
+(about 11 GB). Add `--memory-limit 14GB` on machines with 16 GB of RAM.
 
 ```
 python checks/lanl_check.py quick   --data-dir <gz> --out <out>
@@ -58,11 +58,11 @@ pipeline/    cleaning, integration, loading into HDFS
 analysis/    features, scoring, spread graph, evaluation
 dashboard/   Streamlit app, one module per view
 infra/       docker-compose for the HDFS cluster
-docs/        data dictionary, glossary
+docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
 ```
 
-Folders other than `checks/` and `reports/` are created when their first file goes in.
+Folders other than `checks/`, `docs/` and `reports/` are created when their first file goes in.
 
 ## Reports
 
