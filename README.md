@@ -5,6 +5,21 @@ that check whether the LANL dataset fits the project, and the reports from runni
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Project and team scope
+
+The proposed project helps SOC staff investigate lateral movement in LANL authentication and network logs. It combines a data management pipeline, interpretable anomaly analysis and a local dashboard: analysts move from a ranked alert to an entity profile and a spread graph; SOC leads use evaluation views to choose an alert threshold. The LANL direction remains subject to team and instructor approval in the [master plan](docs/master_plan.md).
+
+| Member | Planned ownership |
+|---|---|
+| TV1 | Domain, project coordination, spread graph and Q4 validation |
+| TV2 | HDFS, network rhythm and scaling (V1, V9) |
+| TV3 | Cleaning, integration and data quality (V8), source-host fan-out |
+| TV4 | Features, scoring, alert ranking and threshold evaluation (V3, V7) |
+| **TV5** | **Dashboard framework and shared style, Q2 heatmap and entity profile (V2, V4), app integration and visualization review** |
+| TV6 | Process data, machine clusters and optional ML (V6, process tab and V7 extension) |
+
+TV5's staged tasks, interfaces and handoffs are in the [TV5 work plan](docs/tv5_plan.md). The master plan remains the authority for team scope and deadlines. Dashboard and pipeline components described there are planned; the current repository primarily contains data-check scripts and reports.
+
 ## Data
 
 [Comprehensive, Multi-Source Cyber-Security Events](https://csr.lanl.gov/data/cyber1/) from Los Alamos
@@ -20,6 +35,11 @@ conda create -n lanl python=3.11
 conda activate lanl
 pip install -r requirements.txt
 ```
+
+For the dashboard prototype, also install `requirements-dashboard.txt` and run
+`python -m streamlit run dashboard/app.py` from the repository root. It uses synthetic
+data for the example, V2 heatmap and V4 profile, and contains placeholders for the remaining views. See the [dashboard usage guide](docs/migration_docs/dashboard_usage.md)
+and [integration assumptions](docs/migration_docs/assumptions.md).
 
 ## Running the checks
 
@@ -62,7 +82,7 @@ docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
 ```
 
-Folders other than `checks/`, `docs/` and `reports/` are created when their first file goes in.
+Folders other than `checks/`, `dashboard/`, `docs/` and `reports/` are created when their first file goes in.
 
 ## Reports
 
