@@ -136,24 +136,24 @@ learn the answer from it; join `redteam` only when evaluating.
 | `src_comp` | VARCHAR | Host the logon started from |
 | `dst_comp` | VARCHAR | Host logged on to |
 | `is_local` | BOOLEAN | `src_comp = dst_comp` (47,998 edges, 23.5M logons); keep them out of lateral-movement counts |
-| `first_time` | BIGINT | Second of the first logon by this user from this source host to this destination host |
+| `first_time` | BIGINT | Second of the first logon on this (user, source, destination) path. A "new edge" in this project is the first logon of a user to a host from any source: take `min(first_time)` per (`src_user`, `dst_comp`) |
 | `first_day` | BIGINT | Day of `first_time` |
 | `last_day` | BIGINT | Day of the last logon |
 | `n_days` | BIGINT | Number of days with at least one logon on this edge |
 | `n_logon` | BIGINT | Number of logons (sums to 124,409,154 = all `LogOn` rows of the clean layer) |
 | `n_ntlm` | BIGINT | Of those, logons with `auth_type = NTLM` (70,220 edges have at least one); use it to report results with and without NTLM |
 
-**New edge: group first.** The project counts a new edge per (user, destination host), as in the glossary and the
-plan: the first time a user reaches a host from any source. One row of `edge` is narrower (one source host), so
-counting its rows gives about 9 times more new edges. Use
-`SELECT src_user, dst_comp, min(first_time) AS first_time FROM edge WHERE NOT is_local GROUP BY ALL`: the median is
+**New edge: group first.** Counting the rows of `edge` gives about 9 times more new edges, because one row is a single
+source host. Grouped per (`src_user`, `dst_comp`) without local logons
+(`SELECT src_user, dst_comp, min(first_time) AS first_time FROM edge WHERE NOT is_local GROUP BY ALL`), the median is
 about 650 new edges per day from day 4 and about 1,100 on days 4..30, the plan's figures.
 
 **User = `src_user`.** On 1,110,301 clean `LogOn` rows `dst_user` differs from `src_user`; only 3,152 of them are remote
 logons, and every red team step has `src_user = dst_user`.
 
 `edge_day` is the same table per day (3,779,984 rows): it has `day` and `last_time` (the first and last logon of that
-day) instead of `first_day`, `last_day` and `n_days`. Use it for "new edges per day".
+day) instead of `first_day`, `last_day` and `n_days`. For "new edges per day", group by (`src_user`, `dst_comp`)
+first, as above.
 
 ### host_day: one host on one day (482,894 rows)
 
@@ -245,7 +245,7 @@ Same 10 columns as raw. Four steps, one SQL file each in `pipeline/clean/`, each
 | Step | File | Rule | Rows after (58 days) |
 |---|---|---|---|
 | 0 | - | Raw | 1,051,430,459 |
-| 1 | `auth_01_filter_human.sql` | Keep `Success` only; drop machine accounts (`...$`), SYSTEM, LOCAL SERVICE, NETWORK SERVICE, ANONYMOUS LOGON and user `?` in `src_user` (same as `HUMAN_OK`). Failed events of human accounts (9,831,543, of which 1,476,135 `LogOn`) stay in raw only: read raw `auth` for failure ratios | 331,860,902 |
+| 1 | `auth_01_filter_human.sql` | Keep `Success` only; drop machine accounts (`...$`), SYSTEM, LOCAL SERVICE, NETWORK SERVICE, ANONYMOUS LOGON and user `?` in `src_user` (same as `HUMAN_OK`). Failed events of human accounts (9,831,543, of which 1,476,135 `LogOn`) stay in raw only (see below) | 331,860,902 |
 | 2 | `auth_02_na_by_event.sql` | `?` in `auth_type` / `logon_type` becomes `N/A` unless the event is `LogOn` | 331,860,902 (values change, rows do not) |
 | 3 | `auth_03_merge_auth_type.sql` | Merge truncated `MICROSOFT_AUTHENTICATION_PACKAGE_V1_0` spellings; a one-character `auth_type` becomes `?` | 331,860,902 (values change, rows do not) |
 | 4 | `auth_04_dedupe.sql` | Drop rows identical in every column (none found) | 331,860,902 |
@@ -254,6 +254,9 @@ Result: 68.4% of raw rows removed (all in step 1), 0 duplicates, 0 failures, 0 m
 3 `LogOn` rows with `?` (1 in `auth_type`, 2 in `logon_type`). `dst_user` can still be a machine account.
 Check it with `python pipeline/check_clean.py --out <LANL_OUT>`: it recomputes the clean layer from raw auth and also
 checks `?`, NULL, `time`/`day` and duplicates in `flows`, `dns`, `proc` and `redteam`.
+Failed logons stay in raw only. For failure rates read raw `auth` with
+`outcome = 'Fail' AND NOT NOISE_USER_SQL` (`checks/lanl_check.py`); `HUMAN_OK` keeps successes only, so it returns
+no failed logon.
 
 ## Curated layer
 
