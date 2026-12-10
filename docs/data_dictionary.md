@@ -243,8 +243,9 @@ Same 10 columns as raw. Four steps, one SQL file each in `pipeline/clean/`, each
 
 Result: 68.4% of raw rows removed (all in step 1), 0 duplicates, 0 failures, 0 machine or system accounts in `src_user`,
 3 `LogOn` rows with `?` (1 in `auth_type`, 2 in `logon_type`). `dst_user` can still be a machine account.
-Failed logons stay in raw only: for failure rates, read raw `auth` with the same account filter (`HUMAN_OK` in
-`checks/lanl_check.py`).
+Failed logons stay in raw only. Read them from raw `auth` with `outcome = 'Fail' AND NOT NOISE_USER_SQL`
+(`checks/lanl_check.py`); for a failure rate, divide by the rows that pass `NOT NOISE_USER_SQL` (both outcomes).
+Do not use `HUMAN_OK` here: it keeps `Success` only.
 
 ## Curated layer
 
