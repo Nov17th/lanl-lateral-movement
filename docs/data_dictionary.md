@@ -135,7 +135,7 @@ learn the answer from it; join `redteam` only when evaluating.
 | `src_comp` | VARCHAR | Host the logon started from |
 | `dst_comp` | VARCHAR | Host logged on to |
 | `is_local` | BOOLEAN | `src_comp = dst_comp` (47,998 edges, 23.5M logons); keep them out of lateral-movement counts |
-| `first_time` | BIGINT | Second of the first logon on this edge. "New edge" = the first time a user reaches a host |
+| `first_time` | BIGINT | Second of the first logon on this (user, source, destination) path. A "new edge" in this project is the first logon of a user to a host from any source: take `min(first_time)` per (`src_user`, `dst_comp`) |
 | `first_day` | BIGINT | Day of `first_time` |
 | `last_day` | BIGINT | Day of the last logon |
 | `n_days` | BIGINT | Number of days with at least one logon on this edge |
@@ -143,7 +143,8 @@ learn the answer from it; join `redteam` only when evaluating.
 | `n_ntlm` | BIGINT | Of those, logons with `auth_type = NTLM` (70,220 edges have at least one); use it to report results with and without NTLM |
 
 `edge_day` is the same table per day (3,779,984 rows): it has `day` and `last_time` (the first and last logon of that
-day) instead of `first_day`, `last_day` and `n_days`. Use it for "new edges per day".
+day) instead of `first_day`, `last_day` and `n_days`. For "new edges per day", group by (`src_user`, `dst_comp`)
+first, as above.
 
 ### host_day: one host on one day (482,894 rows)
 
@@ -242,6 +243,8 @@ Same 10 columns as raw. Four steps, one SQL file each in `pipeline/clean/`, each
 
 Result: 68.4% of raw rows removed (all in step 1), 0 duplicates, 0 failures, 0 machine or system accounts in `src_user`,
 3 `LogOn` rows with `?` (1 in `auth_type`, 2 in `logon_type`). `dst_user` can still be a machine account.
+Failed logons stay in raw only: for failure rates, read raw `auth` with the same account filter (`HUMAN_OK` in
+`checks/lanl_check.py`).
 
 ## Curated layer
 

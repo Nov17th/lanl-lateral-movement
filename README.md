@@ -53,6 +53,22 @@ python checks/lanl_spread_check.py --out <out>
 `report_convert.md`, so keep a copy of the earlier report first.
 `lanl_spread_check.py` also writes row-level files to `<out>/spread/`; they stay outside the repo like the Parquet data.
 
+## Building the clean and curated layers
+
+The clean layer keeps successful logons of people from raw auth, marks `?` as N/A where the field does not apply,
+merges truncated authentication types and drops duplicate rows (`pipeline/clean/`). The curated layer builds the
+edge, host-day, user and host tables from the clean `LogOn` events and the raw flows (`pipeline/curated/`).
+
+```
+python pipeline/run_clean_auth.py --out <out> --memory-limit 14GB --stats reports/clean/auth_clean_by_day.csv
+python pipeline/run_curated.py    --out <out> --memory-limit 14GB --stats reports/curated/curated_by_day.csv
+python pipeline/check_curated.py  --out <out>
+```
+
+They write `<out>/clean/auth/` and `<out>/curated/`. Tables and columns are described in
+[docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
+auth if needed.
+
 ## Layout
 
 ```
@@ -65,7 +81,7 @@ docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
 ```
 
-Folders other than `checks/`, `docs/` and `reports/` are created when their first file goes in.
+Folders other than `checks/`, `docs/`, `pipeline/` and `reports/` are created when their first file goes in.
 
 ## Reports
 

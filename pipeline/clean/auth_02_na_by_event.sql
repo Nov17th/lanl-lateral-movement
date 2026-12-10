@@ -1,8 +1,8 @@
 -- Step 2 of 4: turn "?" into N/A where the field does not apply to the event type.
 --
--- Why: "?" does not always mean missing. Only LogOn events carry an authentication type and a logon type.
--- For every other event (LogOff, TGS, TGT, AuthMap, ScreenLock, ScreenUnlock) the "?" is 100% of rows,
--- so it means "not applicable". Checked on day 1: LogOn has "?" in only 0.07% of rows (real gaps).
+-- Why: "?" does not always mean missing. Outside LogOn, auth_type is "?" on 100% of rows, and logon_type is "?"
+-- on 100% of TGS, TGT, AuthMap, ScreenLock and ScreenUnlock rows (LogOff rows do carry a logon type). There "?"
+-- means "not applicable". On LogOn rows "?" is rare (0.02% of raw rows over 58 days): real gaps.
 --
 -- Rule: "?" outside LogOn -> 'N/A'.  "?" inside LogOn stays "?" and is counted as truly missing.
 
