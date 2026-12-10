@@ -1,0 +1,44 @@
+{
+  "snapshot_date": "2026-12-10",
+  "iana_services": {
+    "url": "https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv",
+    "sha256": "c4347af15b8942eb52d0ae8a4fb9eb337c309fe8c2d73ddab266051d4ee4fb4c"
+  },
+  "iana_protocols": {
+    "url": "https://www.iana.org/assignments/protocol-numbers/protocol-numbers-1.csv",
+    "sha256": "ba37fe0a4e01e45fe172f212ade37b908f4d56bbab0be9a97423bcfb9b8271a9"
+  },
+  "microsoft_logon_types": {
+    "url": "https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4624",
+    "method": "documented IDs/names with concise paraphrases"
+  },
+  "project_markers": {
+    "path": "pipeline/clean/auth_02_na_by_event.sql",
+    "values": [
+      "?",
+      "N/A"
+    ]
+  },
+  "scope": {
+    "numeric_ports": 331,
+    "transports": [
+      "tcp",
+      "udp"
+    ],
+    "note": "Numeric port vocabulary plus Windows background ports; no anonymized ID decoding"
+  },
+  "files": {
+    "ports_iana.csv": {
+      "rows": 662,
+      "sha256": "aafa17a27eebb4dd44f981bdb7f7ce5fc77f2f5b3a85cfcb0902b66c546083ca"
+    },
+    "ip_protocols.csv": {
+      "rows": 4,
+      "sha256": "5265d7720a7f6a73ef8c09366f48e0e8b26e291b2c234c787539516c9c72fcbb"
+    },
+    "logon_types.csv": {
+      "rows": 14,
+      "sha256": "8c985da3011e24e8ae187a251637c1ea59079054a7ef025ae067eaf2029e0ba7"
+    }
+  }
+}

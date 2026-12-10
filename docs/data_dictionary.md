@@ -72,6 +72,9 @@ All numbers below were computed from the converted Parquet data (raw), from the 
 `CachedInteractive`, `?` (147,250,039 raw rows), `N/A` (clean layer only, 68,000,220 rows). `Service` and `Batch` are
 usually not people.
 
+For the exact text-to-Windows-ID reference and contextual `?`/`N/A` handling,
+see [TV2's logon-type lookup](reference-lookups.md#logon-type).
+
 ## flows: one network flow (5 columns of traffic plus keys, 10 columns)
 
 | Column | Type | Meaning | Values / example |
@@ -88,6 +91,11 @@ usually not people.
 | `day` | BIGINT | Day | `1` |
 
 Ports are text because of the `N<k>` values. SMB is port 445 and 139, RPC is port 135, LDAP is 389.
+
+For protocol-aware candidate service names, use [TV2's port reference](reference-lookups.md#port-lookup).
+Keep anonymized tokens unchanged; a registered port name does not establish
+the actual application. The storage locations, owners and lineage are indexed
+in the [README catalog](../README.md#data-catalog).
 
 ## dns: one name lookup (4 columns)
 
