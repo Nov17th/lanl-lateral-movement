@@ -1,0 +1,85 @@
+# Feature specification (TV4)
+
+Feature definitions for anomaly scoring (Q2, Q3), alert triage (V3), threshold evaluation (Q6, V7), and downstream Isolation Forest modelling (TV6). Every feature group is traced back to the data checks in [`reports/data_check/`](../reports/data_check/) and terms in [`docs/glossary.md`](glossary.md).
+
+## 1. Evidence from data checks (D6 and follow-ups)
+
+| Finding | Measured value | Design decision |
+|---|---|---|
+| **D6 new-edge lift** | Red team 29.6% vs normal 0.07% (**426.7x** lift after 3-day warm-up) | Include first-seen edge counts (`n_new_user_dst`, `n_new_src_dst`, `n_new_user_src`) as core signals |
+| **P1 / M3 reused pairs** | 129/440 red team `(user, host)` pairs existed before red team use; ordinary activity still produces median 649 new remote edges/day (1,094/day on days 4–30) | New edges alone are insufficient: combine with hourly burst counts (`n_logon_success`, `n_dst_hosts`) and target rarity; evaluate recall per `user-day` and per event, not only new edges |
+| **M2 target-host rarity** | Target-host rarity ranks red team new edges at median **6.0%** (78.2% in top 10%), far stronger than ALS (23.3%) | Compute causal target-host rarity (`max_dst_rarity`, `sum_new_dst_rarity`) using only history strictly before day `d` |
+| **D7 NTLM bias** | Red team 100% NTLM vs 3% normal (all human auth events); floor rule `new edge + NTLM` gives 158 alerts/day | **Never pre-filter on NTLM.** Tag NTLM features under ablation group `ntlm` so Q6/V7 always report both `full` and `no_ntlm` |
+| **D7 4 source hosts** | `C17693` accounts for 701/749 labelled events | **Never use host IDs as features.** Tag behavioural source-host feature (`max_src_distinct_users`) under ablation group `srchost` |
+| **F1 `?` by event type** | `?` in `auth_type`/`logon_type` is 100% N/A outside `LogOn`, and only 0.0194% (~90k rows) truly missing inside `LogOn`; 12 truncated variants of `MICROSOFT_AUTHENTICATION_PACKAGE_V1_0` exist | Compute auth/logon-type features strictly on `auth_orient = 'LogOn'` and normalize `auth_type LIKE 'MICROSOFT_AUTHENTICA%'` |
+| **D5 human accounts** | 67.5% of auth rows are machine (`$`) or system accounts; 27/749 red team events use local human accounts `U<N>@C<N>` | Filter with `NOT NOISE_USER_SQL` (same rule as `checks/lanl_check.py`); **never restrict to `@DOM1` only** |
+| **D4 / Round 9 timing** | 24h ACF = 0.70, 7d ACF = 0.71; busiest relative hours are 8–14; `C17693` ran mainly during working hours (6.6–23.1h) | Use a 7-day rolling baseline; keep `is_off_hours` (outside 8–17) tagged under ablation group `offhours` to verify its limited impact in Q6 |
+| **C6 user-hour table size** | 6,470,013 human `LogOn` user-hour rows (282 red team = 0.0044%) | Aggregate at `(user_id, day, hour_of_day)` and `(dst_comp, day, hour_of_day)` in pure ANSI SQL (DuckDB + Spark SQL compatible) |
+
+## 2. Hygiene and anti-leakage rules
+
+1. **Event scope:** `auth_orient = 'LogOn'`, remote logons (`src_comp <> dst_comp`), human accounts (`NOT NOISE_USER_SQL` from `checks/lanl_check.py`, keeping both `U<N>@DOM*` and `U<N>@C*`).
+2. **Time mapping:** `day = FLOOR((time - 1) / 86400) + 1` (`1..58`), `hour_of_day = FLOOR(((time - 1) % 86400) / 3600)` (`0..23`), `hour_bin = FLOOR((time - 1) / 3600)` (`0..1391`).
+3. **Causal rarity (no future leakage):** `prev_users_on_dst` (and `prev_users_on_host`) counts distinct users that logged on to that host on days strictly `< day` (`day - 1` and earlier). Never use 58-day global counts.
+4. **Causal baselines:** Anomaly scoring (TV4 b3) compares each entity only against its own rolling 7-day past window `[d - 7, d - 1]`. Days 1–3 are marked `is_eval_day = False` (warm-up; 25/749 = 3.3% red team events fall in days 2–3).
+5. **SQL portability:** Feature SQL is written in standard ANSI SQL without DuckDB-only syntax (`QUALIFY`, `ARG_MAX`, `FILTER (WHERE ...)`, `LIST()`) so TV2 can re-run it on Spark SQL for V9.
+
+## 3. Table 1: `features_user_hour`
+
+Primary key: `(user_id, day, hour_of_day)` (with monotonic `hour_bin`). Consumed by TV4 b3 (Q2/Q6 scoring) and TV6 b3 (Isolation Forest).
+
+| Column | Type | Group | Ablation tag | Formula / definition |
+|---|---|---|---|---|
+| `user_id` | `VARCHAR` | key | — | Human account (`src_user`, e.g. `U1653@DOM1`, `U12@C3388`) |
+| `day` | `INTEGER` | key | — | Relative day `1..58` |
+| `hour_of_day` | `INTEGER` | key | — | Relative hour `0..23` |
+| `hour_bin` | `INTEGER` | key | — | Continuous hour index `0..1391` |
+| `n_logon_success` | `INTEGER` | burst | `base` | Successful remote `LogOn` count in the hour |
+| `n_dst_hosts` | `INTEGER` | burst | `base` | Distinct `dst_comp` reached in the hour |
+| `n_new_user_dst` | `INTEGER` | new_edge | `base` | Distinct `(user_id, dst_comp)` first seen in this `hour_bin` |
+| `n_new_src_dst` | `INTEGER` | new_edge | `base` | Distinct `(src_comp, dst_comp)` first seen in this `hour_bin` |
+| `n_new_user_src` | `INTEGER` | new_edge | `base` | Distinct `(user_id, src_comp)` first seen in this `hour_bin` |
+| `max_dst_rarity` | `DOUBLE` | rarity | `base` | `MAX(1.0 / (1.0 + prev_users_on_dst))` across targets in the hour |
+| `sum_new_dst_rarity` | `DOUBLE` | rarity | `base` | `SUM(1.0 / (1.0 + prev_users_on_dst))` over new `(user_id, dst_comp)` edges in the hour |
+| `n_logon_fail` | `INTEGER` | failure | `base` | Failed remote `LogOn` count in the hour |
+| `fail_ratio` | `DOUBLE` | failure | `base` | `n_logon_fail / (n_logon_success + n_logon_fail)` |
+| `network_logon_ratio` | `DOUBLE` | auth_type | `base` | Share of successful `LogOn` rows with `logon_type = 'Network'` |
+| `ntlm_ratio` | `DOUBLE` | auth_type | `ntlm` | Share of successful `LogOn` rows with `auth_type = 'NTLM'` |
+| `n_ntlm_new_edges` | `INTEGER` | auth_type | `ntlm` | Distinct new `(user_id, dst_comp)` edges authenticated via `NTLM` |
+| `is_off_hours` | `TINYINT` | timing | `offhours` | `1` if `hour_of_day < 8 OR hour_of_day >= 18`, else `0` |
+| `max_src_distinct_users` | `INTEGER` | source_host | `srchost` | Max daily distinct human users logging out of the user's `src_comp` on that `day` |
+| `primary_src_comp` | `VARCHAR` | context | — | Dominant `src_comp` in the hour (for V3, TV3 Q5 join, and explanations; never scored) |
+| `top_dst_comp` | `VARCHAR` | context | — | Rarest / new `dst_comp` in the hour (for V3 explanations and TV6 `proc` join; never scored) |
+
+## 4. Table 2: `features_host_hour`
+
+Primary key: `(dst_comp, day, hour_of_day)` (with `hour_bin`). Consumed by TV4 b3 for **Q3** (*"Which hosts suddenly receive logons from unfamiliar accounts?"*).
+
+| Column | Type | Group | Ablation tag | Formula / definition |
+|---|---|---|---|---|
+| `dst_comp` | `VARCHAR` | key | — | Target host receiving remote human `LogOn` |
+| `day` | `INTEGER` | key | — | Relative day `1..58` |
+| `hour_of_day` | `INTEGER` | key | — | Relative hour `0..23` |
+| `hour_bin` | `INTEGER` | key | — | Continuous hour index `0..1391` |
+| `n_new_users_to_host` | `INTEGER` | unfamiliar_user | `base` | Distinct users logging on to `dst_comp` for the first time in this `hour_bin` |
+| `new_user_ratio` | `DOUBLE` | unfamiliar_user | `base` | `n_new_users_to_host / n_distinct_users_to_host` |
+| `n_distinct_users_to_host` | `INTEGER` | host_volume | `base` | Total distinct human users logging on to `dst_comp` in the hour |
+| `n_distinct_src_comps` | `INTEGER` | host_volume | `base` | Total distinct source hosts connecting to `dst_comp` in the hour |
+| `prev_users_on_host` | `INTEGER` | host_rarity | `base` | Cumulative distinct users on `dst_comp` on days `< day` |
+| `host_ntlm_ratio` | `DOUBLE` | auth_type | `ntlm` | Share of successful `LogOn` rows into `dst_comp` using `NTLM` |
+| `sample_new_user` | `VARCHAR` | context | — | Representative new user for V3 Q3 reason text (never scored) |
+
+## 5. Ablation configurations for Q6
+
+| Config name | Included ablation tags | Purpose in Q6 / V7 |
+|---|---|---|
+| `full` | `base`, `ntlm`, `offhours`, `srchost` | Primary statistical score |
+| `no_ntlm` | `base`, `offhours`, `srchost` | Mandatory NTLM bias control (D7) |
+| `no_offhours` | `base`, `ntlm`, `srchost` | Measures off-hours contribution (Round 9) |
+| `no_srchost` | `base`, `ntlm`, `offhours` | Controls for 4-source-host concentration (D7) |
+
+## 6. Schema contract with teammates
+
+- **From TV3 (`pipeline/`, clean & curated):** TV4 reads through a single SQL source view (`v_auth_human_remote`). As long as TV3 preserves `time, day, src_user, src_comp, dst_comp, auth_type, logon_type, auth_orient, outcome` (and keeps `U<N>@C<N>`), switching from raw to clean/curated is a one-line path change.
+- **To TV6 (`features_user_hour.parquet`):** Exported to `$LANL_OUT/tv4/features_user_hour.parquet` with exact column names above so TV6 b3 can join `proc` new-process features on `(top_dst_comp, day, hour_of_day)` and run Isolation Forest on `analysis.feature_spec.get_feature_names("user_hour", ablation="no_ntlm")` or `"full"`.
+- **Programmatic registry:** Maintained in [`analysis/feature_spec.py`](../analysis/feature_spec.py).
