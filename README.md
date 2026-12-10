@@ -35,6 +35,7 @@ python checks/lanl_followup.py    --out <out>
 python checks/lanl_lead_check.py  --out <out>
 python checks/lanl_check.py convert --only proc --data-dir <gz> --out <out>
 python checks/lanl_proc_check.py  --out <out>
+python checks/lanl_spread_check.py --out <out>
 ```
 
 | Script | What it checks | Writes |
@@ -46,9 +47,11 @@ python checks/lanl_proc_check.py  --out <out>
 | `lanl_followup.py` | What `?` means per event type; how much of the main attacker host's activity the labels cover | `report_followup.md`, `attacker_host_by_day.csv` |
 | `lanl_lead_check.py` | Per-day timing of one source host, to rule out day-boundary artifacts | prints to the console |
 | `lanl_proc_check.py` | Process data per day and host; whether red team logons are followed by process starts on the target (any, under the same account, new to the host) compared with normal logons; size of the user-hour table for the model | `report_proc.md`, `proc_coverage_by_day.csv` |
+| `lanl_spread_check.py` | Prototype of the Q4 spread tree: from the main red team source host, follow remote logons hop by hop and compare the hosts reached with the labels, for several depths, time windows and new-edge filters | `report_spread.md`, `spread_summary.csv` |
 
 `convert` takes about 17 minutes on a laptop and skips proc. `convert --only proc` adds it and rewrites
 `report_convert.md`, so keep a copy of the earlier report first.
+`lanl_spread_check.py` also writes row-level files to `<out>/spread/`; they stay outside the repo like the Parquet data.
 
 ## Layout
 
@@ -66,5 +69,6 @@ Folders other than `checks/`, `docs/` and `reports/` are created when their firs
 
 ## Reports
 
-`reports/data_check/` has the outputs of the runs on 19–21 Nov 2026 over all 58 days.
+`reports/data_check/` has the outputs of the runs on 19–21 Nov 2026 over all 58 days, and the spread tree
+prototype run on 9 Dec 2026.
 The findings are summarised as rounds 1–10 of the iteration log in the project plan.
