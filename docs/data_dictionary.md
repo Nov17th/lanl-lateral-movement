@@ -7,8 +7,8 @@ Source: LANL "Comprehensive, Multi-Source Cyber-Security Events" (58 days, 1,648
 CC0). All five files share one anonymized ID space, so they can be joined: users `U123@DOM1`, hosts `C123`,
 processes `P123`, ports `N123`.
 
-All numbers below were computed from the converted Parquet data (raw) and from the clean layer built by
-`pipeline/run_clean_auth.py`. Data paths are written as `<LANL_OUT>/...`, the folder set by `--out` or `LANL_OUT`.
+All numbers below were computed from the converted Parquet data (raw), from the clean layer built by
+`pipeline/run_clean_auth.py` and from the curated layer built by `pipeline/run_curated.py`. Data paths are written as `<LANL_OUT>/...`, the folder set by `--out` or `LANL_OUT`.
 
 ## Conventions
 
@@ -19,7 +19,8 @@ All numbers below were computed from the converted Parquet data (raw) and from t
 - **Anonymization:** the same ID means the same user, host or process in every file.
   User names look like `name@DOMAIN`. The domain part is usually `DOM1`, other domains exist (`DOM3`, `DOM5`, `DOM9`...),
   and it can be a host ID (a local account on that host, for example `SYSTEM@C586`).
-- **Nulls:** none. Missing values are written as the text `?` (see below). No column has a NULL in any source.
+- **Nulls:** none in raw and clean. Missing values are written as the text `?` (see below). The only NULLs in the
+  project are the flow columns of `host_day` on days without flows (see the curated tables).
 - **`?` is not always "missing":** in `auth_type` and `logon_type` it means "not applicable" for every event type except
   `LogOn`. Only on `LogOn` rows is it truly missing (90,616 rows, 0.019% of raw LogOn rows). The clean layer writes
   `N/A` for the first case and keeps `?` for the second (3 rows left).
@@ -120,6 +121,85 @@ Ports are text because of the `N<k>` values. SMB is port 445 and 139, RPC is por
 
 Do not use `src_comp` as a model feature (the model would just memorize 4 hosts).
 
+## Curated layer: six tables built from the clean layer and the flows
+
+Built from `LogOn` events of the clean `auth` (successful logons of human accounts) and from raw `flows`. "Remote"
+means source host <> destination host. The red team log is not part of any curated table, so a feature table cannot
+learn the answer from it; join `redteam` only when evaluating.
+
+### edge: one (user, source host, destination host) over the whole period (435,282 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `src_user` | VARCHAR | User who logged on (same ID as `redteam.user`) |
+| `src_comp` | VARCHAR | Host the logon started from |
+| `dst_comp` | VARCHAR | Host logged on to |
+| `is_local` | BOOLEAN | `src_comp = dst_comp` (47,998 edges, 23.5M logons); keep them out of lateral-movement counts |
+| `first_time` | BIGINT | Second of the first logon on this edge. "New edge" = the first time a user reaches a host |
+| `first_day` | BIGINT | Day of `first_time` |
+| `last_day` | BIGINT | Day of the last logon |
+| `n_days` | BIGINT | Number of days with at least one logon on this edge |
+| `n_logon` | BIGINT | Number of logons (sums to 124,409,154 = all `LogOn` rows of the clean layer) |
+| `n_ntlm` | BIGINT | Of those, logons with `auth_type = NTLM` (70,220 edges have at least one); use it to report results with and without NTLM |
+
+`edge_day` is the same table per day (3,779,984 rows): it has `day` and `last_time` (the first and last logon of that
+day) instead of `first_day`, `last_day` and `n_days`. Use it for "new edges per day".
+
+### host_day: one host on one day (482,894 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `day`, `host` | BIGINT, VARCHAR | Key |
+| `n_logon_out`, `n_dst_hosts`, `n_users_out` | BIGINT, BIGINT | Remote logons that start on the host that day, distinct hosts reached, distinct users |
+| `n_logon_in`, `n_src_hosts_in`, `n_users_in` | BIGINT, BIGINT | Remote logons that arrive on the host that day, distinct source hosts, distinct users |
+| `n_flows_out` | BIGINT | Flows that start on the host that day |
+| `fanout_smb_rpc` | BIGINT | **SMB/RPC fan-out:** distinct destination hosts reached on port 135, 139 or 445 that day (same definition as `checks/lanl_probe.py` and the glossary) |
+| `flow_coverage` | VARCHAR | How complete the flows of that day are (see `flow_coverage`) |
+
+Auth columns are always measured (auth has 58 days; 0 means no remote logon). The two flow columns are **NULL when
+`flow_coverage = 'none'`** (no flows that day), so "not measured" is never confused with 0. On `partial` and `sparse`
+days a 0 only means none were seen in the thin log; Q5 uses days 1..23 (`full` and `partial`).
+
+### flow_coverage: how complete the flows are, one row per day (58 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `day` | BIGINT | 1..58 |
+| `flow_rows` | BIGINT | Rows of raw `flows` that day (0 if the day has no flows) |
+| `ratio_to_full_day` | DOUBLE | `flow_rows` / median rows of days 1..15 |
+| `flow_coverage` | VARCHAR | `full` (ratio >= 0.5; days 1..15), `partial` (0.05..0.5; days 16..23), `sparse` (< 0.05; days 24, 27..30, 37), `none` (no flows; the other 29 days) |
+
+### dim_user: one user (11,442 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `src_user` | VARCHAR | User ID |
+| `domain` | VARCHAR | Part after `@` (10,444 users in `DOM1`, 76 in `DOM9`, 28 in `DOM3`, 18 in `DOM5`, ...) |
+| `first_day`, `last_day`, `n_active_days` | BIGINT | First and last day with a logon, number of days with a logon (median 37) |
+| `n_logon`, `n_logon_remote` | BIGINT | All logons, and those to another host |
+| `n_src_hosts` | BIGINT | Distinct hosts the user logged on from |
+| `n_dst_hosts` | BIGINT | Distinct other hosts the user logged on to (median 13, max 196) |
+| `n_ntlm` | BIGINT | Logons with NTLM |
+
+11,442 users, not 12,425: the other users have no successful `LogOn` as a human account.
+
+### dim_host: one host (15,574 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `host` | VARCHAR | Host ID |
+| `first_day`, `last_day`, `n_active_days` | BIGINT | Days the host appears in `LogOn` events or flows |
+| `n_logon_in`, `n_users_in`, `n_src_hosts_in` | BIGINT, BIGINT | Remote logons to the host, distinct users, distinct source hosts (whole period) |
+| `n_logon_out`, `n_users_out`, `n_dst_hosts` | BIGINT, BIGINT | Remote logons from the host, distinct users, distinct hosts reached |
+| `n_logon_local` | BIGINT | Logons from the host to itself |
+| `in_auth`, `in_flows` | BOOLEAN | Seen in `LogOn` events, seen as a flow source |
+| `role` | VARCHAR | Guessed from behaviour, see below |
+
+Role rule (a heuristic, LANL has no host names): `server` = at least 20 different users logged on to it from another
+host (156 hosts, about the top 1%; the busiest are used by 9,000+ users); `workstation` = not a server and users start
+remote logons from it (14,888 hosts); `other` = the rest (530 hosts: only local logons, few incoming logons, or seen in
+flows only). The role uses all 58 days; treat it as a hint for reading alerts, not as a fact or a day-by-day feature.
+
 ---
 
 # Part 2: Table metadata
@@ -134,13 +214,18 @@ Do not use `src_comp` as a model feature (the model would just memorize 4 hosts)
 | `proc` | raw | `proc/day=N/` | 426,045,096 | 58 (1..58) | TV1 | `checks/lanl_check.py convert --only proc` |
 | `redteam` | raw | `redteam/day=N/` | 749 | 18 (2..30) | TV1 | `checks/lanl_check.py convert` |
 | `auth` | clean | `clean/auth/day=N/` | 331,860,902 | 58 (1..58) | TV3 | `pipeline/run_clean_auth.py` |
-| user / host / edge tables | curated | not built yet | - | - | TV3 | planned (step 3) |
+| `flow_coverage` | curated | `curated/flow_coverage.parquet` | 58 | 58 | TV3 | `pipeline/run_curated.py` |
+| `edge_day` | curated | `curated/edge_day/day=N/` | 3,779,984 | 58 | TV3 | same |
+| `host_day` | curated | `curated/host_day/day=N/` | 482,894 | 58 | TV3 | same |
+| `edge` | curated | `curated/edge.parquet` | 435,282 | all | TV3 | same |
+| `dim_user` | curated | `curated/dim_user.parquet` | 11,442 | all | TV3 | same |
+| `dim_host` | curated | `curated/dim_host.parquet` | 15,574 | all | TV3 | same |
 
 - Raw is read-only.
 - `flows`, `dns`, `proc` and `redteam` have no separate clean copy: they contain no `?` and no NULL, so clean equals raw.
   Read them from the raw folders.
 - Storage: local Parquet today. The shared HDFS store (TV2) is not available yet; update the path column when it is.
-- Per-day row counts: `reports/clean/auth_clean_by_day.csv` (auth), `reports/data_check/coverage_by_day.csv` (auth, flows, dns),
+- Per-day row counts: `reports/clean/auth_clean_by_day.csv` (auth), `reports/curated/curated_by_day.csv` (curated), `reports/data_check/coverage_by_day.csv` (auth, flows, dns),
   `reports/data_check/proc_coverage_by_day.csv` (proc).
 
 ## Clean layer for `auth`
@@ -157,6 +242,25 @@ Same 10 columns as raw. Four steps, one SQL file each in `pipeline/clean/`, each
 
 Result: 68.4% of raw rows removed (all in step 1), 0 duplicates, 0 failures, 0 machine or system accounts in `src_user`,
 3 `LogOn` rows with `?` (1 in `auth_type`, 2 in `logon_type`). `dst_user` can still be a machine account.
+
+## Curated layer
+
+Six SQL files in `pipeline/curated/` (steps 0 and 3-5 run once over all days, steps 1-2 once per day). Check it with
+`python pipeline/check_curated.py --out <LANL_OUT>`: 25 checks recomputed from clean auth and raw flows, all pass.
+
+| Step | File | Output |
+|---|---|---|
+| 0 | `00_flow_coverage.sql` | `flow_coverage`: label every day `full` / `partial` / `sparse` / `none` against the median of days 1..15 |
+| 1 | `01_edge_day.sql` | `edge_day`: `LogOn` events of the clean layer grouped by (day, user, source, destination); sums to 124,409,154 logons |
+| 2 | `02_host_day.sql` | `host_day`: remote-logon counts from `edge_day` plus `n_flows_out` and `fanout_smb_rpc` from flows |
+| 3 | `03_edge.sql` | `edge`: `edge_day` grouped over all days, with `first_time` |
+| 4 | `04_dim_user.sql` | `dim_user` |
+| 5 | `05_dim_host.sql` | `dim_host` with the role rule |
+
+Checked: keys are unique, totals equal the clean layer, `fanout_smb_rpc` and `n_flows_out` equal a recount from raw flows
+for every host and day (0 mismatches), no NULL except the flow columns of `host_day` on days without flows.
+Of the 749 red team steps, 735 find their edge in `edge` (the 14 others have no row in raw `auth` either, the same 735
+as in the clean layer); for all 735 of them the edge has NTLM logons.
 
 ## Known traps
 
