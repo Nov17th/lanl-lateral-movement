@@ -7,7 +7,7 @@ git clone git@github.com:Nov17th/lanl-lateral-movement.git
 ```
 
 Set up the environment as in the README. Keep the LANL data outside the repo folder: either the converted
-Parquet folder from a teammate (about 9 GB) or your own run of `checks/lanl_check.py convert`. Set the
+Parquet folder from a teammate (about 11 GB) or your own run of `checks/lanl_check.py convert`. Set the
 `LANL_OUT` environment variable to that folder.
 
 ## Workflow
