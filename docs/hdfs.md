@@ -166,6 +166,39 @@ common root. TV2's imported raw and clean are separate roots; do not run those
 build scripts with the read-only `LANL_OUT` mirror as their writable output.
 Use a separate workspace when rebuilding clean or curated.
 
+## Test a short DataNode outage
+
+After completing both imports, run from the repository root:
+
+```bash
+.venv/bin/python infra/test_datanode_failure.py \
+  --evidence-dir ../lanl-data/tv2-b2 \
+  --raw-receipts ../lanl-data/download-receipts.json \
+  --clean-receipts ../lanl-data/clean-import-receipts.json \
+  --hold-offline-seconds 90
+```
+
+Use a fresh evidence directory when repeating the test. The script requires the
+277-file project snapshot and four healthy services, selects raw and clean auth
+day-1 files with a shared replica-holding DataNode, and compares complete bytes
+and SHA-256 before, during and after stopping that node. It preserves the volumes
+and restores the node in `finally`, including on a failed read or interruption.
+Each sample read has a 90-second timeout. The screenshot hold is capped at 120
+seconds and stops early if host free space falls below 3 GiB.
+
+Capture the NameNode UI before the stop, during the screenshot hold, and after
+recovery. Also capture Docker's stopped service and the generated command log.
+The default dead-node timeout exceeds 10 minutes, so the NameNode can still list
+three nodes during this short outage. Use Docker state and the node's last
+contact alongside actual read checks; this does not test dead-node expiry or
+automatic re-replication. See [TV2 b2 results](../reports/hdfs/tv2-b2.md).
+
+The pinned image's original Log4j configuration writes diagnostics to stdout.
+The NameNode mounts `infra/hadoop/log4j.properties` to send them to stderr, so
+retry warnings cannot contaminate binary CLI reads. After applying that mount,
+recreate the NameNode with `./infra/hdfs up -d --no-deps --wait namenode` and wait
+for `hdfs dfsadmin -safemode wait` before testing.
+
 ## Resources and shutdown
 
 The NameNode is limited to 2 GiB and each DataNode to 1 GiB. Java heap maxima are
@@ -185,8 +218,8 @@ clean copy on the host.
 ```
 
 `down -v` removes the named volumes and their HDFS data. The project has one
-NameNode without HA, and all four nodes run on one host. Phase 3's single
-DataNode failure test is separate from phase 2's load and persistence checks.
+NameNode without HA, and all four nodes run on one host. The completed short
+DataNode outage test is TV2 b2; it is separate from the b1 import checks.
 
 Sources: [Apache HDFS user guide](https://hadoop.apache.org/docs/r3.4.3/hadoop-project-dist/hadoop-hdfs/HdfsUserGuide.html),
 [HDFS filesystem shell](https://hadoop.apache.org/docs/r3.4.3/hadoop-project-dist/hadoop-common/FileSystemShell.html).

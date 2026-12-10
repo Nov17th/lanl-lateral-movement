@@ -10,7 +10,8 @@ TV2 b1 đã hoàn thành trên kho local, kiểm tra lúc 21:55 ngày 10/12/2026
   331.860.902 dòng; nạp riêng vào `/lanl/clean/auth`.
 - Đủ 58/58 file clean khớp SHA-256 từ Drive và khi đọc lại từ HDFS.
 - Cả raw và clean chỉ đọc; HDFS HEALTHY, không thiếu/hỏng block hoặc thiếu bản sao.
-- Bài thử tắt một DataNode thuộc TV2 b2 và chưa thực hiện.
+- TV2 b2 đã thử tắt datanode1: raw/clean đều đọc được và khớp checksum;
+  cụm đã phục hồi đủ ba DataNode. Xem [báo cáo b2](../reports/hdfs/tv2-b2.md).
 
 Chi tiết và bằng chứng: [báo cáo TV2 b1](../reports/hdfs/tv2-b1.md).
 [Báo cáo raw ngày 07/12](../reports/hdfs/phase2.md) giữ lại kết quả của đợt trước.
@@ -96,4 +97,5 @@ thật trên máy. Không chạy `down -v` vì lệnh đó xóa dữ liệu tron
 - Raw có 219 file; clean auth có 58 file; tổng byte khớp manifest.
 - Tất cả file có bằng chứng đọc lại và so sánh checksum; `fsck` báo HEALTHY.
 - Raw và clean chỉ đọc; ánh xạ bốn nguồn clean dùng lại raw được ghi rõ.
-- TV2 b2 được theo dõi riêng, không tính là đã thử chịu lỗi.
+- TV2 b2 có bằng chứng riêng về việc đọc qua bản sao khi một DataNode dừng;
+  phạm vi thử ngắn, không bao gồm chờ node bị đánh dấu dead và tự tạo lại bản sao.

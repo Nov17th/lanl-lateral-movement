@@ -32,6 +32,7 @@ The local cluster has one NameNode, three DataNodes and replication 2. Start it 
 See [docs/hdfs.md](docs/hdfs.md) for data import, checksum verification and shutdown commands.
 The [TV2 handoff](docs/tv2-handoff.md) explains the shared-store workflow and links to the Drive data.
 The [TV2 b1 report](reports/hdfs/tv2-b1.md) records the verified raw and clean import.
+The [TV2 b2 report](reports/hdfs/tv2-b2.md) verifies reads during a one-DataNode outage and recovery.
 
 ## Running the checks
 

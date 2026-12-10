@@ -47,6 +47,7 @@ services:
       - namenode-data:/data/name
       - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
       - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - ./hadoop/log4j.properties:/opt/hadoop/etc/hadoop/log4j.properties:ro
       - ./start-hdfs.sh:/opt/lanl/start-hdfs.sh:ro
       - type: bind
         source: ${LANL_OUT:?Set LANL_OUT to the raw Parquet directory}

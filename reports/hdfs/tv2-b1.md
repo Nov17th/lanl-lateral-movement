@@ -2,6 +2,9 @@
 
 Checked: 2026-12-10 21:55 (+07).
 
+Subsequent check: [TV2 b2](tv2-b2.md) completed at 22:23 on the same day.
+The b1 results and remaining-scope notes below describe the 21:55 snapshot.
+
 Status: TV2 b1 complete on the local storage cluster.
 
 The plan's TV2 b1 requires a running Docker cluster with one NameNode, three
