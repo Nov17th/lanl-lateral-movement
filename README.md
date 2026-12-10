@@ -1,7 +1,7 @@
 # Detecting lateral movement in the LANL dataset
 
 This repo holds the data pipeline, analysis and dashboard code. It includes the dataset feasibility
-checks and reports, plus the local HDFS cluster and verified raw-data import tooling.
+checks and reports, plus the local HDFS cluster and verified raw/clean import tooling.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -31,6 +31,7 @@ The local cluster has one NameNode, three DataNodes and replication 2. Start it 
 [localhost:9870](http://localhost:9870/).
 See [docs/hdfs.md](docs/hdfs.md) for data import, checksum verification and shutdown commands.
 The [TV2 handoff](docs/tv2-handoff.md) explains the shared-store workflow and links to the Drive data.
+The [TV2 b1 report](reports/hdfs/tv2-b1.md) records the verified raw and clean import.
 
 ## Running the checks
 

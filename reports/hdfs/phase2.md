@@ -2,6 +2,9 @@
 
 Checked: 2026-12-07 17:50 +07
 
+Historical raw-import snapshot. Clean was subsequently loaded and TV2 b1
+completed on 2026-12-10; see [the b1 handoff report](tv2-b1.md).
+
 Phase 2 is complete: a local Hadoop 3.4.3 cluster with one NameNode and three
 DataNodes stores all five sources of the supplied converted LANL data. Clean
 data remains pending TV3 b1. Changes are local on `manh/tv2-hdfs`.

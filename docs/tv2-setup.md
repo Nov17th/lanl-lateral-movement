@@ -67,10 +67,12 @@ mkdir -p ../lanl-data/raw ../lanl-data/clean ../lanl-data/curated
 partition will be `../lanl-data/raw/auth/day=1/data_0.parquet`.
 Do not place another `out/` directory between `raw/` and `auth/`.
 
-`LANL_CLEAN` and `LANL_CURATED` are reserved local paths for the next phases.
-Converted Parquet is not automatically clean data. Leave `clean/` empty until
-TV3 supplies its output. Original compressed LANL downloads, if needed later,
-must also stay outside the repository.
+`LANL_CLEAN` is the clean import staging directory; `LANL_CURATED` holds tables
+for analysis and the dashboard. Converted Parquet is not automatically clean
+data: use TV3's supplied clean output. The HDFS receiver can evict verified
+staging files to save disk, so this directory need not contain a full mirror.
+Original compressed LANL downloads, if needed later, must also stay outside the
+repository. See [the HDFS runbook](hdfs.md) for the separate raw/clean paths.
 
 ## Docker on Apple Silicon
 

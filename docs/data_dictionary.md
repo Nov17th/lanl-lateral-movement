@@ -225,7 +225,11 @@ flows only). The role uses all 58 days; treat it as a hint for reading alerts, n
 - Raw is read-only.
 - `flows`, `dns`, `proc` and `redteam` have no separate clean copy: they contain no `?` and no NULL, so clean equals raw.
   Read them from the raw folders.
-- Storage: local Parquet today. The shared HDFS store (TV2) is not available yet; update the path column when it is.
+- Storage: the shared TV2 HDFS store is available on its storage laptop (checked 2026-12-10).
+  Prefix raw paths with `/lanl/raw/`; clean auth is `/lanl/clean/auth/day=N/`.
+  Clean flows/dns/proc/redteam use their raw HDFS paths, without a separate copy.
+  Curated stays as local Parquet for analysis/dashboard use. HDFS URIs inside Docker
+  start with `hdfs://namenode:9000`; see [the TV2 handoff](tv2-handoff.md).
 - Per-day row counts: `reports/clean/auth_clean_by_day.csv` (auth), `reports/curated/curated_by_day.csv` (curated), `reports/data_check/coverage_by_day.csv` (auth, flows, dns),
   `reports/data_check/proc_coverage_by_day.csv` (proc).
 

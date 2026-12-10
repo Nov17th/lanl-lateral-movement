@@ -11,6 +11,10 @@ set +a
 : "${LANL_OUT:?Set LANL_OUT in .env}"
 LANL_OUT="$(cd "$ROOT" && cd "$LANL_OUT" && pwd -P)"
 export LANL_OUT
+if [[ -n "${LANL_CLEAN:-}" ]]; then
+  LANL_CLEAN="$(cd "$ROOT" && cd "$LANL_CLEAN" && pwd -P)"
+  export LANL_CLEAN
+fi
 if command -v docker >/dev/null 2>&1; then
   DOCKER_BIN="$(command -v docker)"
 elif [[ -x /Applications/Docker.app/Contents/Resources/bin/docker ]]; then

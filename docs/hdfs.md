@@ -1,4 +1,4 @@
-# HDFS: start, load and inspect the raw layer
+# HDFS: start, load and inspect raw and clean
 
 Run these commands from the repository root. Complete
 [the local setup](tv2-setup.md) first, and start Docker Desktop.
@@ -22,7 +22,7 @@ DataNode ports are reachable inside the Compose network, not directly from the
 Mac. Use the CLI below to retrieve files rather than following internal
 DataNode download links from a host browser.
 
-`infra/hdfs` loads the repository `.env`, resolves `LANL_OUT` relative to the
+`infra/hdfs` loads the repository `.env`, resolves `LANL_OUT` and `LANL_CLEAN` relative to the
 repository root if necessary, and calls Docker Compose. It also finds the CLI
 inside Docker Desktop when an existing terminal has not picked up Docker's PATH.
 
@@ -40,11 +40,16 @@ volumes and the namespace.
 | `LANL_OUT/dns/day=N/*.parquet` | `/lanl/raw/dns/day=N/` | TV1 converts, TV2 imports |
 | `LANL_OUT/proc/day=N/*.parquet` | `/lanl/raw/proc/day=N/` | TV1 converts, TV2 imports |
 | `LANL_OUT/redteam/day=N/*.parquet` | `/lanl/raw/redteam/day=N/` | TV1 converts, TV2 imports |
-| TV3's clean output | `/lanl/clean/` | Pending TV3 b1 |
+| `LANL_CLEAN/auth/day=N/*.parquet` | `/lanl/clean/auth/day=N/` | TV3 cleans, TV2 verifies and imports |
+
+For the supplied TV3 snapshot, clean `flows`, `dns`, `proc` and `redteam` are
+identical to raw. Read them from `/lanl/raw/<source>/`; do not duplicate these
+files under `/lanl/clean`. This is a logical mapping, not an HDFS symlink.
 
 Curated tables remain beside the dashboard, outside HDFS, as specified in the
 project plan. The raw mount at `/input/raw` is read-only in the NameNode
-container. HDFS uses replication **2**, meaning two total replicas per block.
+container; clean staging is mounted read-only at `/input/clean`. HDFS uses
+replication **2**, meaning two total replicas per block.
 
 ## Import and validate
 
@@ -104,6 +109,63 @@ To read a small file back onto the host for analysis:
   /lanl/raw/redteam/day=2/data_0.parquet > ../lanl-data/redteam-day2.parquet
 ```
 
+## Receive TV3 clean auth
+
+TV3's [clean snapshot on Drive](https://drive.google.com/drive/folders/1QiAQFovrH2l3LDBj3sR4fFJTpNN0sm7I)
+contains 58 auth partitions. Keep its inventory (`clean-manifest.json`) and
+import receipts beside the raw metadata, outside Git. Each inventory entry pins
+the Drive ID, relative path, day, size and source SHA-256. Use the corresponding
+version of `reports/clean/auth_clean_by_day.csv` to check expected counts.
+
+The receiver takes a JSON object mapping selected Drive IDs to authenticated
+HTTPS download references through stdin. Obtain fresh references from the
+connected Drive account; never save them in the repo or paste them into a log.
+Pipe that JSON into:
+
+```bash
+.venv/bin/python pipeline/receive_clean.py \
+  --manifest ../lanl-data/clean-manifest.json \
+  --staging ../lanl-data/clean --raw ../lanl-data/raw \
+  --stats reports/clean/auth_clean_by_day.csv \
+  --evict-staging
+```
+
+Supply small batches (four references per invocation on the storage laptop).
+The receiver runs at most two workers. It checks Drive size/SHA-256, schema,
+per-day rows, successful human accounts, day/time consistency, missing-value
+markers, authentication types, event counts against raw, and retained red-team
+matches. It uploads each accepted file and reads the entire HDFS copy back to
+verify the same SHA-256. These are import acceptance checks; they do not rerun
+TV3's full duplicate-detection pipeline.
+
+Receipts are atomically recorded in `clean-import-receipts.json`. With
+`--evict-staging`, only local files newly downloaded by that invocation are
+removed, after validation and HDFS read-back succeed and the receipt is saved.
+Pre-existing files are retained. `LANL_CLEAN` is therefore a temporary staging
+cache on TV2's laptop; the complete clean dataset lives in HDFS. Omit this option
+when enough disk is available and a full local mirror is desired.
+
+Before each batch the receiver budgets for two replicas of every remaining
+partition, the selected download files and a 3 GiB host reserve. Other apps can
+consume disk concurrently, so monitor actual free space. On failure, inspect
+the last receipts and any unexpected HDFS copy files before resuming; mismatched
+existing files are never overwritten. A changed source ID or hash requires
+reviewing the previous snapshot first.
+
+After all 58 receipts are present, compare inventory totals with HDFS, run
+`fsck`, then seal the clean layer:
+
+```bash
+./infra/hdfs exec -T namenode hdfs dfs -count /lanl/clean/auth
+./infra/hdfs exec -T namenode hdfs fsck /lanl/clean -files -blocks -locations
+./infra/hdfs exec -T namenode hdfs dfs -chmod -R a-w /lanl/clean
+```
+
+TV3's build scripts use `<out>/auth`, `<out>/clean` and `<out>/curated` beneath a
+common root. TV2's imported raw and clean are separate roots; do not run those
+build scripts with the read-only `LANL_OUT` mirror as their writable output.
+Use a separate workspace when rebuilding clean or curated.
+
 ## Resources and shutdown
 
 The NameNode is limited to 2 GiB and each DataNode to 1 GiB. Java heap maxima are
@@ -112,7 +174,9 @@ with 192 MiB heap each inside the NameNode container.
 
 All nodes share one physical laptop disk. HDFS capacity totals add the same
 underlying filesystem more than once; use the host's `df -h` for actual free
-space. Budget for both the local Parquet mirror and the two HDFS replicas.
+space. Budget for the raw Parquet mirror, two replicas of raw and clean, and
+clean staging. The receiver's eviction option avoids keeping a third full
+clean copy on the host.
 
 ```bash
 ./infra/hdfs stop       # stop services, retain containers and data

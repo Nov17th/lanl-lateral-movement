@@ -54,6 +54,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${LANL_CLEAN:?Set LANL_CLEAN to the clean staging directory}
+        target: /input/clean
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:9870/jmx?qry=Hadoop:service=NameNode,name=NameNodeStatus"]
       interval: 10s
