@@ -186,7 +186,8 @@ def build_v7_figure(
         title = f"Full score catches {sel[metric] * 100.0:.0f}% of red team {unit} at {selected_budget} alerts/day"
         if r1:
             ratio = float(r1["alerts_per_day_eval"]) / float(sel["alerts_per_day_eval"])
-            title += f"<br><sup>R1 floor catches {float(r1[metric]) * 100.0:.0f}% but needs {float(r1['alerts_per_day_eval']):.0f}/day ({ratio:.0f}× more alerts)</sup>"
+            title += (f"<br><sup>R1 floor: {r1_y:.0f}% at {r1_x:.0f}/day ({ratio:.0f}× more alerts) · "
+                      f"Full at the same {r1_x:.0f}/day: {full_at(curves_df, r1_x, metric) * 100.0:.0f}%</sup>")
     style_figure(fig)
     fig.update_layout(
         title=title,
@@ -202,6 +203,12 @@ def build_v7_figure(
     fig.add_annotation(text=FOOTNOTE, xref="paper", yref="paper", x=0, y=-0.24, xanchor="left", yanchor="top",
                        showarrow=False, font={"size": 10, "color": MUTED})
     return fig
+
+
+def full_at(curves_df: pd.DataFrame, alerts_per_day: float, metric: str) -> float:
+    """Full-score recall interpolated at a given alerts/day, to compare with a floor rule at its own budget."""
+    f = curves_df[curves_df["method"] == "full"].sort_values("alerts_per_day_eval")
+    return float(np.interp(alerts_per_day, f["alerts_per_day_eval"], f[metric]))
 
 
 def build_ablation_bar(
@@ -335,6 +342,20 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
     fig_bar = build_ablation_bar(curves_df, selected_budget=int(selected_budget), metric=metric, baseline_df=baseline_df)
     st.plotly_chart(fig_bar, use_container_width=True, config={**EXPORT_CONFIG, "toImageButtonOptions": {
         **EXPORT_CONFIG["toImageButtonOptions"], "filename": "v7_ablation"}})
+
+    if r1:
+        r1_x = float(r1["alerts_per_day_eval"])
+        ud, ev = (full_at(curves_df, r1_x, m) * 100.0 for m in ("recall_user_day", "recall_event"))
+        text = (f"**Same-budget check against the floor.** At R1's own {r1_x:.0f} alerts/day, Full catches "
+                f"{ud:.1f}% user-days / {ev:.1f}% events vs R1 {float(r1['recall_user_day']) * 100.0:.1f}% / "
+                f"{float(r1['recall_event']) * 100.0:.1f}%: the score does **not** beat R1 at R1's volume. "
+                "Its value is at low budgets (about 10–50/day), which a fixed rule like R1 cannot be turned down to.")
+        r0 = summary.get("floor_rules_user_day", {}).get("R0")
+        if r0:
+            text += (f" R1 needs NTLM, so the No-NTLM curve is compared with R0 (every new edge): "
+                     f"{float(r0['alerts_per_day_eval']):.0f}/day, {float(r0['recall_user_day']) * 100.0:.1f}% user-days / "
+                     f"{float(r0['recall_event']) * 100.0:.1f}% events.")
+        st.info(text)
 
     with st.expander("Table view"):
         cols = ["method", "target_budget", "threshold", "alerts_per_day_eval", "alerts_per_day_quiet",
