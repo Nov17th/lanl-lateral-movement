@@ -42,7 +42,9 @@ def _resolve_tv4_dir() -> Path | None:
 @st.cache_data(show_spinner=False)
 def load_alerts(tv4_dir_str: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     tv4_dir = Path(tv4_dir_str)
-    ud_path = tv4_dir / "alerts_user_day.parquet"
+    # Post-review scores (b5 rules, down-weight only) once apply_exclusions.py has run, same as V7's main curve.
+    post = tv4_dir / "alerts_user_day_post_review.parquet"
+    ud_path = post if post.is_file() else tv4_dir / "alerts_user_day.parquet"
     hd_path = tv4_dir / "alerts_host_day.parquet"
     ud = pd.read_parquet(ud_path) if ud_path.is_file() else pd.DataFrame()
     hd = pd.read_parquet(hd_path) if hd_path.is_file() else pd.DataFrame()
@@ -151,6 +153,7 @@ def render() -> None:
                         "Target role": sub.get("dst_role", "unknown"),
                         "New hosts (day)": sub["n_new_user_dst_day"].astype(int),
                         "Reason": sub["reason_text"],
+                        "Review rule (down-weighted)": sub.get("review_rule", ""),
                     }
                 )
                 if show_rt and "is_redteam" in sub.columns:

@@ -20,6 +20,12 @@ import sys
 import duckdb
 import pandas as pd
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from analysis.feature_spec import EVAL_DAYS  # noqa: E402
+
 
 def resolve_layer(out_dir: Path, name: str, explicit: str | None) -> Path | None:
     if explicit:
@@ -52,7 +58,7 @@ def main() -> None:
 
     ud = pd.read_parquet(alerts_p)
     fp = ud[
-        ud["is_eval_day"]
+        ud["day"].between(*EVAL_DAYS)  # is_eval_day also covers quiet days 31-58
         & (~ud["is_redteam"])
         & (ud["primary_src_comp"] != "C17693")
     ].sort_values("score_full", ascending=False).head(args.top_n).copy()
