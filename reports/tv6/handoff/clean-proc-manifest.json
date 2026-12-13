@@ -1,0 +1,502 @@
+{
+ "layer": "clean",
+ "source": "proc",
+ "prepared_by": "TV6",
+ "storage_owner": "TV2",
+ "created_utc": "2026-12-13T18:44:24Z",
+ "hdfs_path": "/lanl/clean/proc/day=N/data_0.parquet",
+ "grain": "one process Start event",
+ "upstream": "raw.proc (checks/lanl_check.py convert --only proc)",
+ "build_code": "pipeline/run_clean_proc.py + pipeline/clean/proc_01_start_only.sql",
+ "rule": "keep Start rows only (End rows dropped: 90,202,525); add acct_kind (user/machine/service); day comes from the folder name, not a column",
+ "schema": [
+  {
+   "name": "time",
+   "type": "BIGINT"
+  },
+  {
+   "name": "comp",
+   "type": "VARCHAR"
+  },
+  {
+   "name": "user",
+   "type": "VARCHAR"
+  },
+  {
+   "name": "proc",
+   "type": "VARCHAR"
+  },
+  {
+   "name": "acct_kind",
+   "type": "VARCHAR"
+  }
+ ],
+ "files": [
+  {
+   "day": 1,
+   "path": "proc/day=1/data_0.parquet",
+   "size": 11900981,
+   "sha256": "a31fce5c6dea7c066fb7de3024dba9752fdb0de2ab80de2c037026b08e7d430d",
+   "rows": 5193658,
+   "hosts": 7364
+  },
+  {
+   "day": 2,
+   "path": "proc/day=2/data_0.parquet",
+   "size": 12474752,
+   "sha256": "df81e43aca1d55b2cea33e4e999a839725114dc8d14f37fcae11fd26754db6ed",
+   "rows": 5493041,
+   "hosts": 7133
+  },
+  {
+   "day": 3,
+   "path": "proc/day=3/data_0.parquet",
+   "size": 10324310,
+   "sha256": "78bb99197ddc64e932f65de8f02895711018fc0720a8089a5b6693afdd755762",
+   "rows": 4633156,
+   "hosts": 6364
+  },
+  {
+   "day": 4,
+   "path": "proc/day=4/data_0.parquet",
+   "size": 6952401,
+   "sha256": "097783c8c0c1a2191f18272923b2c76283958dfb725901eb44d7e0e60058a162",
+   "rows": 3409948,
+   "hosts": 5039
+  },
+  {
+   "day": 5,
+   "path": "proc/day=5/data_0.parquet",
+   "size": 6872882,
+   "sha256": "34dbcc36bfb32568ad6ee9956f9322605392856672a4a6e2a1d894ce736261a4",
+   "rows": 3313092,
+   "hosts": 4961
+  },
+  {
+   "day": 6,
+   "path": "proc/day=6/data_0.parquet",
+   "size": 13898206,
+   "sha256": "7aa519d723789b05467133f8c0da9ccb5ebc28284c5ae1aa4b9f34ae1eddfb8a",
+   "rows": 5967248,
+   "hosts": 7917
+  },
+  {
+   "day": 7,
+   "path": "proc/day=7/data_0.parquet",
+   "size": 14317876,
+   "sha256": "746b23b6dd6ba251fbee699a59a1606aa773549fc2180a1d27226892c767e1ae",
+   "rows": 6114075,
+   "hosts": 7884
+  },
+  {
+   "day": 8,
+   "path": "proc/day=8/data_0.parquet",
+   "size": 14492375,
+   "sha256": "93f4cad7f3f88c11e100462eaaf26bb96634ae7d8d378e4bf36a846ddab94578",
+   "rows": 6210619,
+   "hosts": 7775
+  },
+  {
+   "day": 9,
+   "path": "proc/day=9/data_0.parquet",
+   "size": 14200629,
+   "sha256": "08495b29b8913f7dcda69efae37e6e7eec4af80f361e8c3837648a6191468dd2",
+   "rows": 6058724,
+   "hosts": 7880
+  },
+  {
+   "day": 10,
+   "path": "proc/day=10/data_0.parquet",
+   "size": 11886639,
+   "sha256": "6670b4eeb8f882a545f3fa3e7512ed958bcfeec2dcf39d169a752a6c5c7df317",
+   "rows": 5300194,
+   "hosts": 6852
+  },
+  {
+   "day": 11,
+   "path": "proc/day=11/data_0.parquet",
+   "size": 7808562,
+   "sha256": "5d19699a363827e87a9ea247b3ed46deec27e9d508e3a36390c2c75826346cf8",
+   "rows": 3787961,
+   "hosts": 5497
+  },
+  {
+   "day": 12,
+   "path": "proc/day=12/data_0.parquet",
+   "size": 7661331,
+   "sha256": "36418360ccf7e0806b26c64b6dce34b805f5fad2d8abb58a0e22a6b2b99b1a3f",
+   "rows": 3632759,
+   "hosts": 5270
+  },
+  {
+   "day": 13,
+   "path": "proc/day=13/data_0.parquet",
+   "size": 15613745,
+   "sha256": "2916c7639c86ab9097898a5328ac3f9bbb464f5c4de4d926d5e76652fc33f401",
+   "rows": 6941217,
+   "hosts": 8067
+  },
+  {
+   "day": 14,
+   "path": "proc/day=14/data_0.parquet",
+   "size": 15476474,
+   "sha256": "e4b6fd1a009c00bd1fd60d97fd791279168781abaa44e639830fb8f6c3cdb793",
+   "rows": 6822078,
+   "hosts": 8059
+  },
+  {
+   "day": 15,
+   "path": "proc/day=15/data_0.parquet",
+   "size": 24044105,
+   "sha256": "3b713ef0a9b6100cb7efeaa74027e9383c317065e55295c355a37a26edaa9a14",
+   "rows": 13154667,
+   "hosts": 9419
+  },
+  {
+   "day": 16,
+   "path": "proc/day=16/data_0.parquet",
+   "size": 15216581,
+   "sha256": "b99deac335ccc747ca37d47f62ade3cb3f8f3b889c1df39c0aae92aa74b3f3cd",
+   "rows": 6911044,
+   "hosts": 8009
+  },
+  {
+   "day": 17,
+   "path": "proc/day=17/data_0.parquet",
+   "size": 11229975,
+   "sha256": "d66779e25dd5f1fb26a7849676167c0427542a768826ac5cf96d3e92c8aac949",
+   "rows": 5124262,
+   "hosts": 6714
+  },
+  {
+   "day": 18,
+   "path": "proc/day=18/data_0.parquet",
+   "size": 7479908,
+   "sha256": "8d6682b52c6740fe6cbee73ecc1bef8f4ddd187723d731df2702c91eca0a2340",
+   "rows": 3692612,
+   "hosts": 5321
+  },
+  {
+   "day": 19,
+   "path": "proc/day=19/data_0.parquet",
+   "size": 7388894,
+   "sha256": "0e5f47c2e89b7e90b8cc1787e158827495ad56557e574d85364613863960cabd",
+   "rows": 3615986,
+   "hosts": 5181
+  },
+  {
+   "day": 20,
+   "path": "proc/day=20/data_0.parquet",
+   "size": 7610111,
+   "sha256": "8f33b8e33eeb323bddc0c7788b47427babb8b7404c28221dcf57c692aeab6948",
+   "rows": 3659303,
+   "hosts": 5207
+  },
+  {
+   "day": 21,
+   "path": "proc/day=21/data_0.parquet",
+   "size": 14531885,
+   "sha256": "1312ae15c2a877e918e85cd36bded3672159ff3349f1b0edce30b50152350b82",
+   "rows": 6346921,
+   "hosts": 7921
+  },
+  {
+   "day": 22,
+   "path": "proc/day=22/data_0.parquet",
+   "size": 14944016,
+   "sha256": "a505a2ce666f397427b531851997d6207f715d0cd346e8a01b1c7811692027a1",
+   "rows": 6576918,
+   "hosts": 7822
+  },
+  {
+   "day": 23,
+   "path": "proc/day=23/data_0.parquet",
+   "size": 13223171,
+   "sha256": "afb73da3910ef242cdbbd4d5132c95e42b5d6b7a92629b8dbd2c13eb5e5b1313",
+   "rows": 5797294,
+   "hosts": 7193
+  },
+  {
+   "day": 24,
+   "path": "proc/day=24/data_0.parquet",
+   "size": 10256561,
+   "sha256": "edf33a20952fce98828cebccddb1190c51ddebfd65e9295d3a172ec4180b11a3",
+   "rows": 4530511,
+   "hosts": 6275
+  },
+  {
+   "day": 25,
+   "path": "proc/day=25/data_0.parquet",
+   "size": 6859060,
+   "sha256": "6a7447cd981eb4ddd7ba2255cc71a3254046175be8ceee9ec907a9acaac65543",
+   "rows": 3313774,
+   "hosts": 4856
+  },
+  {
+   "day": 26,
+   "path": "proc/day=26/data_0.parquet",
+   "size": 6940655,
+   "sha256": "3a25ae62cd413fccc88e5829bd03c4d28a8199c4c780e11d9f5fe7cfc77a1078",
+   "rows": 3310055,
+   "hosts": 4803
+  },
+  {
+   "day": 27,
+   "path": "proc/day=27/data_0.parquet",
+   "size": 13319150,
+   "sha256": "cd2e7db0a9ade39a54a3949c8e48bd6180f48b6bf91e23b0763bbe10f98d2e4d",
+   "rows": 5751673,
+   "hosts": 7404
+  },
+  {
+   "day": 28,
+   "path": "proc/day=28/data_0.parquet",
+   "size": 13551589,
+   "sha256": "6427cfda1060ad18296bd65a21c3bba119efdcc4f212f38bd040bf62d6c9a08b",
+   "rows": 5925876,
+   "hosts": 7266
+  },
+  {
+   "day": 29,
+   "path": "proc/day=29/data_0.parquet",
+   "size": 13685339,
+   "sha256": "74c764bee7951170cd6d5ed8082e980c856808971e591e4118d962c609a28d52",
+   "rows": 6155700,
+   "hosts": 7446
+  },
+  {
+   "day": 30,
+   "path": "proc/day=30/data_0.parquet",
+   "size": 13824802,
+   "sha256": "5869fb4ec15850d0481ea8182281db4387e636a2b992fd51fce98539e00c8c1f",
+   "rows": 6304760,
+   "hosts": 7372
+  },
+  {
+   "day": 31,
+   "path": "proc/day=31/data_0.parquet",
+   "size": 11102618,
+   "sha256": "dcd3a303e086473fd0c9a608b41edac79025237f5cfd38751878dca5dab71862",
+   "rows": 5238111,
+   "hosts": 6443
+  },
+  {
+   "day": 32,
+   "path": "proc/day=32/data_0.parquet",
+   "size": 7506329,
+   "sha256": "bc36774746157b9c7e9f3c320d73902abe91a7682dc5fdb16ee1c2458caf716b",
+   "rows": 4017838,
+   "hosts": 5057
+  },
+  {
+   "day": 33,
+   "path": "proc/day=33/data_0.parquet",
+   "size": 7632175,
+   "sha256": "6de1e8d2f575788b4f15afa7ca4bdfff655ebed3f116617eca93a2f46f97f3a8",
+   "rows": 4000387,
+   "hosts": 5003
+  },
+  {
+   "day": 34,
+   "path": "proc/day=34/data_0.parquet",
+   "size": 14438827,
+   "sha256": "7d220709b49a4a92f7c91ce02b56b7cc52cca93b4af8d3854669e68ca3cd3ffe",
+   "rows": 6678278,
+   "hosts": 7681
+  },
+  {
+   "day": 35,
+   "path": "proc/day=35/data_0.parquet",
+   "size": 15321686,
+   "sha256": "3fbbab04e22b58117b71558bedd9175d0cc9435779a46105a3b47569166b45c7",
+   "rows": 7154212,
+   "hosts": 7596
+  },
+  {
+   "day": 36,
+   "path": "proc/day=36/data_0.parquet",
+   "size": 15753596,
+   "sha256": "b833526885acb4cd7a002639f6b87209d917560291ba07ddeb8ad627b24d968a",
+   "rows": 7611440,
+   "hosts": 7575
+  },
+  {
+   "day": 37,
+   "path": "proc/day=37/data_0.parquet",
+   "size": 15822522,
+   "sha256": "280cfbbce30a34db112d5585ca412250e46f988c4e62ae073ba1ed622ef1cb80",
+   "rows": 7582072,
+   "hosts": 7552
+  },
+  {
+   "day": 38,
+   "path": "proc/day=38/data_0.parquet",
+   "size": 12161704,
+   "sha256": "d9184a2e1d0e736c2681d51c702157509be76130a41741295c22b67a3540d356",
+   "rows": 5964228,
+   "hosts": 6547
+  },
+  {
+   "day": 39,
+   "path": "proc/day=39/data_0.parquet",
+   "size": 8162240,
+   "sha256": "1be492e0f2d2d5304554e406c630d6cf057159207e2374ce1599d956022d8b31",
+   "rows": 4452499,
+   "hosts": 4980
+  },
+  {
+   "day": 40,
+   "path": "proc/day=40/data_0.parquet",
+   "size": 7988421,
+   "sha256": "d2661c71aa25c5a5339e23db4b2ad63e00109ccbc25e25efcdcd22fa6bf3ad44",
+   "rows": 4369348,
+   "hosts": 4847
+  },
+  {
+   "day": 41,
+   "path": "proc/day=41/data_0.parquet",
+   "size": 15427384,
+   "sha256": "9b56b4d802633e7f55b4439433605517dadf84c2eb15556e72e2a02bbf3bf567",
+   "rows": 7247652,
+   "hosts": 7754
+  },
+  {
+   "day": 42,
+   "path": "proc/day=42/data_0.parquet",
+   "size": 15388183,
+   "sha256": "6e18cd71b4eb503f57a904ecc1e248e9c19dacc3f367525d03f166461ddc063f",
+   "rows": 7211960,
+   "hosts": 7671
+  },
+  {
+   "day": 43,
+   "path": "proc/day=43/data_0.parquet",
+   "size": 15560154,
+   "sha256": "043fce0a6381b95620ecb87b23774424ceca55bfb986fc6dbcc9a79ecf1a68c3",
+   "rows": 7360779,
+   "hosts": 7633
+  },
+  {
+   "day": 44,
+   "path": "proc/day=44/data_0.parquet",
+   "size": 14933433,
+   "sha256": "00643287f3064e41b4c78bdeaed15e0c0eec6ea0e155d00e97a37cb69401f064",
+   "rows": 6940801,
+   "hosts": 7592
+  },
+  {
+   "day": 45,
+   "path": "proc/day=45/data_0.parquet",
+   "size": 11529067,
+   "sha256": "6aa8815f4d0f44405647bafbc5d111cb0a6253cabe8a35c83274a066c207c163",
+   "rows": 5566984,
+   "hosts": 6432
+  },
+  {
+   "day": 46,
+   "path": "proc/day=46/data_0.parquet",
+   "size": 8301238,
+   "sha256": "6f56a7f8be7ee5987bc9e045f979010bab9822cf283e4083c0da47fcf52b21d0",
+   "rows": 4357035,
+   "hosts": 5157
+  },
+  {
+   "day": 47,
+   "path": "proc/day=47/data_0.parquet",
+   "size": 8284351,
+   "sha256": "cb0b178c9da21791c376d692cc7645f30955cecbf986cb9ac28403b7d6f41648",
+   "rows": 4354217,
+   "hosts": 5069
+  },
+  {
+   "day": 48,
+   "path": "proc/day=48/data_0.parquet",
+   "size": 8371642,
+   "sha256": "a0db8112ba7437b5977d57978bd4f152b3e1250e86a353f112d927debe100f3f",
+   "rows": 4353806,
+   "hosts": 5140
+  },
+  {
+   "day": 49,
+   "path": "proc/day=49/data_0.parquet",
+   "size": 15227830,
+   "sha256": "f512163de75bfc2e1397977801b0ea8a34b203a618a064c4f2bf551068807f33",
+   "rows": 6769615,
+   "hosts": 7786
+  },
+  {
+   "day": 50,
+   "path": "proc/day=50/data_0.parquet",
+   "size": 16330965,
+   "sha256": "23969315f192823f689c731155c8352059856aefb5cfc776fd534d910e9575d0",
+   "rows": 7391188,
+   "hosts": 7818
+  },
+  {
+   "day": 51,
+   "path": "proc/day=51/data_0.parquet",
+   "size": 24127158,
+   "sha256": "95fd401da7a053cf2d416593b13065406d4b47327a58632ee433bc62979026fd",
+   "rows": 12875915,
+   "hosts": 9363
+  },
+  {
+   "day": 52,
+   "path": "proc/day=52/data_0.parquet",
+   "size": 12690657,
+   "sha256": "57a69a98ba90cbc3ca9bd43cec65ee17ca0fbe2e258471805db49d8c0780ca93",
+   "rows": 5986348,
+   "hosts": 7024
+  },
+  {
+   "day": 53,
+   "path": "proc/day=53/data_0.parquet",
+   "size": 7866890,
+   "sha256": "689c89d486347b5a8df3d95870cd897c1da7be2787caee0ef52e8b5363937ff9",
+   "rows": 3919228,
+   "hosts": 5212
+  },
+  {
+   "day": 54,
+   "path": "proc/day=54/data_0.parquet",
+   "size": 7831593,
+   "sha256": "16d51dfba60175c2cde89d0fe716f08fbf2879f67d652148d25b58b2bdac94d5",
+   "rows": 3883650,
+   "hosts": 5172
+  },
+  {
+   "day": 55,
+   "path": "proc/day=55/data_0.parquet",
+   "size": 15137303,
+   "sha256": "b2e6e39b8d04be92477db813447c951acf9b351471967e093e2bca7b9b24f071",
+   "rows": 6810181,
+   "hosts": 7814
+  },
+  {
+   "day": 56,
+   "path": "proc/day=56/data_0.parquet",
+   "size": 15617248,
+   "sha256": "cc87e8bd34926fa2e6423c3dc98961ed9e144c37290ece720990cd823487fd30",
+   "rows": 7006558,
+   "hosts": 7799
+  },
+  {
+   "day": 57,
+   "path": "proc/day=57/data_0.parquet",
+   "size": 15510081,
+   "sha256": "9fb21fd4c12159790a1a6a18d243c82665e625ab6c81935e81c3e17c58a8b2fb",
+   "rows": 6872909,
+   "hosts": 7788
+  },
+  {
+   "day": 58,
+   "path": "proc/day=58/data_0.parquet",
+   "size": 15267496,
+   "sha256": "40b1b757bf4293841300b69752f54311e6e14d455d7f457477f7cf693af382b8",
+   "rows": 6816206,
+   "hosts": 7757
+  }
+ ],
+ "rows_total": 335842571,
+ "bytes_total": 717279756
+}

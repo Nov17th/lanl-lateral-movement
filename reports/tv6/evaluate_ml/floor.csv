@@ -1,0 +1,21 @@
+floor,floor_label,floor_alerts_per_day,floor_recall_ud,floor_recall_ev,floor_quiet_per_day,method,alerts_per_day_eval,recall_ud,recall_ev,quiet_per_day
+R0,every new edge,875.48,0.7429,0.8577,526.54,full,875.44,0.7886,0.9157,556.79
+R0,every new edge,875.48,0.7429,0.8577,526.54,no_ntlm,875.44,0.7886,0.9199,558.36
+R0,every new edge,875.48,0.7429,0.8577,526.54,full_post,875.44,0.7943,0.9213,544.39
+R0,every new edge,875.48,0.7429,0.8577,526.54,no_ntlm_post,875.44,0.7886,0.9199,548.93
+R0,every new edge,875.48,0.7429,0.8577,526.54,if_no_ntlm,875.44,1.0,1.0,897.25
+R0,every new edge,875.48,0.7429,0.8577,526.54,if_no_ntlm_proc,875.44,0.9543,0.9834,712.21
+R0,every new edge,875.48,0.7429,0.8577,526.54,if_full,875.44,0.9886,0.9972,830.39
+R0,every new edge,875.48,0.7429,0.8577,526.54,if_full_proc,875.48,0.9486,0.9834,751.68
+R0,every new edge,875.48,0.7429,0.8577,526.54,if_no_ntlm_no_srchost,875.44,0.9543,0.9807,867.46
+R0,every new edge,875.48,0.7429,0.8577,526.54,if_no_ntlm_no_srchost_proc,875.44,0.9029,0.9696,771.18
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,full,159.04,0.5943,0.7845,58.89
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,no_ntlm,159.04,0.56,0.7831,59.25
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,full_post,159.04,0.5943,0.8052,61.04
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,no_ntlm_post,159.04,0.5714,0.7831,60.64
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,if_no_ntlm,159.04,0.7657,0.8936,126.64
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,if_no_ntlm_proc,159.04,0.8171,0.9185,177.61
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,if_full,159.22,0.7714,0.8978,110.57
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,if_full_proc,159.04,0.8286,0.924,172.75
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,if_no_ntlm_no_srchost,159.04,0.76,0.8771,127.32
+R1,new edge whose first logon used NTLM,159.04,0.6629,0.8052,64.71,if_no_ntlm_no_srchost_proc,159.04,0.7829,0.9047,202.04

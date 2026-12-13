@@ -1,0 +1,51 @@
+[
+ {
+  "id": "K1",
+  "check": "red team denominators equal eval_q6_summary.json (days 4-30)",
+  "status": "PASS",
+  "value": "175 user-days, 724 events",
+  "expect": "175 user-days, 724 events"
+ },
+ {
+  "id": "K2",
+  "check": "same user-days as alerts_user_day on the scored days",
+  "status": "PASS",
+  "value": "both 366,512, only z-score 0, only IF 0",
+  "expect": "none left over"
+ },
+ {
+  "id": "K3",
+  "check": "every red team user-day on days 4-30 has an IF score",
+  "status": "PASS",
+  "value": 175,
+  "expect": 175
+ },
+ {
+  "id": "K4",
+  "check": "pre-review z-score curves recomputed here equal eval_q6_curves.parquet",
+  "status": "PASS",
+  "value": "88 rows, max abs diff 0.0e+00",
+  "expect": "0"
+ },
+ {
+  "id": "K4b",
+  "check": "post-review z-score curves (V7's main line) recomputed here equal eval_q6_curves.parquet",
+  "status": "PASS",
+  "value": "88 rows, max abs diff 0.0e+00",
+  "expect": "0"
+ },
+ {
+  "id": "K5",
+  "check": "seed 0 in the seed table reproduces the main curves",
+  "status": "PASS",
+  "value": true,
+  "expect": true
+ },
+ {
+  "id": "K6",
+  "check": "post-review scores join 1:1 on (user, day)",
+  "status": "PASS",
+  "value": "366,512 of 366,512",
+  "expect": "all"
+ }
+]

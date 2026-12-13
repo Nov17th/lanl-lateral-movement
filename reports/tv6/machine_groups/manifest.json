@@ -1,0 +1,53 @@
+{
+ "script": "analysis/machine_groups.py",
+ "finished_utc": "2026-12-13T18:44:19Z",
+ "runtime_s": 20.7,
+ "versions": {
+  "python": "3.11.14",
+  "duckdb": "2.0.1",
+  "pandas": "3.0.2",
+  "networkx": "3.6.1"
+ },
+ "params": {
+  "resolution": 3.0,
+  "seed": 0,
+  "seeds_checked": [
+   0,
+   1,
+   2
+  ],
+  "max_group": 500,
+  "min_seed_ari": 0.7,
+  "min_group": 5,
+  "cap_quantile": 0.99,
+  "max_hosts_per_user": 55,
+  "max_hosts_per_user_q31_58": 40,
+  "main_days": [
+   1,
+   58
+  ],
+  "robustness_days": [
+   31,
+   58
+  ]
+ },
+ "inputs": {
+  "edge_day": "data/processed/out/curated/edge_day/day=*/*.parquet",
+  "dim_host.parquet": "3ea7a2de4c620429108257b5bef04da71aac2e8fb58be79ba031dc5e1a0a6411",
+  "sql": {
+   "groups_01_user_host.sql": "dbcb43d98cda69d9ae8b11b027a0259d32a942ef52f5fde9dc7f2eaa7ccf37c6",
+   "groups_02_host_pairs.sql": "351ef2432a1f4c9b709084c17498fc9e8701bd03f17baa32a6fd4ac8cff3c473"
+  }
+ },
+ "outputs": {
+  "b4_summary.json": {
+   "sha256": "d90f6dc92e11c5d5e45281f698f16852011e06903969002a4c7a351fb881b38a"
+  },
+  "group_summary.parquet": {
+   "sha256": "b947741a4a93d703f5b7f2b234d299129fc6a7db3f668585ae1be4dda381d582"
+  },
+  "host_group.parquet": {
+   "sha256": "ce89daabd3f4de967a79cffe6063ba3108677d0068e3838ff7030c060ea173ea"
+  }
+ }
+}

@@ -1,0 +1,187 @@
+[
+ {
+  "id": "K1",
+  "check": "remote LogOn rows taken from the clean auth layer",
+  "observed": 100879723,
+  "expected": 100879723,
+  "status": "PASS",
+  "note": "ml_check/prep.json counts the same population (human_remote) on raw auth"
+ },
+ {
+  "id": "K2",
+  "check": "same rows from raw auth with the HUMAN_OK filter of checks/lanl_check.py",
+  "observed": 100879723,
+  "expected": 100879723,
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K3",
+  "check": "logon_proc rows = logons",
+  "observed": 100879723,
+  "expected": 100879723,
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K4a",
+  "check": "proc_new_flags rows = host_proc rows",
+  "observed": 1806662,
+  "expected": 1806662,
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K4",
+  "check": "running-total counts that differ from a direct join (sample of 18,268 logons)",
+  "observed": 0,
+  "expected": 0,
+  "status": "PASS",
+  "note": "120,939 process starts compared"
+ },
+ {
+  "id": "K5",
+  "check": "red team logons (day > 3): n, % any process, % same account, % new on host",
+  "observed": [
+   724,
+   82.3,
+   9.8,
+   36.0
+  ],
+  "expected": [
+   724,
+   82.3,
+   9.8,
+   36.0
+  ],
+  "status": "PASS",
+  "note": "report_proc.md C3-C5, recomputed with its same-day join"
+ },
+ {
+  "id": "K6",
+  "check": "distinct red team events among the logons = those found anywhere in auth",
+  "observed": 701,
+  "expected": 701,
+  "status": "PASS",
+  "note": "715 distinct events (749 rows, 34 duplicates); 14 are not in auth at all (report_full.md D2)"
+ },
+ {
+  "id": "K7",
+  "check": "normal logons, whole population (32,636,023): % any, % same account, % new",
+  "observed": [
+   47.1,
+   0.2,
+   0.7
+  ],
+  "expected": [
+   47.6,
+   0.1,
+   0.6
+  ],
+  "status": "PASS",
+  "note": "report_proc.md used a 20,000-logon sample; allowed difference (95% margin + rounding) \u00b1[0.74, 0.11, 0.16]"
+ },
+ {
+  "id": "K8",
+  "check": "logons whose 10-min window crosses midnight (a same-day join cuts these short)",
+  "observed": 498394,
+  "expected": null,
+  "status": "INFO",
+  "note": "0.49% of logons; their processes after midnight are counted"
+ },
+ {
+  "id": "K9",
+  "check": "logons whose destination has no proc data that day (counts NULL)",
+  "observed": 9741180,
+  "expected": null,
+  "status": "INFO",
+  "note": "9.66% of logons"
+ },
+ {
+  "id": "K10",
+  "check": "host_hour_proc sum(n_starts) = proc Starts",
+  "observed": 335842571,
+  "expected": 335842571,
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K11",
+  "check": "host_hour_proc sum(n_logons_in) = logon_proc rows",
+  "observed": 100879723,
+  "expected": 100879723,
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K12",
+  "check": "user_hour_proc sum(n_logons_remote) = logon_proc rows",
+  "observed": 100879723,
+  "expected": 100879723,
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K13",
+  "check": "host_hour_proc rows / user_hour_proc rows",
+  "observed": [
+   7989634,
+   6384239
+  ],
+  "expected": null,
+  "status": "INFO",
+  "note": "C6 in report_proc.md: 6,470,013 user-hours over all human LogOn (local included)"
+ },
+ {
+  "id": "K14",
+  "check": "hosts C17693 logged on to / not labelled / not labelled with proc data",
+  "observed": [
+   534,
+   243,
+   220
+  ],
+  "expected": [
+   534,
+   243,
+   220
+  ],
+  "status": "PASS",
+  "note": "report_proc.md C2"
+ },
+ {
+  "id": "K15",
+  "check": "unlabelled hosts with the signal that share a new process with labelled hosts",
+  "observed": [
+   56,
+   61
+  ],
+  "expected": null,
+  "status": "INFO",
+  "note": "only processes that never spread to >= 100 hosts in 24 h count as shared (not a rollout)"
+ },
+ {
+  "id": "K16",
+  "check": "days on which unlabelled hosts show the signal",
+  "observed": [
+   9,
+   13,
+   14,
+   15,
+   16
+  ],
+  "expected": null,
+  "status": "INFO",
+  "note": "compare with the red team days in redteam/"
+ },
+ {
+  "id": "K17",
+  "check": "logons/day the signal alone would flag (new mature / spread < 100), days > 3",
+  "observed": [
+   7644,
+   5004
+  ],
+  "expected": null,
+  "status": "INFO",
+  "note": "for scale: the floor rule R1 (new edge + NTLM) gives 158 alerts/day; this signal is a feature or context, not an alert on its own"
+ }
+]

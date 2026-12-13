@@ -1,0 +1,180 @@
+{
+ "script": "analysis/isolation_forest.py",
+ "finished_utc": "2026-12-13T18:43:57Z",
+ "runtime_s": 295.1,
+ "versions": {
+  "python": "3.11.14",
+  "duckdb": "2.0.1",
+  "pandas": "3.0.2",
+  "numpy": "2.4.6",
+  "scikit-learn": "1.9.1"
+ },
+ "params": {
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "main_seed": 0,
+  "n_estimators": 100,
+  "max_samples": 256,
+  "contamination": "auto (not used: scores are ranked)",
+  "max_features": 1.0,
+  "bootstrap": false,
+  "train_days": 7,
+  "first_day": 4,
+  "main_model": "if_no_ntlm_proc"
+ },
+ "models": {
+  "if_no_ntlm": [
+   "n_logon_success",
+   "n_dst_hosts",
+   "n_new_user_dst",
+   "n_new_src_dst",
+   "n_new_user_src",
+   "max_dst_rarity",
+   "sum_new_dst_rarity",
+   "n_logon_fail",
+   "fail_ratio",
+   "network_logon_ratio",
+   "is_off_hours",
+   "max_src_distinct_users"
+  ],
+  "if_no_ntlm_proc": [
+   "n_logon_success",
+   "n_dst_hosts",
+   "n_new_user_dst",
+   "n_new_src_dst",
+   "n_new_user_src",
+   "max_dst_rarity",
+   "sum_new_dst_rarity",
+   "n_logon_fail",
+   "fail_ratio",
+   "network_logon_ratio",
+   "is_off_hours",
+   "max_src_distinct_users",
+   "proc_n_dst_new",
+   "proc_share_new",
+   "proc_max_rarity"
+  ],
+  "if_full": [
+   "n_logon_success",
+   "n_dst_hosts",
+   "n_new_user_dst",
+   "n_new_src_dst",
+   "n_new_user_src",
+   "max_dst_rarity",
+   "sum_new_dst_rarity",
+   "n_logon_fail",
+   "fail_ratio",
+   "network_logon_ratio",
+   "ntlm_ratio",
+   "n_ntlm_new_edges",
+   "is_off_hours",
+   "max_src_distinct_users"
+  ],
+  "if_full_proc": [
+   "n_logon_success",
+   "n_dst_hosts",
+   "n_new_user_dst",
+   "n_new_src_dst",
+   "n_new_user_src",
+   "max_dst_rarity",
+   "sum_new_dst_rarity",
+   "n_logon_fail",
+   "fail_ratio",
+   "network_logon_ratio",
+   "ntlm_ratio",
+   "n_ntlm_new_edges",
+   "is_off_hours",
+   "max_src_distinct_users",
+   "proc_n_dst_new",
+   "proc_share_new",
+   "proc_max_rarity"
+  ],
+  "if_no_ntlm_no_srchost": [
+   "n_logon_success",
+   "n_dst_hosts",
+   "n_new_user_dst",
+   "n_new_src_dst",
+   "n_new_user_src",
+   "max_dst_rarity",
+   "sum_new_dst_rarity",
+   "n_logon_fail",
+   "fail_ratio",
+   "network_logon_ratio",
+   "is_off_hours"
+  ],
+  "if_no_ntlm_no_srchost_proc": [
+   "n_logon_success",
+   "n_dst_hosts",
+   "n_new_user_dst",
+   "n_new_src_dst",
+   "n_new_user_src",
+   "max_dst_rarity",
+   "sum_new_dst_rarity",
+   "n_logon_fail",
+   "fail_ratio",
+   "network_logon_ratio",
+   "is_off_hours",
+   "proc_n_dst_new",
+   "proc_share_new",
+   "proc_max_rarity"
+  ]
+ },
+ "transforms": {
+  "n_logon_success": "log1p",
+  "n_dst_hosts": "log1p",
+  "n_new_user_dst": "log1p",
+  "n_new_src_dst": "log1p",
+  "n_new_user_src": "log1p",
+  "max_dst_rarity": "none",
+  "sum_new_dst_rarity": "none",
+  "n_logon_fail": "log1p",
+  "fail_ratio": "none",
+  "network_logon_ratio": "none",
+  "ntlm_ratio": "none",
+  "n_ntlm_new_edges": "log1p",
+  "is_off_hours": "none",
+  "max_src_distinct_users": "log1p",
+  "proc_n_dst_new": "log1p",
+  "proc_share_new": "none",
+  "proc_max_rarity": "none"
+ },
+ "inputs": {
+  "features_user_hour": {
+   "path": "data/processed/out/tv4/features_user_hour.parquet",
+   "rows": 6384239,
+   "bytes": 37978300,
+   "sha256": "2d7784ed330ed9007ac7dceeb40e012cdef83488840ea1e698a802736898b0e8"
+  },
+  "scoring_code": {
+   "commit": "57d5308",
+   "feature_spec_sha256": "ccbc773340e4fad63966920606a6797220e1d536fc733694c6b11e52782def20"
+  },
+  "logon_proc": {
+   "glob": "data/curated/tv6/logon_proc/day=*/*.parquet",
+   "manifest_sha256": "2110b1cf224019d1e7399f8fd82ec551391775bd9b31cb576f4a804cf125f524"
+  },
+  "sql": {
+   "if_01_user_hour_proc_features.sql": "737e4deda3defbcb295e9d3c4bf459538c0b48ca932d60391a390c4ae7470c59"
+  }
+ },
+ "outputs": {
+  "if_user_day.parquet": {
+   "rows": 366512,
+   "bytes": 11906422,
+   "sha256": "4a31f7cabc3518338024a5f1c723e42626d1b6cf10d6cb9b99991e611a069f10"
+  },
+  "if_user_day_seeds.parquet": {
+   "rows": 6597216,
+   "bytes": 45446991,
+   "sha256": "9c5541f5ed57f9c1d3ebf1828c45be2a4b6cb57221a7161a055e99cb76a93dd4"
+  },
+  "if_user_hour.parquet": {
+   "rows": 6096663,
+   "bytes": 116204105,
+   "sha256": "5029245cea5a36f42e724d1b5aeae531edb2313e1f8d5187ea4f3ed56afc7396"
+  }
+ }
+}
