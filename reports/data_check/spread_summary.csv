@@ -1,0 +1,6 @@
+variant,look_back_h,hops,window_h,new_edges_only,hosts_reached,hop_1,hop_2,hop_3,labelled_hop_1,labelled_hop_2,labelled_hop_3,labelled_found,recall_all,recall_seed_targets,found_by_label_time,unlabelled_reached,other_sources_reached
+1 hop,0,1,,False,395,395,0,0,291,0,0,291,0.9667774086378738,0.9797297297297297,289,104,none
+"1 hop, look back 9 h",9,1,,False,395,395,0,0,291,0,0,291,0.9667774086378738,0.9797297297297297,289,104,none
+"2 hops, 24 h",9,2,24,False,517,395,122,0,291,2,0,293,0.973421926910299,0.9797297297297297,291,224,none
+"2 hops, 24 h, new edges",9,2,24,True,413,395,18,0,291,2,0,293,0.973421926910299,0.9797297297297297,291,120,none
+"3 hops, 24 h, new edges",9,3,24,True,413,395,18,0,291,2,0,293,0.973421926910299,0.9797297297297297,291,120,none
