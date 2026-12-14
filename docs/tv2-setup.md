@@ -5,8 +5,9 @@ LANL data, build the HDFS cluster, or implement V1/V9.
 
 ## Repository and Python
 
-Work on `manh/tv2-hdfs`, created from `main`. Keep changes local for review;
-publishing to the team repository requires write access or a fork and pull request.
+TV2's work is consolidated on `manh-dev`, including the HDFS setup, outage
+checks, data catalog and reference tables. Submit changes for team review
+before merging into `main`.
 Follow [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Use Python 3.11 or newer. On this machine, a Python 3.12 environment has already

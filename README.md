@@ -4,6 +4,7 @@ This repo holds the data pipeline, analysis and dashboard code. It includes the 
 checks and reports, plus the local HDFS cluster and verified raw/clean import tooling.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
+TV2's B1–B4 work is consolidated on the `manh-dev` branch.
 
 ## Data
 
