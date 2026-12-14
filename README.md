@@ -69,6 +69,21 @@ They write `<out>/clean/auth/` and `<out>/curated/`. Tables and columns are desc
 [docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
 auth if needed.
 
+## Spread tree (Q4)
+
+`analysis/spread.py` starts from a suspected host or account at a given time and follows remote logons of people
+forward, hop by hop: every later logon from the seed, then only new edges within 24 hours of a host being reached.
+The rules are in the script header.
+
+```
+python analysis/spread.py --out <out> --memory-limit 14GB
+python -m unittest tests.test_spread
+```
+
+The first run builds `<out>/analysis/spread/remote_logon.parquet` from the clean layer. By default there is one tree
+per red team source host, from its first labelled step; `--seeds` takes a CSV of other seeds. Trees are written to
+`<out>/analysis/spread/` and stay outside the repo.
+
 ## Layout
 
 ```
@@ -76,6 +91,7 @@ checks/      data checks run before the project started (done)
 pipeline/    cleaning, integration, loading into HDFS
 analysis/    features, scoring, spread graph, evaluation
 dashboard/   Streamlit app, one module per view
+tests/       unit tests, run from the repo root with python -m unittest
 infra/       docker-compose for the HDFS cluster
 docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
