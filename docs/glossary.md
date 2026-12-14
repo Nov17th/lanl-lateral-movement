@@ -56,8 +56,9 @@ Security and LANL terms used in this project. Q1–Q8 and V1–V9 are the questi
 - **Triage**: a quick first look to decide whether an alert is worth investigating.
 - **Alert fatigue**: with too many false positives, analysts miss the real alerts. Q6 counts alerts per day
   for this reason.
-- **Edge, new edge**: a user–host pair with at least one logon; a new edge is its first logon. 29.6% of red
-  team steps are new edges vs 0.07% of human successful auth events.
+- **Edge, new edge**: a user–host pair with at least one remote logon; a new edge is its first remote logon.
+  29.6% of red team steps are new edges vs 0.07% of human successful auth events (D6, counted over all
+  auth event types).
 - **Burn-in**: the first 3 days, skipped when counting new edges because at the start every edge is new.
 - **UEBA**: comparing each account or host with its own history. Q2 and Q3 score this way.
 - **Incomplete labels**: the labels miss part of the attack (C17693 touched 534 hosts, 291 of them labelled),

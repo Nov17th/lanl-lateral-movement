@@ -135,7 +135,7 @@ learn the answer from it; join `redteam` only when evaluating.
 | `src_comp` | VARCHAR | Host the logon started from |
 | `dst_comp` | VARCHAR | Host logged on to |
 | `is_local` | BOOLEAN | `src_comp = dst_comp` (47,998 edges, 23.5M logons); keep them out of lateral-movement counts |
-| `first_time` | BIGINT | Second of the first logon on this (user, source, destination) path. A "new edge" in this project is the first logon of a user to a host from any source: take `min(first_time)` per (`src_user`, `dst_comp`) |
+| `first_time` | BIGINT | Second of the first logon on this (user, source, destination) path. A "new edge" in this project is the first remote logon of a user to a host: take `min(first_time)` per (`src_user`, `dst_comp`) over rows with `NOT is_local` |
 | `first_day` | BIGINT | Day of `first_time` |
 | `last_day` | BIGINT | Day of the last logon |
 | `n_days` | BIGINT | Number of days with at least one logon on this edge |
