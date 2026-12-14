@@ -4,10 +4,14 @@ This plan translates [the master plan](master_plan.md) into actionable work for 
 
 ## Current progress
 
+**Real-data integration update:** V2 and V4 now query local Parquet with DuckDB using `LANL_OUT` or `data/`. Days 1–3 are present; the supplied auth partitions include raw failures and machine accounts, so queries apply the project human-success filter but do not run the full cleaning or deduplication pipeline. The curated edge table has the documented row count and spans days 1–58, but its provenance must be confirmed with TV3. Real-data results remain provisional until the cleaned partitions, edge provenance, coverage, and independent validation are confirmed. Missing partitions and V4's 5,000-event limit are reported in the UI. The detailed historical prototype checklist below has not yet been signed off by the team.
+
+Filtered successful-human LogOn totals for days 1, 2 and 3 match `reports/clean/auth_clean_by_day.csv`: 1,799,353, 2,100,301 and 1,777,814 respectively. This aggregate check does not establish row-level equivalence or edge provenance.
+
 **Stage 2: prototype implemented; team acceptance pending.**
 
 - [x] Built a local Streamlit shell with navigation for V1–V9, a shared Streamlit theme and Plotly style, and a synthetic example view. V2 and V4 were subsequently added as synthetic prototypes.
-- [x] Documented provisional integration choices in [Stage 2 assumptions](migration_docs/stage2_assumptions.md) and setup and view authoring in the [dashboard usage guide](migration_docs/dashboard_usage.md).
+- [x] Documented provisional integration choices in [assumptions](migration_docs/assumptions.md) and setup and view authoring in the [dashboard usage guide](migration_docs/dashboard_usage.md).
 - [x] Checked that the example renders and a placeholder can be selected without an app exception; `git diff --check` passed.
 - [ ] Share the shell and guide with view owners and confirm they can run and integrate their own views. The current `render()` interface is a proposal, not an agreed contract.
 - [ ] Agree data access, curated schemas, selection state and view-specific empty/error behavior with the relevant owners. The master plan does not specify the exact schema or the V3 → V4 → V5 handoff.

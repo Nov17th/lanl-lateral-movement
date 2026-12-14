@@ -1,5 +1,11 @@
 # Dashboard assumptions (Stages 2–5)
 
+## Real-data integration update
+
+V2 and V4 now read `LANL_OUT` (or local `data/`) using the schema in `docs/data_dictionary.md`. Authentication partitions locally available at integration were days 1–3; missing days are not zero. The provided files under `clean/auth` match raw row counts and include failures and machine accounts, contrary to the documented clean-layer contract. The dashboard applies the pipeline's successful-human filter and `LogOn` filter at query time; it does not deduplicate or run the full cleaning pipeline. Request verified clean output from TV3 and revalidate. The curated edge table has 435,282 rows and dates spanning days 1–58, consistent with the dictionary, but these facts alone do not prove full-history provenance or matching builds. First-observed status depends on that provenance; unmatched edges are unknown. Query-time filtering is a temporary adaptation, not evidence the inputs are clean. Presence of a day partition does not prove coverage completeness.
+
+V4 shows at most the earliest 5,000 matching events per selected period, with an explicit warning if truncated. First-seen uses the minimum curated `first_time` for `(src_user, dst_comp)` across sources; tied timestamps are first-observed together. V2 counts destination-host activity and shows unknown for all combined hours if any selected partition is absent. Large real-data queries can take time. The synthetic fixture and rehearsal remain independent of the real inputs. The historical prototype notes below describe previous assumptions, not the current input contract.
+
 These assumptions make TV5's shell and V2 prototype usable before the other members' work is ready. They are proposals for integration, not agreements or descriptions of completed teammate work. The [master plan](../master_plan.md) is the source of project scope and ownership.
 
 | Area and owner | Working assumption and basis | When to revisit |

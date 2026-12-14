@@ -1,5 +1,13 @@
 # Dashboard: teammate usage
 
+## Real-data update
+
+V2 and V4 read local Parquet from the directory in `LANL_OUT`; when unset, they use `data/` relative to the repository root. Required paths are `clean/auth/day=N/*.parquet`, `curated/edge.parquet`, `curated/dim_user.parquet` and `curated/dim_host.parquet`. The example and integration rehearsal still use synthetic data. V2/V4 require an entity selection before querying and report missing day partitions. V4 limits results to the first 5,000 matching events and warns on truncation.
+
+The supplied day 1–3 auth files are raw despite their directory name: they include failed and machine-account events. V2/V4 apply TV3's success and human-account predicate at query time, but do not perform full cleaning or deduplication. Confirm and replace the input with TV3's verified clean build; validate edge-table provenance and independently check counts before treating results as final. File presence does not guarantee complete coverage. Days without a partition cannot be queried. V4's edge file must cover the full intended history for its first-observed labels to be meaningful.
+
+The synthetic-only V2/V4 descriptions below are historical; the real-data entry points are `dashboard/lanl_data.py`, `dashboard/views/activity_heatmap.py` and `dashboard/views/entity_profile.py`.
+
 The local prototype includes the example, V2 heatmap, V4 profile and a separate integration rehearsal, all using invented data. V1, V3 and V5–V9 are placeholders. See [assumptions](stage2_assumptions.md) for provisional contracts and pending team agreements.
 
 ## Run

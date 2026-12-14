@@ -37,8 +37,8 @@ pip install -r requirements.txt
 ```
 
 For the dashboard prototype, also install `requirements-dashboard.txt` and run
-`python -m streamlit run dashboard/app.py` from the repository root. It uses synthetic
-data for the example, V2 heatmap and V4 profile, and contains placeholders for the remaining views. See the [dashboard usage guide](docs/migration_docs/dashboard_usage.md)
+`python -m streamlit run dashboard/app.py` from the repository root. V2 and V4 read
+Parquet from `LANL_OUT`, or `data/` if it is unset. The example and integration rehearsal use synthetic data; other views are placeholders. See the [dashboard usage guide](docs/migration_docs/dashboard_usage.md)
 and [integration assumptions](docs/migration_docs/assumptions.md).
 
 ## Running the checks

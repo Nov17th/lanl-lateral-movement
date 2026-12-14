@@ -23,7 +23,7 @@ VIEWS = {
 def main() -> None:
     st.set_page_config(page_title="LANL investigation dashboard", layout="wide")
     st.title("LANL investigation dashboard")
-    st.info("Prototype: the example, V2 and V4 use invented data. Other project views are pending.")
+    st.info("V2 and V4 read local LANL Parquet data. The example and integration rehearsal use synthetic data; other views are pending.")
     selected = st.sidebar.radio("View", list(VIEWS))
     st.sidebar.caption("Local prototype · synthetic example data")
     render = VIEWS[selected]
