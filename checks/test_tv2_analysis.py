@@ -1,0 +1,77 @@
+"""Boundary, missingness, causality and equal-workload tests for V1/V9."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import numpy as np
+import pandas as pd
+from analysis.network_rhythm import add_band, acf_rows
+from analysis.scaling_worker import compute
+from analysis.tv2_common import result_hash
+from dashboard.views.network_rhythm import timeline
+
+
+class RhythmChecks(unittest.TestCase):
+    def frame(self):
+        hours = np.arange(10 * 24)
+        return pd.DataFrame({"hour_bin": hours, "hour": hours % 24,
+                             "value": np.repeat([100.] * 4 + [5.] * 6, 24),
+                             "coverage": np.repeat(["full"] * 4 + ["partial"] * 6, 24)})
+
+    def test_band_does_not_use_future(self):
+        data = self.frame()
+        before = add_band(data, "value", "coverage")
+        data.loc[data.hour_bin >= 8 * 24, "value"] = 999999
+        after = add_band(data, "value", "coverage")
+        pd.testing.assert_frame_equal(before.loc[before.hour_bin < 8 * 24], after.loc[after.hour_bin < 8 * 24])
+
+    def test_band_never_mixes_collection_regimes(self):
+        result = add_band(self.frame(), "value", "coverage")
+        self.assertTrue(result.loc[result.hour_bin == 4 * 24, "value_median"].isna().all())
+        self.assertEqual(result.loc[result.hour_bin == 7 * 24, "value_median"].iloc[0], 5)
+
+    def test_missing_observation_has_no_band(self):
+        data = self.frame();data.loc[9 * 24, "value"] = np.nan
+        result = add_band(data, "value", "coverage")
+        self.assertTrue(pd.isna(result.loc[9 * 24, "value_lower"]))
+
+    def test_acf_detects_daily_cycle_and_handles_constant_data(self):
+        result = acf_rows(np.sin(np.arange(24 * 20) * 2 * np.pi / 24), "test", "full")
+        self.assertGreater(next(r["acf"] for r in result if r["lag_hours"] == 24), .9)
+        self.assertEqual(acf_rows(np.zeros(100), "test", "full"), [])
+
+    def test_reference_fill_does_not_bridge_missing_history(self):
+        frame = self.frame().rename(columns={"value": "auth_logons"})
+        frame["day"] = frame.hour_bin // 24 + 1
+        frame = add_band(frame, "auth_logons", "coverage")
+        figure = timeline(frame, "auth_logons", "LogOn")
+        fills = [trace for trace in figure.data if trace.fill == "tonexty"]
+        self.assertEqual(len(fills), 2)
+        self.assertLess(max(fills[0].x), 5)
+        self.assertGreaterEqual(min(fills[1].x), 8)
+
+
+class WorkloadChecks(unittest.TestCase):
+    def test_hour_boundaries_logon_filter_and_flow_only_hour(self):
+        expected = [[0, 2, 1, 10], [1, 0, 1, 20], [23, 1, 0, 0], [24, 1, 1, 30]]
+        with tempfile.TemporaryDirectory() as folder:
+            auth = Path(folder) / "auth.parquet"
+            flows = Path(folder) / "flows.parquet"
+            pd.DataFrame({"time": [1, 3600, 3601, 86400, 86401],
+                          "auth_orient": ["LogOn", "LogOn", "LogOff", "LogOn", "LogOn"]}).to_parquet(auth)
+            pd.DataFrame({"time": [1, 3601, 86401], "bytes": [10, 20, 30]}).to_parquet(flows)
+            for engine in ("pandas", "duckdb"):
+                with self.subTest(engine=engine):
+                    result = compute(engine, [str(auth)], [str(flows)])
+                    self.assertEqual(result["result_hash"], result_hash(expected))
+                    self.assertEqual(result["auth_logons"], 4)
+                    self.assertEqual(result["flow_rows"], 3)
+                    self.assertEqual(result["flow_bytes"], 60)
+
+
+if __name__ == "__main__":
+    unittest.main()

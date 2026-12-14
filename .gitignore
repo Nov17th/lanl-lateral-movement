@@ -4,6 +4,10 @@
 data/
 out/
 .duckdb_tmp/
+# Local Spark runtime outputs
+artifacts/
+spark-warehouse/
+.sparkStaging/
 
 # python
 __pycache__/

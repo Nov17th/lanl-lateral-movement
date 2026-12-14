@@ -4,7 +4,7 @@ This repo holds the data pipeline, analysis and dashboard code. It includes the 
 checks and reports, plus the local HDFS cluster and verified raw/clean import tooling.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
-TV2's B1–B4 work is consolidated on the `manh-dev` branch.
+TV2's B1–B6 work is consolidated on the `manh-dev` branch.
 
 ## Data
 
@@ -14,7 +14,7 @@ Request access through the form on that page. The data is not stored in this rep
 
 ## Data catalog
 
-Snapshot: 10 Dec 2026. [Machine-readable catalog](docs/data_catalog.csv),
+Snapshot: 10 Dec 2026 for TV3 tables; TV2 analysis added 14 Dec 2026. [Machine-readable catalog](docs/data_catalog.csv),
 [column names and types](docs/data_dictionary.md), and [storage instructions](docs/hdfs.md).
 TV1 prepares raw, TV3 prepares clean/curated, and TV2 maintains the shared HDFS
 store. Reference tables below are maintained by TV2 for TV3's integration work.
@@ -72,6 +72,23 @@ zero on a thin day only means none were observed. The project's Q1/Q5 flow
 analysis uses days 1–23. Failed logons are read from raw auth. Red-team labels
 are joined for evaluation and are not inputs to these six curated tables.
 
+### TV2 analysis products
+
+These three tables were built and checked on TV2's laptop on 14 Dec 2026 from
+checksum-verified HDFS exports. Paths are relative to `<LANL_CURATED>`; they
+remain outside Git and HDFS, alongside the existing TV3 curated tables.
+
+| Table | Unique key | Rows | Parquet path | Built from |
+|---|---|---:|---|---|
+| tv2_network_hourly | `hour_bin` | 1,392 | `tv2/network_hourly.parquet` | Clean auth LogOn + raw flows |
+| tv2_network_acf | `metric, regime, lag_hours` | 701 | `tv2/network_acf.parquet` | Hourly series, separated by collection regime |
+| tv2_scaling_runs | `engine, days, repeat` | 45 | `tv2/scaling_results.parquet` | Equal-input pandas/DuckDB/local Spark experiment |
+
+The [TV2 B5/B6 report](reports/tv2/b5-b6.md) records actual results and limits.
+The [analysis runbook](docs/tv2-analysis.md) defines the columns, causal reference
+bands and reproducible benchmark. These are descriptive rhythm and performance
+results, rather than attack detections.
+
 ### Reference tables for TV3
 
 | File | Unique key | Rows | Meaning |
@@ -109,6 +126,12 @@ flowchart TD
     E --> U["dim_user"]
     E --> M["dim_host"]
     H --> M
+    L --> HR["TV2 hourly rhythm · V1"]
+    F --> HR
+    HR --> AC["TV2 within-regime ACF · V1"]
+    C --> BM["TV2 equal-input scaling · V9"]
+    F --> BM
+    HR -. "correctness oracle" .-> BM
 ```
 
 | Transformation | Reproducible code | Important rule |
@@ -121,6 +144,8 @@ flowchart TD
 | edge_day → edge / dim_user | [step 03](pipeline/curated/03_edge.sql), [step 04](pipeline/curated/04_dim_user.sql) | Whole-period aggregates |
 | edge_day + host_day → dim_host | [step 05](pipeline/curated/05_dim_host.sql) | Whole-period role heuristic; avoid future information in temporal models |
 | Prepared raw/clean → shared HDFS | [raw loader](pipeline/load_raw.py), [clean receiver](pipeline/receive_clean.py) | Byte-preserving import with full read-back SHA-256 |
+| Shared HDFS → TV2 hourly/ACF | [exporter](pipeline/export_tv2_inputs.py), [rhythm analysis](analysis/network_rhythm.py) | Verify inputs; LogOn only; separate flow coverage regimes; past-only bands |
+| Same exported inputs → TV2 scaling | [benchmark](analysis/run_scaling.py), [worker](analysis/scaling_worker.py) | Fresh processes; equal query; per-run correctness hash and resource outcomes |
 
 Raw dns/proc remain available for later work; they do not feed the current six
 curated tables. Reference files are supplied for TV3's enrichment, rather than
@@ -139,6 +164,21 @@ pip install -r requirements.txt
 
 For TV2's local Python environment, external data paths and Docker/ARM64 setup,
 see [docs/tv2-setup.md](docs/tv2-setup.md).
+
+## TV2 V1 / V9 preview
+
+Install `requirements-tv2.txt`, obtain the derived data package from the group's
+Drive and put its `tv2/` directory under `<LANL_CURATED>` (the default is sibling
+`lanl-data/curated/`). Start the two-view preview with:
+
+```bash
+.venv/bin/python -m streamlit run dashboard/tv2_app.py --server.address 127.0.0.1 --server.port 8502 --browser.gatherUsageStats false
+```
+
+V1 shows hourly activity, historical reference bands and autocorrelation. V9
+shows 45 real benchmark outcomes, including memory-budget stops. Both modules
+implement TV5's `render()` contract; registration in TV5's complete dashboard is
+the TV5 B4 integration handoff. See [reproduction and data contracts](docs/tv2-analysis.md).
 
 ## HDFS
 
