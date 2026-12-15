@@ -107,9 +107,10 @@ def sidebar(owner="shell", day=1, hour=0):
     c1.number_input("Day", 1, LAST_DAY, key=DAY_KEY, disabled=playing, on_change=_from_inputs)
     c2.number_input("Hour", 0, 24, key=HOUR_KEY, disabled=playing, on_change=_from_inputs,
                     help="24 is the end of the day.")
-    p1, p2 = side.columns(2)
+    # The step's label is shown, so its help is too; the button sits level with the box, not with the label.
+    p1, p2 = side.columns(2, vertical_alignment="bottom")
     p1.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle)
-    p2.selectbox("Speed", list(SPEEDS), key=SPEED_KEY, label_visibility="collapsed",
+    p2.selectbox("Step", list(SPEEDS), key=SPEED_KEY,
                  help=f"Simulated time per step; one step every {TICK_S} s while playing.")
     b1, b2 = side.columns(2)
     b1.button("+1 h", on_click=_step, args=(HOUR,), disabled=playing)
