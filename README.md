@@ -118,7 +118,7 @@ checks/      data checks run before the project started (done)
 pipeline/    cleaning, integration, loading into HDFS
 analysis/    features, scoring, spread graph, evaluation
 dashboard/   Streamlit app, one module per view
-tests/       unit tests, run from the repo root with python -m unittest
+tests/       unit tests, run from the repo root with python -m unittest discover -s tests
 infra/       docker-compose for the HDFS cluster
 docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
