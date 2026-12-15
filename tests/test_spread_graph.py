@@ -7,7 +7,7 @@ from unittest import mock
 import pandas as pd
 
 from dashboard import spread_data as sd
-from dashboard.views.spread_graph import (EVALUATION, HOPS, PRIORITY, _notes, _strip_axis, _tree_px, _y_range,
+from dashboard.views.spread_graph import (EVALUATION, PRIORITY, _flagged, _notes, _strip_axis, _tree_px, _y_range,
                                           accounts_table, build_figure, check_table, heading, moment, tree_subtitle,
                                           tree_title)
 
@@ -201,9 +201,6 @@ class CheckOrderTests(unittest.TestCase):
         self.assertEqual(table.loc["u3", "Hosts to check first"], 2)
         self.assertEqual(table.loc["u1", "Hosts reached"], 15)
 
-    def test_one_hop_is_not_offered(self):
-        self.assertNotIn(1, HOPS)  # the hosts the spread went on from are known only from the next hop
-
 
 class CheckOrderLayoutTests(unittest.TestCase):
     def test_tree_reads_in_check_order(self):
@@ -243,7 +240,7 @@ class FigureTests(unittest.TestCase):
         self.assertNotIn("·", subtitle + title)  # sentences, not dots
         self.assertIsNone(fig.layout.title.text)  # page text above the chart instead (heading), so it wraps
         self.assertEqual(fig.layout.margin.t, 30)  # the column headers only
-        self.assertEqual(len(fig.frames), 0)  # no replay: a replay would show hosts before they were known
+        self.assertEqual(len(fig.frames), 0)  # no animation frames: they would show hosts before they were known
         n = len(fig.data)  # 3 lines and the start, 3 groups, rings, names, block labels, strip line, dots
         self.assertEqual(n, 12)
         self.assertEqual(fig.data[4].name, "Check first: on a path that went further")
@@ -316,8 +313,7 @@ class FigureTests(unittest.TestCase):
                                                                   reached_all=set(order["host"]) | {"Q"}))
 
     def test_what_an_alert_flags(self):
-        from dashboard.views.spread_graph import _flagged
-        t = sd.DAY + 17 * H + 1  # the first second of day 2 17:00, as the alert queue passes it
+        t =sd.DAY + 17 * H + 1  # the first second of day 2 17:00, as the alert queue passes it
         self.assertEqual(_flagged(t, "hour"), "the hour from day 2 17:00 to day 2 18:00")
         self.assertEqual(_flagged(t + 54 * 60, "step"), "the step at day 2 17:54")
 
@@ -398,7 +394,7 @@ class FigureTests(unittest.TestCase):
         self.assertGreaterEqual(label.yshift, 12)
 
     def test_rows_are_the_same_height_in_a_small_tree(self):
-        """No floor on the tree's height: a tree of two hosts has its rows ROW_PX apart, as a big tree does."""
+        """A tree of two hosts has its rows ROW_PX apart, as a big tree does."""
         order = sd.check_order(toy_nodes().iloc[:2], LATER)
         shapes, members = layout(order, "S")
         low, high = _y_range(shapes)

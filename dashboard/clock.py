@@ -2,7 +2,7 @@
 chosen speed (Play), can be paused, set to a day and hour, or stepped by an hour or a day. Every view shows only what
 was known at the clock's time, as an analyst on shift would see it. Pausing is a feature of the simulation only; the
 views offer what real tools offer instead (a live view that follows the clock, or a fixed moment). The shell draws the
-clock once in the sidebar with sidebar(); views read it with now().
+clock once in the sidebar with sidebar(); views read it with ensure(), which draws it if the shell has not.
 
 The clock reads "day N hh:00": every logon up to that moment is known, nothing after it. Hour 24 is the end of the
 day, so the last hour of the data can be reached too.
@@ -87,12 +87,12 @@ def now():
     return st.session_state.get(VALUE_KEY)
 
 
-def sidebar(owner="shell", day=1, hour=0):
-    """Draw the clock in the sidebar. The shell calls this before any view; a view calls it only if the shell does
-    not (see ensure), so the clock is drawn once."""
+def sidebar(owner="shell"):
+    """Draw the clock in the sidebar, starting at day 1 00:00. The shell calls this before any view; a view calls it
+    only if the shell does not (see ensure), so the clock is drawn once."""
     if owner == "shell":
         st.session_state[SHELL_KEY] = True
-    st.session_state.setdefault(VALUE_KEY, value(day, hour))
+    st.session_state.setdefault(VALUE_KEY, value(1, 0))
     # The inputs show the clock. Day N hour 0 and day N-1 hour 24 are the same moment: keep the one typed, so the
     # inputs do not jump from what the user entered.
     shown = (st.session_state.get(DAY_KEY), st.session_state.get(HOUR_KEY))

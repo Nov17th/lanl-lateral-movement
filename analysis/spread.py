@@ -5,8 +5,7 @@ time and list the hosts reached, hop by hop.
     python analysis/spread.py --out <out> [--memory-limit 14GB] [--seeds seeds.csv] [--hops 2] [--window-h 24]
                               [--look-back-h 24]
 
-Rules (each set from the problem, not from the labels; the prototype in checks/lanl_spread_check.py only measured
-them against the labels afterwards, reports/data_check/report_spread.md):
+Rules (set from the problem before looking at the labels, which only measure the result):
   hop 1    every remote logon from the seed host (or by the seed account) at or after the start time, no end time
   hop 2+   only new edges (the user's first remote logon to that host), within window-h hours after the source
            host was first reached
@@ -37,13 +36,10 @@ import pandas as pd
 DAY = 86400
 HOUR = 3600
 # A host just reached passes the spread on for one day: one cycle of the network's daily rhythm (Q1), since people
-# work by the day. Set before looking at the labels.
+# work by the day.
 WINDOW_H = 24
-# Start this long before the alert. The flagged step is rarely the first move from the alerted host (on 6 of its 14
-# red team days C17693 logged on elsewhere before the day's first labelled step, lead_check.txt), so the tree looks
-# back. How far follows from the window, not from the labels: if the alerted host was itself reached in a spread, it
-# was reached at most WINDOW_H before the step it is flagged for, so every move from it that belongs to the same
-# spread starts within WINDOW_H before the alert. One parameter, set before looking at the labels.
+# Start this long before the alert, as the flagged step is often not the first move from the alerted host. If that
+# host was itself reached in a spread, it was reached at most WINDOW_H before the step: the window bounds the look-back.
 LOOK_BACK_H = WINDOW_H
 
 # Remote logons of people, flagged when it is the user's first remote logon to that host (a new edge).
@@ -74,6 +70,21 @@ def build_remote_logon(con, out, target):
 
 def open_remote_logon(con, path):
     con.execute(f"CREATE OR REPLACE VIEW remote_logon AS SELECT * FROM read_parquet('{sql_path(path)}')")
+
+
+def open_redteam(con, out):
+    """A view named redteam over <out>/redteam, if the labels are there. Returns whether they are."""
+    rt = Path(out) / "redteam"
+    if rt.is_dir():
+        con.execute(f"CREATE VIEW redteam AS SELECT * FROM "
+                    f"read_parquet('{sql_path(rt / 'day=*' / '*.parquet')}', hive_partitioning=true)")
+    return rt.is_dir()
+
+
+def red_team_seeds(con):
+    """Each red team source host with its first labelled step, the busiest first."""
+    return con.execute("""SELECT 'host' AS seed_type, src_comp AS seed, min(time) AS t0
+                          FROM redteam GROUP BY src_comp ORDER BY count(*) DESC""").df()
 
 
 def tree_events(con, seed_type, seed, t0, t_end=None):
@@ -146,8 +157,7 @@ def build_tree(events, seed_type, seed, t0, hops=None, window_h=WINDOW_H, t_end=
 def read_seeds(con, path):
     if path:
         return pd.read_csv(path, usecols=["seed_type", "seed", "t0"])
-    return con.execute("""SELECT 'host' AS seed_type, src_comp AS seed, min(time) AS t0
-                          FROM redteam GROUP BY src_comp ORDER BY count(*) DESC""").df()
+    return red_team_seeds(con)
 
 
 def main():
@@ -182,18 +192,15 @@ def main():
     n_rl, n_new = con.execute("SELECT count(*), count(*) FILTER (WHERE is_new) FROM remote_logon").fetchone()
     print(f"Remote logons of people: {n_rl:,}, of which new edges: {n_new:,}")
 
-    rt = out / "redteam"
-    has_rt = rt.is_dir()
+    has_rt = open_redteam(con, out)
     if has_rt:
-        con.execute(f"CREATE VIEW redteam AS SELECT * FROM "
-                    f"read_parquet('{sql_path(rt / 'day=*' / '*.parquet')}', hive_partitioning=true)")
         n_rt, n_in = con.execute("""SELECT count(*), count(*) FILTER (WHERE EXISTS (
                 SELECT 1 FROM remote_logon r WHERE r.time = t.time AND r.src_user = t."user"
                                                AND r.src_comp = t.src_comp AND r.dst_comp = t.dst_comp))
             FROM redteam t""").fetchone()
         print(f"Red team steps found among the remote logons: {n_in}/{n_rt}")
     elif not args.seeds:
-        sys.exit(f"{rt} not found; pass --seeds")
+        sys.exit(f"{out / 'redteam'} not found; pass --seeds")
 
     seeds = read_seeds(con, args.seeds)
     labelled = {r[0] for r in con.execute("SELECT DISTINCT dst_comp FROM redteam").fetchall()} if has_rt else set()

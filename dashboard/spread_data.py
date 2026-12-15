@@ -10,9 +10,8 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from analysis.spread import LOOK_BACK_H, WINDOW_H, build_tree, open_remote_logon, sql_path, tree_events
+from analysis.spread import DAY, LOOK_BACK_H, WINDOW_H, build_tree, open_redteam, open_remote_logon, tree_events
 
-DAY = 86400
 LAST_DAY = 58        # the LANL data covers relative days 1 to 58
 WINDOW = WINDOW_H * 3600  # a reached host passes the spread on only this long after it is reached
 COLLAPSE_OVER = 25  # more leaf children than this under one host are drawn as a block of dots
@@ -24,6 +23,7 @@ WARM_UP_DAYS = 3
 # Dot spacing and row height of the tree, and the narrowest plot it is drawn for (a 1024 px window), in pixels: dots
 # DOT_PX apart there never overlap (a dot is 6 px), so a block reads as one dot per host at any wider size too.
 DOT_PX, ROW_PX, PLOT_PX = 8, 22, 580
+X_PAD = 0.7  # the tree's x axis runs from -X_PAD to hops + X_PAD, wider only when a block's label needs room
 
 
 def data_root():
@@ -38,21 +38,12 @@ def remote_logon_path(root):
 def connect(root):
     con = duckdb.connect()
     open_remote_logon(con, remote_logon_path(root))
-    rt = Path(root) / "redteam"
-    if rt.is_dir():
-        con.execute(f"CREATE VIEW redteam AS SELECT * FROM "
-                    f"read_parquet('{sql_path(rt / 'day=*' / '*.parquet')}', hive_partitioning=true)")
+    open_redteam(con, root)
     return con
 
 
 def has_labels(con):
     return con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = 'redteam'").fetchone()[0] > 0
-
-
-def red_team_sources(con):
-    """Each red team source host with its first labelled step, for the evaluation examples."""
-    return con.execute("""SELECT src_comp AS seed, min(time) AS t0 FROM redteam
-                          GROUP BY src_comp ORDER BY count(*) DESC""").df()
 
 
 def red_team_targets(con, seed_type, seed, start, now):
@@ -67,9 +58,8 @@ def red_team_targets(con, seed_type, seed, start, now):
     return all_targets, seed_targets
 
 
-# How often the detector (V3) scores, in seconds. An alert on a step exists once the hour holding the step is over:
-# a real-time detector scores each hour as soon as it ends, against the past only. That is what V3 needs, but its peer
-# rank still compares an hour with the rest of its day (analysis/score_anomalies.py): it has to use past hours only.
+# How often the detector (V3) scores, in seconds: a real-time detector scores each hour as soon as it ends, so an alert
+# on a step exists once the hour holding the step is over.
 ALERT_EVERY = 3600
 
 
@@ -116,18 +106,15 @@ def to_day(seconds):
 
 def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
     """Positions for a left-to-right tree: x = hop, leaves stacked in depth-first order, a parent level with the
-    middle of its children, and GROUP_GAP rows around every subtree so siblings that share a parent sit together.
-    The root is the exception: it sits on the row of its first child, so the alerted host, where the tree is read
-    from, is on the first screen even when the tree is taller than the window.
-    When a host has more than collapse_over leaf children, they are drawn as one block of small dots, one dot per
-    host, BLOCK_COLS wide, in the same order as siblings (the check order), so each kind of dot fills one region
-    and their shares read as areas: the block's size stays proportional to the number of hosts. A bracket
-    on the block's left edge (x_bracket, top to bottom) shows the parent's edge goes to all of them.
+    middle of its children, and GROUP_GAP rows around every subtree. The root sits on the row of its first child, so
+    the alerted host is on the first screen even when the tree is taller than the window.
+    A host with more than collapse_over leaf children has them drawn as one block of dots, one per host, BLOCK_COLS
+    wide, in sibling order, with a bracket on its left edge (x_bracket, top to bottom) for the parent's edge to all.
 
     Returns (shapes, members): one row per drawn node (kind root, host or block) and one row per dot in a block.
     """
     hops = int(nodes["hop"].max()) if len(nodes) else 1
-    dx = DOT_PX * (hops + 1.4) / PLOT_PX  # x runs from -0.7 to hops + 0.7 over PLOT_PX pixels (see stretch)
+    dx = DOT_PX * (hops + 2 * X_PAD) / PLOT_PX  # dots DOT_PX apart on the narrowest plot
     dy = DOT_PX / ROW_PX
     parent = {h: (root_label if hop == 1 else src)
               for h, hop, src in nodes[["host", "hop", "src_comp"]].itertuples(index=False)}
@@ -139,9 +126,10 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
     for host in hosts:
         children.setdefault(parent[host], []).append(host)
 
-    shapes, members, y_next = [], [], [0.0]
+    shapes, members, y_next = [], [], 0.0
 
     def place(node, hop):
+        nonlocal y_next
         kids = children.get(node, [])
         leaves = [k for k in kids if k not in children]
         grouped = leaves if collapse_over is not None and len(leaves) > collapse_over else []
@@ -151,13 +139,13 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
                 continue
             group = k in children
             if ys and (group or last_was_group):
-                y_next[0] += GROUP_GAP
+                y_next += GROUP_GAP
             ys.append(place(k, hop + 1))
             first = ys[0]
             last_was_group = group
         if grouped:
             rows = -(-len(grouped) // BLOCK_COLS)
-            top = y_next[0] + (GROUP_GAP if ys else 0)
+            top = y_next + (GROUP_GAP if ys else 0)
             bottom = top + (rows - 1) * dy
             for i, h in enumerate(grouped):
                 members.append({"block": f"block:{node}", "host": h, "x": hop + 1 + (i % BLOCK_COLS) * dx,
@@ -169,14 +157,14 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
                            "x_bracket": hop + 1 - 1.6 * dx,
                            "x_end": hop + 1 + BLOCK_COLS * dx})
             ys.append(center)
-            y_next[0] = bottom + 1
+            y_next = bottom + 1
         if ys and hop == 0:
             y = first
         elif ys:
             y = sum(ys) / len(ys)
         else:
-            y = y_next[0]
-            y_next[0] += 1
+            y = y_next
+            y_next += 1
         shapes.append({"id": node, "kind": "root" if hop == 0 else "host", "hop": hop,
                        "parent": None if hop == 0 else parent[node], "y": y, "t": t_of.get(node)})
         return y

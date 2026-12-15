@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from analysis.spread import red_team_seeds
 from dashboard import clock
 from dashboard import spread_data as sd
 from dashboard.clock import moment
@@ -18,10 +19,9 @@ from dashboard.style import AMBER, style_figure
 PRIORITY, EVALUATION = "Check order", "Red team label (evaluation)"
 LIVE, AT_ALERT = "Live", "When the alert was raised"
 HOPS = (2, 3)  # one hop is not offered: telling which hosts the spread went on from needs the next hop
-# One colour per group, in check order. Priority is ordinal, so the groups step in lightness (L* 47, 64, 81), and
-# only the group to check first gets a hue: a few lightness steps are all the eye tells apart on small dots, and a
-# single hue among greys pops out. In check order, shape says how the host was reached: circle a first logon there,
-# square an account that had logged on there before. In evaluation, every host is a circle and only colour speaks.
+# One colour per group, in check order: steps in lightness (L* 47, 64, 81), and a hue only for the group to check
+# first. Shape says how a host was reached (circle: a first logon there; square: logged on there before), except in
+# evaluation, where every host is a circle.
 GROUPS = {
     PRIORITY: [("Check first: on a path that went further", AMBER),
                ("Then: no spread from it, first logon there", "#929cab"),
@@ -35,12 +35,9 @@ LABEL_LINE_PX, LABEL_CHAR_PX = 16, 6.0  # a line of a block's label (12 px text)
 # A white halo, so a name stays readable where an edge passes under it (above a relay, its incoming edge does);
 # a few stacked shadows, as one soft shadow leaves the edge showing through the letters.
 HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px white"
-# A host reached less than 24 h before Now can still pass the spread on: a dark ring, not a bigger mark, because
-# size reads as an amount. The same rule (24 h after a host is reached) decides which logons the tree follows.
-OPEN_COLOR = "#111827"
+OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
 TOP_PX, BOTTOM_PX = 30, 44  # the column headers above; the strip's time axis below
-KEY_PX = 26  # a line above the column headers for what the shapes mean, when no block's label says it; nearer
-# the subtitle than the headers, as it explains the tree and is not a column's header (lecture 8, proximity)
+KEY_PX = 26  # a line above the column headers for what the shapes mean, when no block's label says it
 SHAPE_COLOR = "#64748b"  # the shape key's symbols: grey, as the key is about shape, which every colour shares
 GAP_PX, LINE_PX = 66, 16  # above the timeline strip, for its two-line label; a third line when it has dots
 NOTE_PX = 12  # between the strip's top line and the text above it, so the text reads as its label, not its data
@@ -75,9 +72,8 @@ def _y_range(shapes, labels=()):
 
 
 def _tree_px(shapes, labels=()):
-    """Exactly ROW_PX per row, with no cap and no floor: squeezing rows would make names and the dots of a block
-    overlap, and stretching them would draw a small tree looser than a big one, so the same shape would look different
-    (lecture 14: minimise the drawing area; trees of the same structure look the same)."""
+    """Exactly ROW_PX per row: fewer would make names and a block's dots overlap, more would draw a small tree looser
+    than a big one."""
     low, high = _y_range(shapes, labels)
     return round(sd.ROW_PX * (high - low))
 
@@ -180,12 +176,12 @@ def _shape_key(pts, mode):
 def _span(shapes, ltext, hops):
     """How many hops wide the tree's x range must be so each block's label fits beside its block on the narrowest
     plot (sd.PLOT_PX): left of the block its column, then the block (BLOCK_COLS dots DOT_PX apart), then the label.
-    A block in the last column, or a wide label, needs more room than the usual hops + 1.4."""
-    span = hops + 1.4
+    A block in the last column, or a wide label, needs more room than the usual hops + 2 * X_PAD."""
+    span = hops + 2 * sd.X_PAD
     for hop, text in zip(shapes.loc[shapes["kind"] == "block", "hop"], ltext):
         width = LABEL_CHAR_PX * max(len(re.sub(r"<[^>]+>", "", line)) for line in text.split("<br>"))
         room = sd.PLOT_PX - sd.BLOCK_COLS * sd.DOT_PX - 16 - width  # pixels left of the block's column
-        span = max(span, (hop + 0.7) * sd.PLOT_PX / room)
+        span = max(span, (hop + sd.X_PAD) * sd.PLOT_PX / room)
     return span
 
 
@@ -204,8 +200,7 @@ def _stretch(shapes, members, factor):
 def _strip_axis(start, now):
     """Ticks for the time strip, chosen by how long it spans. Every label sits under its own tick, which marks a
     moment: from 3 days on, the start of a day ("day 5" where day 5 begins), with a short light tick where each other
-    day begins; under 3 days, 00:00, 06:00 and so on. A label in the middle of its day was tried: once labels skip
-    days, it sat among several equal ticks and was about as wide as a day, so it pointed at none of them."""
+    day begins; under 3 days, 00:00, 06:00 and so on."""
     first_day, last_day = sd.to_day(start), sd.to_day(now + 1)
     if last_day - first_day >= 3:
         # the days that begin on the strip; not the one that begins where it ends (the end of day 29 is not day 30)
@@ -276,12 +271,12 @@ def tree_subtitle(order, seed_targets=None, labelled=None, seed="", reached_all=
         reached = set(order["host"])
         key = _key(GROUPS[EVALUATION][0][1], True)
         hit = len(reached & (labelled or set()))
-        found, aim = len(seed_targets & (reached_all or reached)), len(seed_targets)
+        n_found, aim = len(seed_targets & (reached_all or reached)), len(seed_targets)
         found = (f". The red team had reached no host from {seed} by then" if not aim else
-                 f". The tree found the one host the red team had reached from {seed}" if found == aim == 1 else
-                 f". The tree found both hosts the red team had reached from {seed}" if found == aim == 2 else
-                 f". The tree found all {_n(aim, 'host')} the red team had reached from {seed}" if found == aim else
-                 f". The tree found {found} of the {_n(aim, 'host')} the red team had reached from {seed}")
+                 f". The tree found the one host the red team had reached from {seed}" if n_found == aim == 1 else
+                 f". The tree found both hosts the red team had reached from {seed}" if n_found == aim == 2 else
+                 f". The tree found all {_n(aim, 'host')} the red team had reached from {seed}" if n_found == aim else
+                 f". The tree found {n_found} of the {_n(aim, 'host')} the red team had reached from {seed}")
         if len(reached) == 1:
             head = f"{key} The one host reached is {'a' if hit else 'not a'} red team target"
         else:
@@ -307,13 +302,13 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     """The tree known at `now`, with the time strip under it: how many hosts had been reached at each moment from the
     tree's start to `now`, one step per host, and a dot on the step of each host to check first."""
     hops = int(shapes["hop"].max())
+    usual = hops + 2 * sd.X_PAD
     span = _span(shapes, _block_labels(shapes, _points(shapes, members, order, mode, labelled), mode)[2], hops)
-    if span > hops + 1.4:  # room for a block's label: a wider x range, and blocks widened to keep their dots apart
-        shapes, members = _stretch(shapes, members, span / (hops + 1.4))
+    if span > usual:  # room for a block's label: a wider x range, and blocks widened to keep their dots apart
+        shapes, members = _stretch(shapes, members, span / usual)
     pts = _points(shapes, members, order, mode, labelled)
     # The strip counts hosts reached up to each moment: a step of one at the second each host was reached, flat up to
-    # `now`. Nothing is binned, so nothing depends on a bar width, and as the clock moves on the line drawn so far
-    # keeps its shape (the tree known at T is the final tree cut at T); only the axes stretch. Its slope is the pace.
+    # `now`. Nothing is binned, so the line drawn so far keeps its shape as the clock moves on.
     times = np.sort(pts["t_reached"].to_numpy())
     total = len(times)
     curve_x = sd.to_day(np.concatenate([[start], times, [now]]))
@@ -356,13 +351,11 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     lx, ly, ltext = _block_labels(shapes, pts, mode)
     traces.append(go.Scatter(x=lx, y=ly, text=ltext, mode="text", textposition="bottom right",
                              textfont={"size": 12, "color": "#475569"}, hoverinfo="skip"))
-    # A line, not a filled area: the area under a running count stands for no quantity (proportional ink).
+    # A line, not a filled area: the area under a running count stands for no quantity.
     traces.append(go.Scatter(xaxis="x2", yaxis="y2", x=curve_x, y=curve_y, mode="lines", line_shape="hv",
                              line={"color": CURVE_COLOR, "width": 1.5}, hoverinfo="text", hovertext=curve_hover))
-    # Each host to check first is a dot on its own step of the line, at the moment it was reached and the count it
-    # brought the line to. A rug under the line was tried: hosts to check first come in bursts (16 within 4 h on day
-    # 6 for C17693), so its stacked dots outgrew the strip. On the line nothing stacks; dots of a burst overlap, so
-    # they are partly transparent (overlaps read darker) and the count is given in words.
+    # Each host to check first is a dot on its own step of the line. Dots of a burst overlap, so they are partly
+    # transparent (overlaps read darker) and the count is given in words.
     dotted = pts[first]
     traces.append(go.Scatter(xaxis="x2", yaxis="y2", mode="markers", x=sd.to_day(dotted["t_reached"].to_numpy()),
                              y=step[first], cliponaxis=False,
@@ -397,9 +390,8 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     fig.add_annotation(x=0, y=1, xref="x2 domain", yref="y2 domain", xanchor="left", yanchor="bottom", yshift=NOTE_PX,
                        showarrow=False, align="left", font={"size": 12, "color": "#475569"},
                        text=f"<b>Running total of hosts reached</b> since {sd.clock(start)}.<br>{when}{key}")
-    # The last 24 h, the hosts that can still spread (the ringed ones), shaded once that is at most half the strip;
-    # before then most of the strip would be shaded and the shade would single out nothing. Its label sits above the
-    # strip, over the shade: the shade can be narrower than its label.
+    # The last 24 h (the hosts that can still spread), shaded only once that is at most half the strip. Its label sits
+    # above the strip, as the shade can be narrower than the label.
     if int(now) - int(start) >= 2 * sd.WINDOW:
         fig.add_shape(type="rect", xref="x2", yref="y2 domain", x0=sd.to_day(now - sd.WINDOW), x1=sd.to_day(now),
                       y0=0, y1=1, fillcolor=BAND_COLOR, line={"width": 0},
@@ -407,22 +399,20 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
         fig.add_annotation(x=sd.to_day(now), y=1, xref="x2", yref="y2 domain", xanchor="right", yanchor="bottom",
                            yshift=NOTE_PX, showarrow=False, font={"size": 12, "color": "#64748b"},
                            text="shaded: the last 24 h")
-    # A line at the top count, like the zero line at the bottom: without it the strip had no visible top, the text
-    # above it read as part of the data area (lecture 8, proximity) and "N hosts" marked nothing. Two lines, not a
-    # box: sides would add ink that says nothing (lecture 11, data-ink).
+    # A line at the top count, like the zero line at the bottom, so the strip has a visible top and "N hosts" marks it.
     fig.add_shape(type="line", xref="x2 domain", yref="y2 domain", x0=0, x1=1, y0=1, y1=1,
                   line={"color": "#cbd5e1", "width": 1})
     style_figure(fig)
     fig.update_layout(  # the title and subtitle are page text above the chart (see heading), so they wrap to its width
         height=height, showlegend=False,
-        xaxis={"range": [-0.7, span - 0.7], "visible": False, "fixedrange": True},
+        xaxis={"range": [-sd.X_PAD, span - sd.X_PAD], "visible": False, "fixedrange": True},
         yaxis={"range": _y_range(shapes, labels), "visible": False, "domain": [(gap_px + CURVE_PX) / area, 1],
                "fixedrange": True},
         xaxis2={"anchor": "y2", "domain": [STRIP_LEFT, 1], "range": [sd.to_day(start), sd.to_day(now)],
                 "tickfont": {"size": 12, "color": "#64748b"}, "showgrid": False, "zeroline": False,
                 "showline": False, "fixedrange": True,
-                # no automargin: a tick label at either end of the strip fits the 20 px margin, and letting it widen
-                # the margin moved the whole chart a few pixels off the left edge the title and the key share
+                # no automargin: an end tick label fits the 20 px margin, and widening it would shift the chart off
+                # the left edge the title and the key share
                 "automargin": False, "tickmode": "array", **_strip_axis(start, now)},
         yaxis2={"anchor": "x2", "domain": [0, CURVE_PX / area], "range": [0, max(total, 1)],
                 "tickvals": [0, max(total, 1)], "ticktext": ["0", _n(total, "host")],
@@ -472,9 +462,8 @@ def _figure(root, seed_type, seed, start, hops, mode, now):
 
 
 def heading(title, subtitle):
-    """The chart's title and subtitle as page text: the browser wraps them to the width of the page, where a title
-    drawn in the chart (Plotly does not wrap) had to be broken at a fixed number of characters."""
-    # pretty: a line that wraps does not leave one word alone on its last line
+    """The chart's title and subtitle as page text, so the browser wraps them to the page's width (Plotly does not)."""
+    # text-wrap: pretty keeps a wrapped line from leaving one word alone on its last line
     return (f"<div style='font-size:1.1rem;font-weight:700;color:#172033;line-height:1.4;text-wrap:pretty'>{title}"
             f"</div><div style='font-size:0.9rem;color:#475569;line-height:1.5;margin-top:0.15rem;text-wrap:pretty'>"
             f"{subtitle}</div>")
@@ -512,6 +501,11 @@ def accounts_table(order):
     table = table.sort_values(["Hosts to check first", "Hosts reached", "First used"],
                               ascending=[False, False, True]).reset_index(drop=True)
     return table if table["Hosts to check first"].any() else table.drop(columns="Hosts to check first")
+
+
+def _table_px(table):
+    """Up to 10 rows shown; a longer table scrolls."""
+    return min(len(table), 10) * 35 + 38
 
 
 def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None):
@@ -587,9 +581,9 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
     st.caption(_notes(order, hops, beyond, labelled, seed_targets, start, reached_all))
     hosts, accounts = st.tabs(["Check in this order", "Accounts used"])
     table = check_table(order, seed_type, seed, start, labelled)
-    hosts.dataframe(table, hide_index=True, width="stretch", height=min(len(table), 10) * 35 + 38)
+    hosts.dataframe(table, hide_index=True, width="stretch", height=_table_px(table))
     table = accounts_table(order)
-    accounts.dataframe(table, hide_index=True, width="stretch", height=min(len(table), 10) * 35 + 38)
+    accounts.dataframe(table, hide_index=True, width="stretch", height=_table_px(table))
     with st.expander("How the tree and the order are built"):
         st.markdown(
             "- **Time:** only logons up to the dashboard's clock are used, as an analyst on shift would have them. "
@@ -653,7 +647,7 @@ def render():
     con = _store(root)
     examples = {}
     if sd.has_labels(con):
-        for s in sd.red_team_sources(con).itertuples():
+        for s in red_team_seeds(con).itertuples():
             label = f"Red team host {s.seed}, first labelled step {sd.clock(s.t0)} (evaluation)"
             examples[label] = ("host", s.seed, int(s.t0))
     choice = st.selectbox("Start from", [*examples, "Custom"], key="v5_start")
