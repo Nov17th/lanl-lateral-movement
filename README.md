@@ -90,6 +90,27 @@ They write `<out>/clean/auth/` and `<out>/curated/`. Tables and columns are desc
 [docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
 auth (filter in the data dictionary). Each check script prints PASS/FAIL per check and exits with 1 on a failure.
 
+## Spread tree (Q4)
+
+`analysis/spread.py` starts from a suspected host or account at a given time and follows remote logons of people
+forward: every logon from the seed, then only new edges (an account's first remote logon to a host) within 24 hours
+after a host is reached. Each host is reached once, at the earliest time a path gets there, so the tree known at a
+moment is the final tree cut at that moment. The tree starts 24 hours before the seed's time, because the flagged
+step is often not the first move. The rules, and the reason for each, are in the script header.
+
+```
+python analysis/spread.py --out <out> --memory-limit 14GB
+python -m unittest tests.test_spread
+```
+
+The first run builds `<out>/analysis/spread/remote_logon.parquet` from the clean layer. By default there is one tree
+per red team source host, starting 24 hours before its first labelled step; `--seeds` takes a CSV of other seeds.
+Trees are written to `<out>/analysis/spread/` and stay outside the repo.
+
+View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
+in V3 or for a host or account typed in, with the hosts to check first, a time strip of hosts reached and the
+accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
+
 ## Layout
 
 ```
@@ -97,6 +118,7 @@ checks/      data checks run before the project started (done)
 pipeline/    cleaning, integration, loading into HDFS
 analysis/    features, scoring, spread graph, evaluation
 dashboard/   Streamlit app, one module per view
+tests/       unit tests, run from the repo root with python -m unittest discover -s tests
 infra/       docker-compose for the HDFS cluster
 docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
