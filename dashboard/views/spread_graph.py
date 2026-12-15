@@ -12,6 +12,7 @@ import streamlit as st
 from dashboard import clock
 from dashboard import spread_data as sd
 from dashboard.clock import moment
+from dashboard.live_chart import live_chart
 from dashboard.style import AMBER, style_figure
 
 PRIORITY, EVALUATION = "Check order", "Red team label (evaluation)"
@@ -580,7 +581,8 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
     labelled, seed_targets = _targets(root, seed_type, seed, start, now) if mode == EVALUATION else (None, None)
     fig, title, subtitle = _figure(root, seed_type, seed, start, hops, mode, now)
     st.markdown(heading(title, subtitle), unsafe_allow_html=True)
-    st.plotly_chart(fig, width="stretch", config=CONFIG)
+    # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
+    live_chart(fig, key=f"{key}_chart", config=CONFIG)
     order = sd.check_order(nodes, now)
     st.caption(_notes(order, hops, beyond, labelled, seed_targets, start, reached_all))
     hosts, accounts = st.tabs(["Check in this order", "Accounts used"])
