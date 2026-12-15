@@ -5,10 +5,8 @@ LANL data, build the HDFS cluster, or implement V1/V9.
 
 ## Repository and Python
 
-TV2's work is consolidated on `manh-dev`, including the HDFS setup, outage
-checks, data catalog and reference tables. Submit changes for team review
+Follow [CONTRIBUTING.md](../CONTRIBUTING.md) and submit changes for team review
 before merging into `main`.
-Follow [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Use Python 3.11 or newer. On this machine, a Python 3.12 environment has already
 been created in `.venv`, with the exact versions in `requirements.txt`.
@@ -44,36 +42,46 @@ The local `.env` has already been created. On a new machine, copy `.env.example`
 to `.env` once, then adjust paths for that machine. Do not overwrite an existing
 `.env` without checking it first.
 
-The default layout keeps all data outside the repository:
+The standard team layout keeps raw sources at the top of `LANL_OUT`, with
+`clean/` and `curated/` inside that same root:
 
 ```text
 Project/
-  lanl-lateral-movement/       # Git checkout and code
-    .env                      # local paths, ignored by Git
-    .venv/                    # local Python, ignored by Git
-  lanl-data/                  # outside the Git checkout
-    raw/                      # unchanged converted Parquet from TV1
-    clean/                    # TV3 b1 output, kept separate
-    curated/                  # derived tables for analysis and dashboard
+  lanl-lateral-movement/       # code, .env and .venv; no dataset files
+  lanl-data/                  # LANL_OUT
+    auth/day=N/*.parquet
+    flows/                    # plus dns/, proc/, redteam/
+    clean/auth/day=N/*.parquet
+    curated/                  # TV3 products; tv2/ holds V1/V9 products
 ```
 
-Create the directories on a new machine with:
+On a new machine use `LANL_OUT=../lanl-data` in `.env` and create:
 
 ```bash
-mkdir -p ../lanl-data/raw ../lanl-data/clean ../lanl-data/curated
+mkdir -p ../lanl-data/clean ../lanl-data/curated
 ```
 
-`LANL_OUT` points to the directory containing the source directories `auth/`,
-`flows/`, `dns/`, `proc/`, `redteam/`. With the default layout, the first auth
-partition will be `../lanl-data/raw/auth/day=1/data_0.parquet`.
-Do not place another `out/` directory between `raw/` and `auth/`.
+`LANL_CLEAN` and `LANL_CURATED` are optional. When unset, the HDFS wrapper uses
+`<LANL_OUT>/clean`, and V1/V9 read `<LANL_OUT>/curated/tv2/`. The environment
+check requires `LANL_OUT`; it checks the optional overrides only when set.
 
-`LANL_CLEAN` is the clean import staging directory; `LANL_CURATED` holds tables
-for analysis and the dashboard. Converted Parquet is not automatically clean
-data: use TV3's supplied clean output. The HDFS receiver can evict verified
-staging files to save disk, so this directory need not contain a full mirror.
-Original compressed LANL downloads, if needed later, must also stay outside the
-repository. See [the HDFS runbook](hdfs.md) for the separate raw/clean paths.
+The existing TV2 storage laptop keeps a split layout using explicit values:
+
+```dotenv
+LANL_OUT=../lanl-data/raw
+LANL_CLEAN=../lanl-data/clean
+LANL_CURATED=../lanl-data/curated
+```
+
+Keep that existing `.env` and all data in place. The overrides preserve the
+read-only raw mirror and the separate clean staging/curated locations. On this
+profile, do not run the team's clean/curated builders against the sealed raw
+root; use a separate common-root workspace when rebuilding.
+
+Converted Parquet is not automatically clean data: receive TV3's clean output.
+The HDFS receiver can evict verified staging files, so `LANL_CLEAN` may be empty
+while HDFS retains the full clean layer. Original LANL archives also stay
+outside Git. See [the HDFS runbook](hdfs.md).
 
 ## Docker on Apple Silicon
 

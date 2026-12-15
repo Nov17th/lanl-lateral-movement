@@ -81,7 +81,7 @@ The cluster is local to one laptop, with a single NameNode and simple
 authentication. Two replicas do not protect against losing that laptop's disk.
 The UI binds to localhost; HDFS RPC and DataNodes stay inside the Docker network.
 Container recreation retains the four named volumes. See the
-[runbook](../../docs/hdfs.md) and [handoff guide](../../docs/tv2-handoff.md).
+[runbook](../../docs/hdfs.md) and [shared-store workflow](../../docs/hdfs.md#shared-store-workflow).
 
 ## Evidence outside Git
 

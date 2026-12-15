@@ -56,7 +56,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ${LANL_CLEAN:?Set LANL_CLEAN to the clean staging directory}
+        source: ${LANL_CLEAN:-${LANL_OUT}/clean}
         target: /input/clean
         read_only: true
         bind:

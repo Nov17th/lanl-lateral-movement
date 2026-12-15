@@ -13,5 +13,5 @@ preserved by [the Python helper](../pipeline/reference_lookups.py).
 Run semantic checks from the repository root:
 
 ```bash
-.venv/bin/python -m unittest discover -s checks -p test_reference_lookups.py -v
+.venv/bin/python -m unittest discover -s tests -p test_reference_lookups.py -v
 ```

@@ -23,13 +23,38 @@ Mac. Use the CLI below to retrieve files rather than following internal
 DataNode download links from a host browser.
 
 `infra/hdfs` loads the repository `.env`, resolves `LANL_OUT` and `LANL_CLEAN` relative to the
-repository root if necessary, and calls Docker Compose. It also finds the CLI
+repository root if necessary, and calls Docker Compose. When `LANL_CLEAN` is
+unset, it uses `<LANL_OUT>/clean`; create that directory before starting HDFS. It also finds the CLI
 inside Docker Desktop when an existing terminal has not picked up Docker's PATH.
 
 Each node has a separate persistent named volume. The NameNode startup script
 formats only a new, empty volume. It refuses to format a nonempty volume if its
 `current/VERSION` marker is missing. Recreating containers preserves these
 volumes and the namespace.
+
+## Shared-store workflow
+
+The project's primary HDFS store runs on TV2's laptop. Other team members use
+local clean/curated Parquet for development and rerun report/slide measurements
+on the primary store as required by the plan. They do not each need to rebuild
+HDFS. The local NameNode URL is a UI on the storage laptop, not a network
+endpoint for teammates. HDFS RPC/DataNodes run inside Docker; use the CLI in
+this runbook to retrieve files.
+
+The standard team data root (`LANL_OUT`) contains `auth/`, `flows/`, `dns/`,
+`proc/`, `redteam/`, `clean/` and `curated/`. Clean staging defaults to
+`<LANL_OUT>/clean`; curated defaults to `<LANL_OUT>/curated`. Only `LANL_OUT` is
+required in `.env.example`. The existing storage laptop uses explicit
+`LANL_CLEAN`/`LANL_CURATED` overrides so its sealed raw mirror and separate
+staging/analysis directories remain in place. No data relocation is needed.
+
+Use the [group Drive folder](https://drive.google.com/drive/folders/1gABleeMqshVsCyWX6HdyugsPwcM6rDuk)
+for source data/handoff packages and
+[TV3's clean snapshot](https://drive.google.com/drive/folders/1QiAQFovrH2l3LDBj3sR4fFJTpNN0sm7I)
+for `auth/day=1..58/`. Code and compact reports belong in Git; Parquet and
+per-run evidence stay outside it. The [B1 report](../reports/hdfs/tv2-b1.md)
+records the import and the [B2 report](../reports/hdfs/tv2-b2.md) records the
+short DataNode outage test.
 
 ## Storage layout
 

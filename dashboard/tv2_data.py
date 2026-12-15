@@ -9,7 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def directory():
-    return Path(os.environ.get("LANL_CURATED", str(ROOT.parent / "lanl-data/curated"))) / "tv2"
+    explicit = os.environ.get("LANL_CURATED")
+    if explicit:
+        return Path(explicit).expanduser() / "tv2"
+    out = Path(os.environ.get("LANL_OUT") or ROOT.parent / "lanl-data").expanduser()
+    return out / "curated" / "tv2"
 
 
 def load(name):

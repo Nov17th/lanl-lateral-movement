@@ -95,7 +95,7 @@ Ports are text because of the `N<k>` values. SMB is port 445 and 139, RPC is por
 For protocol-aware candidate service names, use [TV2's port reference](reference-lookups.md#port-lookup).
 Keep anonymized tokens unchanged; a registered port name does not establish
 the actual application. The storage locations, owners and lineage are indexed
-in the [README catalog](../README.md#data-catalog).
+in the [data catalog](data_catalog.md).
 
 ## dns: one name lookup (4 columns)
 
@@ -237,7 +237,7 @@ flows only). The role uses all 58 days; treat it as a hint for reading alerts, n
   Prefix raw paths with `/lanl/raw/`; clean auth is `/lanl/clean/auth/day=N/`.
   Clean flows/dns/proc/redteam use their raw HDFS paths, without a separate copy.
   Curated stays as local Parquet for analysis/dashboard use. HDFS URIs inside Docker
-  start with `hdfs://namenode:9000`; see [the TV2 handoff](tv2-handoff.md).
+  start with `hdfs://namenode:9000`; see [the shared-store workflow](hdfs.md#shared-store-workflow).
 - Per-day row counts: `reports/clean/auth_clean_by_day.csv` (auth), `reports/curated/curated_by_day.csv` (curated), `reports/data_check/coverage_by_day.csv` (auth, flows, dns),
   `reports/data_check/proc_coverage_by_day.csv` (proc).
 

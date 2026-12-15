@@ -7,8 +7,8 @@ import streamlit as st
 from dashboard.style import style_figure
 from dashboard import tv2_data
 
-METRICS = {"Đăng nhập thành công của người dùng": ("auth_logons", "Lượt đăng nhập"),
-           "Số flow": ("flow_count", "Flow"), "Tổng byte của flow": ("flow_bytes", "Byte")}
+METRICS = {"Successful human logons": ("auth_logons", "Logons"),
+           "Flow count": ("flow_count", "Flow"), "Total flow bytes": ("flow_bytes", "Byte")}
 
 
 def timeline(data, metric, label):
@@ -21,56 +21,56 @@ def timeline(data, metric, label):
         bx = block.hour_bin / 24 + 1
         figure.add_trace(go.Scatter(x=bx, y=block[metric + "_lower"], mode="lines", line={"width": 0}, showlegend=False, hoverinfo="skip"))
         figure.add_trace(go.Scatter(x=bx, y=block[metric + "_upper"], mode="lines", line={"width": 0}, fill="tonexty",
-                                   fillcolor="rgba(15,118,110,0.16)", name="Dải tham chiếu từ lịch sử",
+                                   fillcolor="rgba(15,118,110,0.16)", name="Historical reference band",
                                    legendgroup="reference", showlegend=n == 0))
-    figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash"}, name="Trung vị lịch sử"))
+    figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash"}, name="Historical median"))
     figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#2563eb"}, name=label,
-                               customdata=data[["day", "hour"]], hovertemplate="Ngày %{customdata[0]}, giờ tương đối %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
+                               customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
     figure.update_traces(connectgaps=False)
-    figure.update_layout(title="Nhịp hoạt động theo giờ", xaxis_title="Ngày tương đối (giờ được chia trong ngày)", yaxis_title=label)
+    figure.update_layout(title="Hourly activity", xaxis_title="Relative day (fractional hours)", yaxis_title=label)
     if metric.startswith("flow") and data.day.min() <= 16 <= data.day.max():
-        figure.add_vline(x=16, line_dash="dot", line_color="#b45309", annotation_text="Ngày 16: giảm độ phủ thu thập")
+        figure.add_vline(x=16, line_dash="dot", line_color="#b45309", annotation_text="Day 16: collection coverage drops")
     return style_figure(figure)
 
 
 def render():
-    st.header("V1 · Nhịp mạng theo giờ")
-    st.markdown("**Người dùng:** trưởng nhóm SOC · **Câu hỏi:** Nhịp bình thường và khoảng lệch ở đâu? · **Quyết định:** Chọn thời điểm cần theo dõi hoặc bố trí người trực.")
+    st.header("V1 · Hourly network rhythm")
+    st.markdown("**User:** SOC lead · **Question:** What is the recurring activity pattern and where does it vary? · **Decision:** Choose periods for closer monitoring or staffing.")
     try:
         data = tv2_data.load("network_hourly.parquet")
         correlations = tv2_data.load("network_acf.parquet")
         meta = tv2_data.metadata("network_metadata.json")
     except FileNotFoundError:
-        st.info("Chưa có gói dữ liệu tổng hợp V1. Hãy chuẩn bị dữ liệu trước khi mở view.")
+        st.info("The V1 aggregate data package is missing. Prepare the data before opening this view.")
         return
-    st.caption("Dữ liệu LANL thực · clean auth LogOn và raw flows · thời gian tương đối, không phải ngày/giờ lịch.")
-    choice = st.selectbox("Chỉ số", list(METRICS))
+    st.caption("Real LANL data · clean auth LogOn and raw flows · anonymized relative time, not calendar dates or clock time.")
+    choice = st.selectbox("Metric", list(METRICS))
     metric, label = METRICS[choice]
     maximum = 58 if metric == "auth_logons" else 23
-    days = st.slider("Khoảng ngày", 1, maximum, (1, maximum))
+    days = st.slider("Day range", 1, maximum, (1, maximum))
     selected = data[data.day.between(*days)]
-    st.metric("Tổng trong khoảng chọn", f"{selected[metric].sum():,.0f}")
+    st.metric("Total in selected range", f"{selected[metric].sum():,.0f}")
     if metric.startswith("flow"):
-        st.warning("Flows giảm mạnh do thu thập từ ngày 16. Ngày 16–23 chỉ có độ phủ một phần; không diễn giải mức giảm này thành sự cố mạng.")
+        st.warning("Flow collection drops sharply from day 16. Days 16–23 have partial coverage; do not interpret this drop as a network incident.")
     st.plotly_chart(timeline(selected, metric, label), width="stretch")
-    st.caption("Dải tham chiếu: trung vị ± 3 × 1,4826 × MAD của tối đa 7 ngày trước, cùng giờ tương đối và cùng mức độ phủ; cần ít nhất 3 giá trị lịch sử. Đây là dải mô tả, không phải khoảng tin cậy hay điểm tấn công.")
+    st.caption("Reference band: median ± 3 × 1.4826 × MAD from up to 7 previous days at the same relative hour and coverage level; at least 3 historical values are required. This is descriptive, not a confidence interval or an attack score.")
     left, right = st.columns(2)
     with left:
         profile = selected.groupby("hour", as_index=False)[metric].median()
-        fig = px.line(profile, x="hour", y=metric, markers=True, title="Trung vị theo giờ trong ngày",
-                      labels={"hour": "Giờ tương đối 0–23", metric: label})
+        fig = px.line(profile, x="hour", y=metric, markers=True, title="Median activity by hour of day",
+                      labels={"hour": "Relative hour 0–23", metric: label})
         st.plotly_chart(style_figure(fig), width="stretch")
-        st.caption("Giờ cao điểm chỉ được suy ra từ nhịp dữ liệu; mốc lịch và múi giờ gốc đã được ẩn danh.")
+        st.caption("Peak hours describe the observed rhythm; original calendar dates and timezone have been anonymized.")
     with right:
         subset = correlations[correlations.metric == metric]
-        regime = st.selectbox("Chuỗi dùng tính tự tương quan", subset.regime.unique().tolist())
+        regime = st.selectbox("Autocorrelation series", subset.regime.unique().tolist())
         ac = subset[subset.regime == regime]
-        fig = px.line(ac, x="lag_hours", y="acf", title="Tự tương quan theo độ trễ",
-                      labels={"lag_hours": "Độ trễ (giờ)", "acf": "Hệ số tự tương quan"})
+        fig = px.line(ac, x="lag_hours", y="acf", title="Autocorrelation by lag",
+                      labels={"lag_hours": "Lag (hours)", "acf": "Autocorrelation"})
         for lag in (24, 168):
             if ac.lag_hours.max() >= lag: fig.add_vline(x=lag, line_dash="dot")
         st.plotly_chart(style_figure(fig), width="stretch")
-        st.caption("ACF được tính trên chuỗi đầy đủ của chế độ đã chọn, không thay đổi theo bộ lọc hiển thị; 24 giờ là một ngày, 168 giờ là bảy ngày tương đối.")
-    with st.expander("Nguồn và phạm vi"):
-        st.write({"Nguồn": meta["source"], "Giờ tổng hợp": meta["relative_hours"],
-                  "LogOn": meta["clean_logons"], "Flow dùng cho V1": meta["flow_rows_days_1_23"]})
+        st.caption("ACF uses the complete selected collection segment, independently of the display filter; 24 hours is one relative day and 168 hours is seven relative days.")
+    with st.expander("Source and scope"):
+        st.write({"Source": meta["source"], "Aggregated hours": meta["relative_hours"],
+                  "LogOn": meta["clean_logons"], "Flows included in V1": meta["flow_rows_days_1_23"]})

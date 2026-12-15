@@ -2,9 +2,9 @@
 
 Both views follow TV5's `render()` contract and shared Plotly style from
 `minhvh-dev` commit `ade9241`. The shared style/config are retained unchanged.
-`dashboard/tv2_app.py` previews the two real-data TV2 views locally. TV5 can
-register `dashboard.views.network_rhythm.render` as V1 and
-`dashboard.views.scaling.render` as V9 in its full dashboard.
+TV5 registers `dashboard.views.network_rhythm.render` as V1 and
+`dashboard.views.scaling.render` as V9 in the shared `dashboard/app.py` registry.
+Both view modules and all chart text use English.
 
 ## Reproduce from the shared store
 
@@ -13,25 +13,41 @@ from the repository root; keep both exported inputs and derived tables outside
 Git. The metadata directory contains TV2's pinned raw and clean receipts.
 
 ```bash
-.venv/bin/python -m pip install -r requirements-tv2.txt
+.venv/bin/python -m pip install -r requirements-tv2.txt -r requirements-dashboard.txt
+set -a
+source .env
+set +a
+TV2_CURATED="${LANL_CURATED:-$LANL_OUT/curated}/tv2"
 .venv/bin/python pipeline/export_tv2_inputs.py \
   --metadata-dir ../lanl-data --dest ../lanl-data/tv2-inputs
 .venv/bin/python analysis/network_rhythm.py \
-  --inputs ../lanl-data/tv2-inputs --out ../lanl-data/curated/tv2
+  --inputs ../lanl-data/tv2-inputs --out "$TV2_CURATED"
 .venv/bin/python analysis/run_scaling.py \
-  --inputs ../lanl-data/tv2-inputs --out ../lanl-data/curated/tv2 \
+  --inputs ../lanl-data/tv2-inputs --out "$TV2_CURATED" \
   --repeats 3 --rss-limit-gib 3 --timeout 180
-.venv/bin/python analysis/export_tv2_figures.py --data ../lanl-data/curated/tv2
-.venv/bin/python -m streamlit run dashboard/tv2_app.py \
+.venv/bin/python analysis/export_tv2_figures.py --data "$TV2_CURATED"
+```
+
+After TV5 integrates the two views into the shared app, start that app:
+
+```bash
+.venv/bin/python -m streamlit run dashboard/app.py \
   --server.address 127.0.0.1 --server.port 8502 \
   --browser.gatherUsageStats false
 ```
 
-The dashboard reads `<LANL_CURATED>/tv2/`; if LANL_CURATED is not exported in the
-environment, it defaults to the sibling `lanl-data/curated/` directory. This
-adds only a `tv2/` subdirectory, preserving TV3's six existing table paths.
-Java 17 or newer is needed for the pinned Spark release; the recorded run uses
-Java 21. Spark UI and driver communication bind locally.
+The app/registry belongs to TV5 and is not duplicated on this branch. The data
+reader uses `<LANL_CURATED>/tv2/` when the optional override is set, otherwise
+`<LANL_OUT>/curated/tv2/`. With neither variable set, the local fallback is the
+sibling `lanl-data/curated/tv2/` directory. The standard team layout needs only
+`LANL_OUT`; the storage laptop keeps explicit overrides for its existing split
+raw/clean/curated layout. No existing data needs to be moved.
+
+Install base, TV2 and dashboard requirements together. `requirements-tv2.txt`
+adds only statsmodels, PySpark and psutil to the base requirements; Streamlit and
+Plotly belong to `requirements-dashboard.txt`, while the team pins PyArrow in
+the base requirements at merge time. Java 17 or newer is needed for the pinned
+Spark release; the measured run used Java 21. Spark binds locally.
 
 The exporter reads 58 clean auth and 29 raw flow files from HDFS and checks every
 byte count/SHA-256 against the original receipts. All engines then read the
@@ -119,7 +135,7 @@ Sources: [Spark installation](https://spark.apache.org/docs/latest/api/python/ge
 ## Tests and handoff
 
 ```bash
-.venv/bin/python -m unittest discover -s checks -p test_tv2_analysis.py -v
+.venv/bin/python -m unittest discover -s tests -p test_tv2_analysis.py -v
 ```
 
 Tests cover hour/day boundaries, LogOn filtering, flow-only hours, causal
@@ -130,7 +146,16 @@ check every successful run against the canonical results.
 Data handoff: `network_hourly.parquet`, `network_acf.parquet`,
 `network_metadata.json`, `scaling_results.parquet`, `scaling_results.csv`,
 `scaling_metadata.json` and per-run evidence. Copy these into
-`<LANL_CURATED>/tv2/` for the two view modules. Generated data and complete worker
+`<LANL_OUT>/curated/tv2/` (or `<LANL_CURATED>/tv2/` with an override) for the two view modules. Generated data and complete worker
 logs stay outside Git; code and the compact report belong in the repo. The Drive
 package includes sanitized worker logs, per-run JSON, screenshot evidence and
 six self-contained HTML figures under `figures/` that open without a server.
+
+## Pre-merge compatibility update (15 Dec 2026)
+
+The English views retain the measured 14 Dec data and benchmark results. The
+standalone TV2 app was removed; TV5 owns the shared app registry. Automated
+tests live in `tests/`, and the data reader now supports the team's `LANL_OUT`
+layout as well as the storage laptop's explicit overrides. Historical benchmark
+metadata continues to record PyArrow 26.0.1, the version actually used then;
+changing dependency ownership does not rewrite that experiment's provenance.

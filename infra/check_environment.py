@@ -12,6 +12,27 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def data_path_checks(environ, root=ROOT):
+    """LANL_OUT is required; validate optional storage overrides only when set."""
+    results = []
+    for name in ("LANL_OUT", "LANL_CLEAN", "LANL_CURATED"):
+        value = environ.get(name)
+        if not value:
+            optional = name != "LANL_OUT"
+            detail = ("not set; optional override, defaults under LANL_OUT" if optional
+                      else "not set; export variables from .env first")
+            results.append((name, optional, detail))
+            continue
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            path = root / path
+        path = path.resolve()
+        outside = not (path == root or root in path.parents)
+        results.append((name, path.is_dir() and outside,
+                        f"{path}; must be an existing directory outside the repository"))
+    return results
+
+
 def main():
     failures = []
 
@@ -33,18 +54,8 @@ def main():
             installed = "not installed"
         check(package, installed == expected, f"{installed}; expected {expected}")
 
-    for name in ("LANL_OUT", "LANL_CLEAN", "LANL_CURATED"):
-        value = os.environ.get(name)
-        if not value:
-            check(name, False, "not set; export variables from .env first")
-            continue
-        path = Path(value).expanduser()
-        if not path.is_absolute():
-            path = ROOT / path
-        path = path.resolve()
-        outside = not (path == ROOT or ROOT in path.parents)
-        check(name, path.is_dir() and outside,
-              f"{path}; must be an existing directory outside the repository")
+    for name, ok, detail in data_path_checks(os.environ):
+        check(name, ok, detail)
 
     free = shutil.disk_usage(ROOT).free
     check("Free disk on repository volume", free >= 50 * 1024**3,
