@@ -1,24 +1,9 @@
 # Detecting lateral movement in the LANL dataset
 
-This repo holds the data pipeline, analysis and dashboard code. For now it contains the scripts
-that check whether the LANL dataset fits the project, and the reports from running them on the full data.
+This repo holds the data checks run before the project started, the clean and curated layers, the Q4 spread tree
+and the dashboard views merged so far, with the reports from their runs.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Project and team scope
-
-The proposed project helps SOC staff investigate lateral movement in LANL authentication and network logs. It combines a data management pipeline, interpretable anomaly analysis and a local dashboard: analysts move from a ranked alert to an entity profile and a spread graph; SOC leads use evaluation views to choose an alert threshold. The LANL direction remains subject to team and instructor approval in the [master plan](docs/master_plan.md).
-
-| Member | Planned ownership |
-|---|---|
-| TV1 | Domain, project coordination, spread graph and Q4 validation |
-| TV2 | HDFS, network rhythm and scaling (V1, V9) |
-| TV3 | Cleaning, integration and data quality (V8), source-host fan-out |
-| TV4 | Features, scoring, alert ranking and threshold evaluation (V3, V7) |
-| **TV5** | **Dashboard framework and shared style, Q2 heatmap and entity profile (V2, V4), app integration and visualization review** |
-| TV6 | Process data, machine clusters and optional ML (V6, process tab and V7 extension) |
-
-TV5's staged tasks, interfaces and handoffs are in the [TV5 work plan](docs/tv5_plan.md). The master plan remains the authority for team scope and deadlines. Dashboard and pipeline components described there are planned; the current repository primarily contains data-check scripts and reports.
 
 ## Data
 
@@ -36,10 +21,22 @@ conda activate lanl
 pip install -r requirements.txt
 ```
 
-For the dashboard prototype, also install `requirements-dashboard.txt` and run
-`python -m streamlit run dashboard/app.py` from the repository root. V2 and V4 read
-Parquet from `LANL_OUT`, or `data/` if it is unset. The example and integration rehearsal use synthetic data; other views are placeholders. See the [dashboard usage guide](docs/migration_docs/dashboard_usage.md)
-and [integration assumptions](docs/migration_docs/assumptions.md).
+For the dashboard, also install `requirements-dashboard.txt` and run `python -m streamlit run dashboard/app.py`
+from the repository root. V2 and V4 read Parquet from `LANL_OUT`, or `data/` if it is unset; V5 needs `LANL_OUT`
+(see Spread tree below). The example and integration rehearsal use synthetic data, and a view not integrated yet
+shows a placeholder.
+
+## Adding a dashboard view
+
+1. Create a module under `dashboard/views/` with a `render()` function that draws the view; draw nothing at import
+   time. `dashboard/views/example.py` is a small example.
+2. Import it in `dashboard/app.py` and put `your_module.render` in place of its `None` in `VIEWS`. Leave
+   `st.set_page_config` to the shell.
+3. Style Plotly charts with `dashboard.style.style_figure(figure)`. Shared colors and layout are in
+   `dashboard/style.py`, the theme in `.streamlit/config.toml`.
+4. Handle missing and empty data explicitly, and do not treat missing coverage as zero. Give widgets unique keys.
+5. Run the app from the repository root and check the view, its labels and its empty and error states. Agree the
+   view's data and interface with TV5, who owns the dashboard, before wiring it in.
 
 ## Running the checks
 
@@ -96,7 +93,7 @@ auth (filter in the data dictionary). Each check script prints PASS/FAIL per che
 forward: every logon from the seed, then only new edges (an account's first remote logon to a host) within 24 hours
 after a host is reached. Each host is reached once, at the earliest time a path gets there, so the tree known at a
 moment is the final tree cut at that moment. The tree starts 24 hours before the seed's time, because the flagged
-step is often not the first move. The rules, and the reason for each, are in the script header.
+step is often not the first move. The rules are in the script header, and the reason for each parameter is beside it.
 
 ```
 python analysis/spread.py --out <out> --memory-limit 14GB
@@ -116,7 +113,7 @@ accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
 ```
 checks/      data checks run before the project started (done)
 pipeline/    cleaning, integration, loading into HDFS
-analysis/    features, scoring, spread graph, evaluation
+analysis/    features, scoring, spread tree, evaluation
 dashboard/   Streamlit app, one module per view
 tests/       unit tests, run from the repo root with python -m unittest discover -s tests
 infra/       docker-compose for the HDFS cluster
@@ -124,10 +121,11 @@ docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
 ```
 
-Folders other than `checks/`, `docs/`, `pipeline/` and `reports/` are created when their first file goes in.
+`infra/` is created when its first file goes in.
 
 ## Reports
 
 `reports/data_check/` has the outputs of the runs on 19–21 Nov 2026 over all 58 days, and the spread tree
-prototype run on 9 Dec 2026.
+prototype run on 9 Dec 2026. `reports/clean/` and `reports/curated/` have the row counts per day of the clean and
+curated layer runs.
 The findings are summarised as rounds 1–10 of the iteration log in the project plan.
