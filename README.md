@@ -16,16 +16,6 @@ Request access through the form on that page. The data is not stored in this rep
 See the [table catalog and lineage](docs/data_catalog.md) for counts, keys,
 owners and storage paths; the [CSV catalog](docs/data_catalog.csv) is machine-readable.
 
-## Setup
-
-Python 3.11 or newer (pandas 3 and NumPy 2.4 need it). Versions are pinned to the ones used for the reports.
-
-```
-conda create -n lanl python=3.11
-conda activate lanl
-pip install -r requirements.txt
-```
-
 For TV2's local Python environment, external data paths and Docker/ARM64 setup,
 see [docs/tv2-setup.md](docs/tv2-setup.md).
 
@@ -38,6 +28,16 @@ See [docs/hdfs.md](docs/hdfs.md) for data import, checksum verification and shut
 The [HDFS runbook](docs/hdfs.md#shared-store-workflow) explains how the team uses the shared store.
 The [TV2 b1 report](reports/hdfs/tv2-b1.md) records the verified raw and clean import.
 The [TV2 b2 report](reports/hdfs/tv2-b2.md) verifies reads during a one-DataNode outage and recovery.
+
+## Setup
+
+Python 3.11 or newer (pandas 3 and NumPy 2.4 need it). Versions are pinned to the ones used for the reports.
+
+```
+conda create -n lanl python=3.11
+conda activate lanl
+pip install -r requirements.txt
+```
 
 ## Running the checks
 
