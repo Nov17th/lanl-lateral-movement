@@ -4,9 +4,9 @@ st.plotly_chart gives a chart a new identity whenever its figure changes, even w
 dashboard's clock the browser throws the chart away and draws a new one. live_chart keeps one chart element per key
 and calls Plotly.react on it, which redraws only what changed.
 
-It needs st.components.v2 (Streamlit 1.50 and later); with an older Streamlit it falls back to st.plotly_chart. The
-plotly.js it runs is the one in the installed plotly package, so it matches the figure's JSON and needs no network: a
-copy sits in a temporary folder, served through st.components.v1, which serves the files of a declared component.
+It needs st.components.v2 (Streamlit 1.51 and later). The plotly.js it runs is the one in the installed plotly
+package, so it matches the figure's JSON and needs no network: a copy sits in a temporary folder, served through
+st.components.v1, which serves the files of a declared component.
 """
 import json
 import shutil
@@ -17,11 +17,7 @@ import plotly
 import plotly.graph_objects as go
 import streamlit as st
 import streamlit.components.v1 as components_v1
-
-try:
-    from streamlit.components.v2 import component as _component_v2
-except ImportError:  # Streamlit before 1.50
-    _component_v2 = None
+from streamlit.components.v2 import component
 
 # plotly.js is loaded once per page, then window.Plotly is put back, so Streamlit's own charts keep their Plotly.
 _JS = """
@@ -71,7 +67,7 @@ def _plotly_js_folder():
 
 
 _FILES = components_v1.declare_component("live_chart_files", path=str(_plotly_js_folder()))
-_CHART = _component_v2("live_chart", js=_JS, isolate_styles=False) if _component_v2 else None
+_CHART = component("live_chart", js=_JS, isolate_styles=False)
 STREAMLIT_TEXT = (49, 51, 63)  # Streamlit's default text colour, for a theme that sets none
 
 
@@ -96,9 +92,6 @@ def as_streamlit_draws_it(figure):
 
 def live_chart(figure, key, config=None):
     """Draw `figure` the first time this key is seen, then change that chart in place on every later call."""
-    if _CHART is None:
-        st.plotly_chart(figure, width="stretch", config=config)
-        return
     spec = json.loads(as_streamlit_draws_it(figure).to_json())
     _CHART(key=key, data={"figure": spec, "config": {**(config or {}), "responsive": True},
                           "src": f"component/{_FILES.name}/plotly.min.js"})

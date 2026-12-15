@@ -35,12 +35,6 @@ class LiveChartTests(unittest.TestCase):
         self.assertEqual(data["config"], {"displaylogo": False, "responsive": True})
         self.assertEqual(data["src"], "component/dashboard.live_chart.live_chart_files/plotly.min.js")
 
-    def test_without_streamlit_components_v2_it_is_st_plotly_chart(self):
-        fig = figure()
-        with mock.patch.object(lc, "_CHART", None), mock.patch.object(lc.st, "plotly_chart") as plotly_chart:
-            lc.live_chart(fig, key="v5_chart", config={"displaylogo": False})
-        plotly_chart.assert_called_once_with(fig, width="stretch", config={"displaylogo": False})
-
     def test_streamlit_defaults_fill_only_what_the_figure_leaves_open(self):
         fig = figure()
         drawn = lc.as_streamlit_draws_it(fig)
