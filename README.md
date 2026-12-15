@@ -72,8 +72,10 @@ auth if needed.
 ## Spread tree (Q4)
 
 `analysis/spread.py` starts from a suspected host or account at a given time and follows remote logons of people
-forward, hop by hop: every later logon from the seed, then only new edges within 24 hours of a host being reached.
-The rules are in the script header.
+forward: every logon from the seed, then only new edges (an account's first remote logon to a host) within 24 hours
+after a host is reached. Each host is reached once, at the earliest time a path gets there, so the tree known at a
+moment is the final tree cut at that moment. The tree starts 24 hours before the seed's time, because the flagged
+step is often not the first move. The rules, and the reason for each, are in the script header.
 
 ```
 python analysis/spread.py --out <out> --memory-limit 14GB
@@ -81,8 +83,8 @@ python -m unittest tests.test_spread
 ```
 
 The first run builds `<out>/analysis/spread/remote_logon.parquet` from the clean layer. By default there is one tree
-per red team source host, from its first labelled step; `--seeds` takes a CSV of other seeds. Trees are written to
-`<out>/analysis/spread/` and stay outside the repo.
+per red team source host, starting 24 hours before its first labelled step; `--seeds` takes a CSV of other seeds.
+Trees are written to `<out>/analysis/spread/` and stay outside the repo.
 
 View V5 (`dashboard/views/spread_graph.py`) draws the tree for the alert selected in V3, or for a seed typed in, and
 replays it in time. It reads the same `remote_logon.parquet` from `LANL_OUT`.

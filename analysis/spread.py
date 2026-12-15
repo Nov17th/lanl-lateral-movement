@@ -3,12 +3,17 @@
 time and list the hosts reached, hop by hop.
 
     python analysis/spread.py --out <out> [--memory-limit 14GB] [--seeds seeds.csv] [--hops 2] [--window-h 24]
+                              [--look-back-h 24]
 
-Rules (chosen from the prototype, see reports/data_check/report_spread.md):
+Rules (each set from the problem, not from the labels; the prototype in checks/lanl_spread_check.py only measured
+them against the labels afterwards, reports/data_check/report_spread.md):
   hop 1    every remote logon from the seed host (or by the seed account) at or after the start time, no end time
   hop 2+   only new edges (the user's first remote logon to that host), within window-h hours after the source
-           host was reached
-A host joins the tree once, at the first logon that reaches it; that logon gives its source host and user.
+           host was first reached
+Each host is reached once, at the earliest time any path that keeps these rules gets there (the "foremost" path of a
+temporal network, Bui-Xuan, Ferreira and Jarry 2003); that logon gives its source host, user and hop. Logons are
+taken in time order, so the tree known at a moment T is exactly the final tree cut at T: a host never moves or
+changes its time as later logons arrive, which is what an analyst watching in real time needs.
 
 Reads   <out>/clean/auth/day=N/*.parquet          clean layer
         <out>/redteam/day=N/*.parquet             labels, only for the default seeds and the summary
@@ -16,8 +21,9 @@ Writes  <out>/analysis/spread/remote_logon.parquet  remote LogOn rows with is_ne
         <out>/analysis/spread/nodes.parquet         one row per (tree, host)
         <out>/analysis/spread/edges.parquet         one row per (tree, user, source, destination) followed
         <out>/analysis/spread/summary.csv           one row per tree
-Default seeds: each red team source host, from its first labelled step. --seeds takes a CSV with columns
-seed_type (host or user), seed, t0 (seconds, as in the data). All outputs are row-level: never commit them.
+Default seeds: each red team source host, its tree starting LOOK_BACK_H before its first labelled step. --seeds takes
+a CSV with columns seed_type (host or user), seed, t0 (seconds, as in the data), and starts the same look-back before
+t0. All outputs are row-level: never commit them.
 """
 import argparse
 import os
@@ -30,8 +36,15 @@ import pandas as pd
 
 DAY = 86400
 HOUR = 3600
-HOPS = 2
+# A host just reached passes the spread on for one day: one cycle of the network's daily rhythm (Q1), since people
+# work by the day. Set before looking at the labels.
 WINDOW_H = 24
+# Start this long before the alert. The flagged step is rarely the first move from the alerted host (on 6 of its 14
+# red team days C17693 logged on elsewhere before the day's first labelled step, lead_check.txt), so the tree looks
+# back. How far follows from the window, not from the labels: if the alerted host was itself reached in a spread, it
+# was reached at most WINDOW_H before the step it is flagged for, so every move from it that belongs to the same
+# spread starts within WINDOW_H before the alert. One parameter, set before looking at the labels.
+LOOK_BACK_H = WINDOW_H
 
 # Remote logons of people, flagged when it is the user's first remote logon to that host (a new edge).
 # Input: a relation clean_logon with the clean auth columns.
@@ -63,52 +76,71 @@ def open_remote_logon(con, path):
     con.execute(f"CREATE OR REPLACE VIEW remote_logon AS SELECT * FROM read_parquet('{sql_path(path)}')")
 
 
-def spread_tree(con, seed_type, seed, t0, hops=HOPS, window_h=WINDOW_H):
-    """Build one tree from a view named remote_logon. Returns (nodes, edges) as DataFrames.
+def tree_events(con, seed_type, seed, t0, t_end=None):
+    """The logons that can carry a spread from this seed, in the order spread_tree takes them: the seed's remote
+    logons and every new edge, from t0 to t_end (or the end of the data), from a view named remote_logon. Cheap to
+    keep: there are about 139,000 new edges in all of LANL."""
+    if seed_type not in ("host", "user"):
+        raise ValueError("seed_type must be host or user")
+    col = "src_comp" if seed_type == "host" else "src_user"
+    until = "" if t_end is None else f" AND time <= {int(t_end)}"
+    return con.execute(f"""
+        SELECT time, src_user, src_comp, dst_comp, is_new, {col} = ? AS from_seed FROM remote_logon
+        WHERE time >= ?{until} AND ({col} = ? OR is_new)
+        ORDER BY time, from_seed DESC, src_comp, src_user, dst_comp""", [seed, int(t0), seed]).fetchall()
+
+
+def spread_tree(con, seed_type, seed, t0, hops=None, window_h=WINDOW_H, t_end=None):
+    """Build one tree from a view named remote_logon. Returns (nodes, edges) as DataFrames; see build_tree."""
+    return build_tree(tree_events(con, seed_type, seed, t0, t_end), seed_type, seed, t0, hops, window_h)
+
+
+def build_tree(events, seed_type, seed, t0, hops=None, window_h=WINDOW_H, t_end=None):
+    """One pass over tree_events in time order, up to t_end: a logon passes the spread on if it comes from the seed
+    (hop 1), or if it is a new edge from a host already reached, within window_h hours after that host was first
+    reached (hop of that host + 1). The first such logon to a host reaches it. hops, if given, stops the spread past
+    that hop; the pass is linear in the logons, so the whole tree costs little.
 
     nodes: hop, host, t_reached, day, src_comp and src_user of the logon that reached the host. A host seed is the
            hop 0 row; an account seed has no hop 0 row.
-    edges: every (user, source, destination) logon group the rules allowed at each hop, with in_tree marking the one
-           that reached the destination first. Other edges are extra paths to hosts already in the tree.
+    edges: every (hop, user, source, destination) group of logons that passed the spread on, with in_tree marking
+           the one that reached the destination first. Other groups are later paths to hosts already reached.
     """
-    if seed_type not in ("host", "user"):
-        raise ValueError("seed_type must be host or user")
     window = int(window_h * HOUR)
-    con.execute("""CREATE OR REPLACE TEMP TABLE sp_nodes
-                   (hop INTEGER, host VARCHAR, t_reached BIGINT, src_comp VARCHAR, src_user VARCHAR)""")
-    con.execute("""CREATE OR REPLACE TEMP TABLE sp_edges (hop INTEGER, src_user VARCHAR, src_comp VARCHAR,
-                   dst_comp VARCHAR, first_time BIGINT, n_logon BIGINT, is_new BOOLEAN)""")
-    if seed_type == "host":
-        con.execute("INSERT INTO sp_nodes VALUES (0, ?, ?, NULL, NULL)", [seed, int(t0)])
-    not_in_tree = "NOT EXISTS (SELECT 1 FROM sp_nodes x WHERE x.host = r.dst_comp)"
-    for k in range(1, hops + 1):
-        if k == 1:
-            col = "src_comp" if seed_type == "host" else "src_user"
-            con.execute(f"""CREATE OR REPLACE TEMP TABLE sp_step AS
-                SELECT r.time, r.src_user, r.src_comp, r.dst_comp, r.is_new FROM remote_logon r
-                WHERE r.{col} = ? AND r.time >= ? AND {not_in_tree}""", [seed, int(t0)])
+    reach = {seed: (int(t0), 0, None, None)} if seed_type == "host" else {}
+    groups = {}
+    for t, user, src, dst, is_new, from_seed in events:
+        if t_end is not None and t > t_end:
+            break
+        if from_seed:
+            hop = 1
         else:
-            con.execute(f"""CREATE OR REPLACE TEMP TABLE sp_step AS
-                SELECT r.time, r.src_user, r.src_comp, r.dst_comp, r.is_new
-                FROM remote_logon r JOIN sp_nodes n ON r.src_comp = n.host AND n.hop = {k - 1}
-                WHERE r.is_new AND r.time BETWEEN n.t_reached AND n.t_reached + {window} AND {not_in_tree}""")
-        # A host joins at its first logon; ties in the same second go to the smallest source host, then user.
-        con.execute(f"""INSERT INTO sp_nodes
-            SELECT {k}, dst_comp, time, src_comp, src_user FROM sp_step
-            QUALIFY row_number() OVER (PARTITION BY dst_comp ORDER BY time, src_comp, src_user) = 1""")
-        con.execute(f"""INSERT INTO sp_edges
-            SELECT {k}, src_user, src_comp, dst_comp, min(time), count(*), bool_or(is_new)
-            FROM sp_step GROUP BY src_user, src_comp, dst_comp""")
-    nodes = con.execute(f"""SELECT hop, host, t_reached, (t_reached - 1) // {DAY} + 1 AS day, src_comp, src_user
-                            FROM sp_nodes ORDER BY hop, t_reached, host""").df()
-    edges = con.execute(f"""SELECT e.hop, e.src_user, e.src_comp, e.dst_comp, e.first_time,
-                                   (e.first_time - 1) // {DAY} + 1 AS first_day, e.n_logon, e.is_new,
-                                   n.host IS NOT NULL AS in_tree
-                            FROM sp_edges e LEFT JOIN sp_nodes n
-                              ON n.host = e.dst_comp AND n.src_comp = e.src_comp AND n.src_user = e.src_user
-                             AND n.t_reached = e.first_time
-                            ORDER BY e.hop, e.first_time, e.dst_comp""").df()
-    return nodes, edges
+            source = reach.get(src)
+            if source is None or source[1] == 0 or not source[0] <= t <= source[0] + window:
+                continue
+            hop = source[1] + 1
+        if (hops is not None and hop > hops) or (seed_type == "host" and dst == seed):
+            continue
+        group = groups.get((hop, user, src, dst))
+        if group is None:
+            groups[(hop, user, src, dst)] = [t, 1, bool(is_new)]
+        else:
+            group[1] += 1
+            group[2] = group[2] or bool(is_new)
+        if dst not in reach:
+            reach[dst] = (t, hop, src, user)
+    nodes = pd.DataFrame([(hop, host, t, src, user) for host, (t, hop, src, user) in reach.items()],
+                         columns=["hop", "host", "t_reached", "src_comp", "src_user"])
+    nodes = nodes.astype({"host": "string", "src_comp": "string", "src_user": "string"})  # same types at any size
+    nodes.insert(3, "day", (nodes["t_reached"] - 1) // DAY + 1)
+    nodes = nodes.sort_values(["hop", "t_reached", "host"]).reset_index(drop=True)
+    edges = pd.DataFrame([(hop, user, src, dst, t, n, new) for (hop, user, src, dst), (t, n, new) in groups.items()],
+                         columns=["hop", "src_user", "src_comp", "dst_comp", "first_time", "n_logon", "is_new"])
+    edges = edges.astype({"src_user": "string", "src_comp": "string", "dst_comp": "string", "is_new": bool})
+    edges.insert(5, "first_day", (edges["first_time"] - 1) // DAY + 1)
+    edges["in_tree"] = [reach.get(r.dst_comp) == (r.first_time, r.hop, r.src_comp, r.src_user)
+                        for r in edges.itertuples()]
+    return nodes, edges.sort_values(["hop", "first_time", "dst_comp"]).reset_index(drop=True)
 
 
 def read_seeds(con, path):
@@ -123,7 +155,9 @@ def main():
     ap.add_argument("--out", default=os.environ.get("LANL_OUT"), help="data folder (default: $LANL_OUT)")
     ap.add_argument("--memory-limit", default="8GB", help="DuckDB memory limit; use 14GB on a 16 GB machine")
     ap.add_argument("--seeds", help="CSV with seed_type, seed, t0 (default: the red team source hosts)")
-    ap.add_argument("--hops", type=int, default=HOPS, help=f"maximum hops (default {HOPS})")
+    ap.add_argument("--hops", type=int, default=None, help="stop the spread past this hop (default: no limit)")
+    ap.add_argument("--look-back-h", type=float, default=LOOK_BACK_H,
+                    help=f"start this many hours before each seed's time (default {LOOK_BACK_H})")
     ap.add_argument("--window-h", type=float, default=WINDOW_H,
                     help=f"hours after a host is reached during which it passes the spread on (default {WINDOW_H})")
     ap.add_argument("--rebuild", action="store_true", help="rebuild remote_logon.parquet")
@@ -165,7 +199,7 @@ def main():
     labelled = {r[0] for r in con.execute("SELECT DISTINCT dst_comp FROM redteam").fetchall()} if has_rt else set()
     all_nodes, all_edges, rows = [], [], []
     for tree_id, s in enumerate(seeds.itertuples(index=False), start=1):
-        t0 = int(s.t0)
+        t0 = max(1, int(s.t0) - int(args.look_back_h * HOUR))
         nodes, edges = spread_tree(con, s.seed_type, s.seed, t0, args.hops, args.window_h)
         nodes.insert(0, "tree_id", tree_id)
         edges.insert(0, "tree_id", tree_id)
@@ -176,7 +210,7 @@ def main():
         per_hop = reached.groupby("hop").size()
         row = {"tree_id": tree_id, "seed_type": s.seed_type, "seed": s.seed, "t0": t0,
                "start_day": (t0 - 1) // DAY + 1, "hosts_reached": len(hosts),
-               **{f"hop_{k}": int(per_hop.get(k, 0)) for k in range(1, args.hops + 1)}, "edges": len(edges)}
+               **{f"hop_{k}": int(v) for k, v in per_hop.items()}, "edges": len(edges)}
         text = (f"tree {tree_id}: {s.seed_type} {s.seed} from day {row['start_day']}, hour {(t0 - 1) % DAY / HOUR:.1f}"
                 f" -> {len(hosts)} hosts (" + ", ".join(f"hop {k}: {v}" for k, v in per_hop.items()) + ")")
         if has_rt:
