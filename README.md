@@ -5,6 +5,21 @@ that check whether the LANL dataset fits the project, and the reports from runni
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Project and team scope
+
+The proposed project helps SOC staff investigate lateral movement in LANL authentication and network logs. It combines a data management pipeline, interpretable anomaly analysis and a local dashboard: analysts move from a ranked alert to an entity profile and a spread graph; SOC leads use evaluation views to choose an alert threshold. The LANL direction remains subject to team and instructor approval in the [master plan](docs/master_plan.md).
+
+| Member | Planned ownership |
+|---|---|
+| TV1 | Domain, project coordination, spread graph and Q4 validation |
+| TV2 | HDFS, network rhythm and scaling (V1, V9) |
+| TV3 | Cleaning, integration and data quality (V8), source-host fan-out |
+| TV4 | Features, scoring, alert ranking and threshold evaluation (V3, V7) |
+| **TV5** | **Dashboard framework and shared style, Q2 heatmap and entity profile (V2, V4), app integration and visualization review** |
+| TV6 | Process data, machine clusters and optional ML (V6, process tab and V7 extension) |
+
+TV5's staged tasks, interfaces and handoffs are in the [TV5 work plan](docs/tv5_plan.md). The master plan remains the authority for team scope and deadlines. Dashboard and pipeline components described there are planned; the current repository primarily contains data-check scripts and reports.
+
 ## Data
 
 [Comprehensive, Multi-Source Cyber-Security Events](https://csr.lanl.gov/data/cyber1/) from Los Alamos
@@ -20,6 +35,11 @@ conda create -n lanl python=3.11
 conda activate lanl
 pip install -r requirements.txt
 ```
+
+For the dashboard prototype, also install `requirements-dashboard.txt` and run
+`python -m streamlit run dashboard/app.py` from the repository root. V2 and V4 read
+Parquet from `LANL_OUT`, or `data/` if it is unset. The example and integration rehearsal use synthetic data; other views are placeholders. See the [dashboard usage guide](docs/migration_docs/dashboard_usage.md)
+and [integration assumptions](docs/migration_docs/assumptions.md).
 
 ## Running the checks
 
@@ -61,13 +81,14 @@ edge, host-day, user and host tables from the clean `LogOn` events and the raw f
 
 ```
 python pipeline/run_clean_auth.py --out <out> --memory-limit 14GB --stats reports/clean/auth_clean_by_day.csv
+python pipeline/check_clean.py    --out <out>
 python pipeline/run_curated.py    --out <out> --memory-limit 14GB --stats reports/curated/curated_by_day.csv
 python pipeline/check_curated.py  --out <out>
 ```
 
 They write `<out>/clean/auth/` and `<out>/curated/`. Tables and columns are described in
 [docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
-auth if needed.
+auth (filter in the data dictionary). Each check script prints PASS/FAIL per check and exits with 1 on a failure.
 
 ## Spread tree (Q4)
 
