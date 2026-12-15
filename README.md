@@ -107,8 +107,9 @@ The first run builds `<out>/analysis/spread/remote_logon.parquet` from the clean
 per red team source host, starting 24 hours before its first labelled step; `--seeds` takes a CSV of other seeds.
 Trees are written to `<out>/analysis/spread/` and stay outside the repo.
 
-View V5 (`dashboard/views/spread_graph.py`) draws the tree for the alert selected in V3, or for a seed typed in, and
-replays it in time. It reads the same `remote_logon.parquet` from `LANL_OUT`.
+View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
+in V3 or for a host or account typed in, with the hosts to check first, a time strip of hosts reached and the
+accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
 
 ## Layout
 

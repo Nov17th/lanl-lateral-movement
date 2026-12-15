@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from dashboard.views import activity_heatmap, entity_profile, example, integration_rehearsal
+from dashboard.views import activity_heatmap, entity_profile, example, integration_rehearsal, spread_graph
 
 
 VIEWS = {
@@ -12,7 +12,7 @@ VIEWS = {
     "V2 · Activity heatmap": activity_heatmap.render,
     "V3 · Alert queue": None,
     "V4 · Entity profile": entity_profile.render,
-    "V5 · Spread graph": None,
+    "V5 · Spread graph": spread_graph.render,
     "V6 · Host clusters (optional)": None,
     "V7 · Threshold selection": None,
     "V8 · Data quality": None,
