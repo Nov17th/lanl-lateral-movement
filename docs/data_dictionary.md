@@ -254,9 +254,9 @@ Result: 68.4% of raw rows removed (all in step 1), 0 duplicates, 0 failures, 0 m
 3 `LogOn` rows with `?` (1 in `auth_type`, 2 in `logon_type`). `dst_user` can still be a machine account.
 Check it with `python pipeline/check_clean.py --out <LANL_OUT>`: it recomputes the clean layer from raw auth and also
 checks `?`, NULL, `time`/`day` and duplicates in `flows`, `dns`, `proc` and `redteam`.
-Failed logons stay in raw only. For failure rates read raw `auth` with
-`outcome = 'Fail' AND NOT NOISE_USER_SQL` (`checks/lanl_check.py`); `HUMAN_OK` keeps successes only, so it returns
-no failed logon.
+Failed logons stay in raw only. Read them from raw `auth` with `outcome = 'Fail' AND NOT NOISE_USER_SQL`
+(`checks/lanl_check.py`); for a failure rate, divide by the rows that pass `NOT NOISE_USER_SQL` (both outcomes).
+Do not use `HUMAN_OK` here: it keeps `Success` only.
 
 ## Curated layer
 
