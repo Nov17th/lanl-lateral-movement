@@ -4,9 +4,9 @@ st.plotly_chart gives a chart a new identity whenever its figure changes, even w
 dashboard's clock the browser throws the chart away and draws a new one. live_chart keeps one chart element per key
 and calls Plotly.react on it, which redraws only what changed.
 
-It needs st.components.v2 (Streamlit 1.51 and later). The plotly.js it runs is the one in the installed plotly
-package, so it matches the figure's JSON and needs no network: a copy sits in a temporary folder, served through
-st.components.v1, which serves the files of a declared component.
+It needs st.components.v2 with the isolate_styles option of component() (Streamlit 1.53 and later). The plotly.js
+it runs is the one in the installed plotly package, so it matches the figure's JSON and needs no network: a copy sits
+in a temporary folder, served through st.components.v1, which serves the files of a declared component.
 """
 import json
 import shutil
