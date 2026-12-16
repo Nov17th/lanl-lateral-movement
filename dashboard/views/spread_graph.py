@@ -28,6 +28,8 @@ GROUPS = {
                ("Last: no spread from it, logged on there before", "#c3cad4")],
     EVALUATION: [("Red team targets", "#b91c1c"), ("Not labelled", "#a3acb9")],
 }
+GROUP_WORDS = [name.split(":")[0] for name, _ in GROUPS[PRIORITY]]  # Check first, Then, Last: the check list's Group
+ALERT_WORD = "◆ Alert"  # the alerted host's Group, with the diamond the tree draws it as
 ROOT_COLOR, BRACKET_COLOR, EDGE_COLOR, PATH_COLOR = "#172033", "#94a3b8", "#dfe4ea", "#a3adbb"
 MAX_TEXT = 60  # above this many hosts drawn one by one, names show on hover only
 SIZE, DOT = 10, 6  # a host drawn on its own, a host as a dot in a block
@@ -36,17 +38,29 @@ LABEL_LINE_PX, LABEL_CHAR_PX = 16, 6.0  # a line of a block's label (12 px text)
 # a few stacked shadows, as one soft shadow leaves the edge showing through the letters.
 HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px white"
 OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
-TOP_PX, BOTTOM_PX = 30, 44  # the column headers above; the strip's time axis below
-KEY_PX = 26  # a line above the column headers for what the shapes mean, when no block's label says it
+TOP_PX, BOTTOM_PX = 30, 34  # the column headers above; the strip's time axis below, its labels and no more
+KEY_PX = 26  # a line above the column headers for what shapes and rings mean: kept when empty, so nothing moves
 SHAPE_COLOR = "#64748b"  # the shape key's symbols: grey, as the key is about shape, which every colour shares
-GAP_PX, LINE_PX = 66, 16  # above the timeline strip, for its two-line label; a third line when it has dots
 NOTE_PX = 12  # between the strip's top line and the text above it, so the text reads as its label, not its data
-STRIP_LEFT = 0.09  # the strip starts here, leaving room on its left for its scale ("415 hosts")
-CURVE_COLOR, CURVE_PX = "#64748b", 90  # the strip's line and its height
+LINE_PX = 16  # a line of the strip's label
+GAP_PX = NOTE_PX + LINE_PX  # above the strip, for its label: one line, a second when it has dots
+CURVE_COLOR, CURVE_PX = "#64748b", 120  # the strip's line and its height
+TREE_MIN_PX, LISTS_PX = 608, 560  # the tree's column at its narrowest (sd.PLOT_PX plus margins); the lists' column
+TREE_GROW, LISTS_GROW = 1, 1  # their shares of the spare width
+TABS_PX, MIN_ROWS, MAX_ROWS = 52, 10, 20  # the tabs above a table; the rows a table shows, before it scrolls
+NAME_CHAR_PX = 7.5  # a character of a host or account name in a table cell, at most
+START_PX = 480  # the "Start from" box: the longest example's name fits
+BAND_GAP_REM = 1  # added between the settings and the title, on top of Streamlit's own gap (1rem)
 BAND_COLOR = "#eef1f5"  # the last 24 h on the strip, when a host reached can still pass the spread on
 # The toolbar keeps only "download as PNG", for an incident report; zoom and pan would only lose the view.
 CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["zoom", "pan", "select", "lasso2d", "zoomIn", "zoomOut",
                                                             "autoScale", "resetScale"]}
+
+
+def _group(tier):
+    """The check order group of each tier, as GROUPS[PRIORITY] numbers them: 0 check first (tiers 1 and 2), 1 then
+    (tier 3), 2 last (tier 4)."""
+    return np.select([tier <= 2, tier == 3], [0, 1], 2)
 
 
 def _host_hover(r, labelled):
@@ -91,7 +105,7 @@ def _points(shapes, members, order, mode, labelled):
     pts["is_new"] = pts["is_new"].fillna(False).astype(bool)
     pts["labelled"] = pts["host"].isin(labelled) if labelled is not None else False
     if mode == PRIORITY:
-        pts["group"] = np.select([pts["tier"] <= 2, pts["tier"] == 3], [0, 1], 2)
+        pts["group"] = _group(pts["tier"])
         pts["circle"] = pts["is_new"]
     else:
         pts["group"] = np.where(pts["labelled"], 0, 1)
@@ -111,7 +125,7 @@ def _edges(shapes, order):
         px, py = pos[row.parent]
         path = row.hop >= 2 or tier.get(row.id) == 1
         if row.kind == "block":  # one edge to a bracket that spans the block: the parent reached all of them
-            x, tick = row.x_bracket, (row.hop - row.x_bracket) / 2
+            x, tick = row.x_bracket, 0.8 * row.pitch
             lines[path][0].extend([px, x, None])
             lines[path][1].extend([py, row.y, None])
             bx += [x + tick, x, x, x + tick, None]
@@ -132,13 +146,16 @@ RING_KEY = f"<span style='color:{OPEN_COLOR}'>◯</span>"
 
 def _rings_drawn(pts):
     """A ring marks the hosts that can still spread only while they are at most half of them: a mark most hosts have
-    singles out none (right after an alert nearly every host can still spread), so then the subtitle alone says it."""
+    singles out none (right after an alert nearly every host can still spread). Then "still going" in the title and
+    the strip's shade over the last 24 h say it."""
     return 0 < int(pts["open"].sum()) <= len(pts) / 2
 
 
-def _block_labels(shapes, pts, mode):
+def _block_labels(shapes, pts, mode, rings=None):
     """Per block, a label beside it: how many dots, then one line per kind of dot (group and shape) in its own colour
-    and shape, and how many can still spread, so the label is the legend."""
+    and shape, and how many can still spread (what a ring means is on the key line), so the label is the legend.
+    rings: whether to count the rings; by default, when they are drawn."""
+    rings = _rings_drawn(pts) if rings is None else rings
     xs, ys, text = [], [], []
     for b in shapes[shapes["kind"] == "block"].itertuples():
         m = pts[pts["block"] == b.id]
@@ -150,38 +167,39 @@ def _block_labels(shapes, pts, mode):
             words = (("red team target" + ("" if count == 1 else "s")) if g == 0 else "not labelled") \
                 if mode == EVALUATION else ("logged on there before" if square else "by a first logon there")
             label += f"<br>{_key(GROUPS[mode][g][1], not square)} {count} {words}"
-        if n_open and _rings_drawn(pts):
-            label += f"<br>{RING_KEY} {n_open} can still spread (last 24 h)"
-        xs.append(b.x_end + 0.02)
+        if n_open and rings:
+            label += f"<br>{RING_KEY} {n_open} can still spread"
+        xs.append(b.x_end + b.pitch)  # two dots' pitch past the block's last column
         ys.append(b.top)
         text.append(label)
     return xs, ys, text
 
 
-def _shape_key(pts, mode):
-    """What circle and square mean, for a line above the tree, when a host drawn on its own has a shape that no
-    block's label explains (a block's label is the legend of its own dots). Empty otherwise, and in evaluation, where
-    every host is a circle and only colour speaks."""
-    if mode != PRIORITY:
-        return ""
-    explained = set(pts.loc[pts["dot"], "circle"])
-    alone = set(pts.loc[~pts["dot"], "circle"])
-    if not alone - explained:
-        return ""
-    words = {True: "first logon there", False: "logged on there before"}
-    return "Shape: " + "&nbsp;&nbsp;&nbsp;".join(f"{_key(SHAPE_COLOR, c)} {words[c]}" for c in (True, False)
-                                                  if c in alone | explained)
+def _key_line(pts, mode):
+    """A line above the tree for what marks mean, over the hosts it is first read on: circle and square, when hosts
+    are drawn on their own (a block's label, often a screen further down, is the legend of its own dots only; not in
+    evaluation, where every host is a circle and only colour speaks), and the ring, whenever rings are drawn (a
+    block's label counts its own). Empty otherwise."""
+    parts, shapes = [], set(pts["circle"])
+    if mode == PRIORITY and not pts["dot"].all():
+        words = {True: "first logon there", False: "logged on there before"}
+        parts.append("Shape: " + "&nbsp;&nbsp;&nbsp;".join(f"{_key(SHAPE_COLOR, c)} {words[c]}" for c in (True, False)
+                                                           if c in shapes))
+    if _rings_drawn(pts):
+        parts.append(f"{RING_KEY} can still spread (last 24 h)")
+    return ("&nbsp;" * 6).join(parts)
 
 
 def _span(shapes, ltext, hops):
     """How many hops wide the tree's x range must be so each block's label fits beside its block on the narrowest
-    plot (sd.PLOT_PX): left of the block its column, then the block (BLOCK_COLS dots DOT_PX apart), then the label.
-    A block in the last column, or a wide label, needs more room than the usual hops + 2 * X_PAD."""
-    span = hops + 2 * sd.X_PAD
-    for hop, text in zip(shapes.loc[shapes["kind"] == "block", "hop"], ltext):
+    plot (sd.PLOT_PX): left of the block its column, then the block's right half (it is centred on the column), then
+    the label. A block in the last columns, or a wide label, needs more room than the usual hops + 2 * X_PAD."""
+    usual = span = hops + 2 * sd.X_PAD
+    for b, text in zip(shapes[shapes["kind"] == "block"].itertuples(), ltext):
         width = LABEL_CHAR_PX * max(len(re.sub(r"<[^>]+>", "", line)) for line in text.split("<br>"))
-        room = sd.PLOT_PX - sd.BLOCK_COLS * sd.DOT_PX - 16 - width  # pixels left of the block's column
-        span = max(span, (hop + sd.X_PAD) * sd.PLOT_PX / room)
+        right = (b.x_end - b.hop) * sd.PLOT_PX / usual  # the block past its column, in pixels (not widened yet)
+        room = sd.PLOT_PX - right - 16 - width  # pixels left of the block's column
+        span = max(span, (b.hop + sd.X_PAD) * sd.PLOT_PX / room)
     return span
 
 
@@ -192,6 +210,7 @@ def _stretch(shapes, members, factor):
     hop = shapes.loc[block, "hop"]
     for col in ("x_bracket", "x_end"):
         shapes.loc[block, col] = hop + (shapes.loc[block, col] - hop) * factor
+    shapes.loc[block, "pitch"] *= factor
     column = members["block"].map(dict(zip(shapes.loc[block, "id"], hop)))
     members["x"] = column + (members["x"] - column) * factor
     return shapes, members
@@ -224,89 +243,80 @@ def _n(count, word):
 
 
 def _one(count, word):
-    """'one host' for a single one, as in 'the one host it went through'; '3 hosts' otherwise."""
+    """'one host' for a single one, as in 'the one host that passed it on'; '3 hosts' otherwise."""
     return f"one {word}" if count == 1 else _n(count, word)
 
 
-def tree_title(seed_type, seed, order, now, beyond=0, start=None):
-    """The finding as known at `now`: how many hosts, how many of them in the last 24 h (whether it is still going:
-    left out within a day of the alert while every host is recent anyway), through how many the spread
-    went on, and whether it has stopped (nothing can still spread and nothing lies past the hops drawn) or goes on
-    (beyond = hosts one hop further)."""
-    who = seed if seed_type == "host" else f"account {seed}"
-    recent = int(order["open"].sum())
-    # Within a day of the alert every host is recent anyway, so "all in the last 24 h" says nothing then
-    young = start is not None and int(now) - int(start) < sd.WINDOW + sd.LOOK_BACK_H * 3600
-    pace = ("" if not recent or (recent == len(order) and young) else " in the last 24 h" if recent == len(order)
-            else f", {recent} of them in the last 24 h")
-    head = f"By {moment(now)}, {who} had reached {_n(len(order), 'host')}{pace}"
-    relays, still = int((order["tier"] == 1).sum()), bool(recent)
-    if not relays and not beyond and len(order) == 1:
-        tail = "the spread has gone no further yet" if still else "the spread went no further from that host"
-    elif not relays and not beyond:
-        tail = "none has spread further yet" if still else "none of them spread further"
-    else:
-        hops = int(order["hop"].max())
-        went = f"the spread went on through {relays} of them" if relays else "the spread went on"
-        # Facts as of `now`, not a forecast: the start host can still reach new hosts at hop 1 later on, so
-        # nothing here says the spread "stopped"; "continues" only while a host reached can still pass it on.
-        tail = went + (f" and continues past hop {hops}" if beyond and still else f" and past hop {hops}" if beyond
-                       else " so far" if still else f", no further than hop {hops}")
-    return f"{head}; {tail}"
-
-
-def _used(n):
-    return f"{_n(n, 'account')} {'was' if n == 1 else 'were'} used"
+def tree_title(seed_type, seed, order, now, beyond=0):
+    """What the chart is, then its one point: who, how many hosts it had reached by when, and how far the spread goes
+    on. Counts the chart shows itself (per hop, in the last 24 h, the hosts to check first) are left to it. Facts as
+    of `now`, not a forecast: nothing says the spread "stopped", as the start can still reach new hosts at hop 1;
+    "still going" only while a host reached can still pass it on (beyond = hosts one hop past the hops drawn)."""
+    who = seed if seed_type == "host" else f"Account {seed}"
+    head = f"{who}: {_n(len(order), 'host')} reached by {moment(now)}"
+    relays, still = int((order["tier"] == 1).sum()), bool(order["open"].any())
+    if not relays and not beyond:
+        if len(order) == 1:
+            return head + (", not passed on yet" if still else ", not passed on")
+        return head + (", none passed it on yet" if still else ", none passed it on")
+    hops = int(order["hop"].max())
+    return head + (f", past hop {hops} and still going" if beyond and still else f", past hop {hops}" if beyond
+                   else ", still going" if still else "")
 
 
 def tree_subtitle(order, seed_targets=None, labelled=None, seed="", reached_all=None):
     """What to do with the tree, with the colour it refers to written into the words (no separate legend): which
     hosts to check first, or in evaluation how many reached hosts are red team targets and how many of the red team's
-    targets from this start the tree found, both as known at Now. Ends with the legend of the rings, when drawn.
+    targets from this start the tree found, both as known at Now.
     reached_all: every host the tree reached, past the hops drawn too (a target found at a further hop is found)."""
-    # The rings' legend, without their count: rings are drawn only while such hosts are at most half the tree, and
-    # then the title already says how many ("N of them in the last 24 h").
-    ring = f". {RING_KEY} can still spread (reached in the last 24 h)" if _rings_drawn(order) else ""
     if seed_targets is not None:
         reached = set(order["host"])
         key = _key(GROUPS[EVALUATION][0][1], True)
         hit = len(reached & (labelled or set()))
         n_found, aim = len(seed_targets & (reached_all or reached)), len(seed_targets)
-        found = (f". The red team had reached no host from {seed} by then" if not aim else
-                 f". The tree found the one host the red team had reached from {seed}" if n_found == aim == 1 else
-                 f". The tree found both hosts the red team had reached from {seed}" if n_found == aim == 2 else
-                 f". The tree found all {_n(aim, 'host')} the red team had reached from {seed}" if n_found == aim else
-                 f". The tree found {n_found} of the {_n(aim, 'host')} the red team had reached from {seed}")
+        found = (f"; the red team had reached none from {seed} by then" if not aim else
+                 f"; the tree found the one host the red team reached from {seed}" if n_found == aim == 1 else
+                 f"; the tree found both hosts the red team reached from {seed}" if n_found == aim == 2 else
+                 f"; the tree found all {aim} that the red team reached from {seed}" if n_found == aim else
+                 f"; the tree found {n_found} of the {aim} that the red team reached from {seed}")
         if len(reached) == 1:
-            head = f"{key} The one host reached is {'a' if hit else 'not a'} red team target"
+            head = f"{key} The one host is {'a' if hit else 'not a'} red team target"
         else:
-            verb = "is a red team target" if hit == 1 else "are red team targets"
-            head = f"{key} {hit} of the {len(reached)} hosts reached {verb}"
-        return head + found + ring + "."
+            head = f"{key} {hit} of {len(reached)} {'is a red team target' if hit == 1 else 'are red team targets'}"
+        return head + found + "."
     tiers = order["tier"].value_counts()
     if tiers.get(1, 0):
-        n = order.loc[order["tier"] <= 2, "src_user"].nunique()
         key = f"<span style='color:{GROUPS[PRIORITY][0][1]}'><b>● Check first</b></span>"
         they = "they" if tiers.get(1, 0) > 1 else "it"
-        return (f"{key}: the {_one(int(tiers.get(1, 0)), 'host')} it went through and the "
-                f"{_one(int(tiers.get(2, 0)), 'host')} {they} reached. {_used(n)} on these paths" + ring + ".")
+        reached = int(tiers.get(2, 0))
+        return (f"{key}: the {_one(int(tiers.get(1, 0)), 'host')} that passed it on and the "
+                f"{'one host' if reached == 1 else reached} {they} reached.")
     key = _key(GROUPS[PRIORITY][1][1], True)
     first = int(tiers.get(3, 0))
     lead = (f"Start with the {key} {_one(first, 'host')} reached by a first logon there" if first else
             "The one host was reached by an account that had logged on there before" if len(order) == 1 else
             "Every host was reached by an account that had logged on there before")
-    return f"{lead}. {_used(order['src_user'].nunique())}" + ring + "."
+    return lead + "."
 
 
 def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=None, seed_type="host"):
-    """The tree known at `now`, with the time strip under it: how many hosts had been reached at each moment from the
-    tree's start to `now`, one step per host, and a dot on the step of each host to check first."""
+    """The tree known at `now` and the time strip: how many hosts had been reached at each moment from the tree's start
+    to `now`, one step per host, and a dot on the step of each host to check first. Built as one figure, as they
+    share the hosts, and shown apart (split_figure)."""
     hops = int(shapes["hop"].max())
     usual = hops + 2 * sd.X_PAD
-    span = _span(shapes, _block_labels(shapes, _points(shapes, members, order, mode, labelled), mode)[2], hops)
+    # Switching Color by recolours the tree and moves nothing, and nor does the clock: a change in place is seen, a
+    # jump is missed. So the room for the blocks' labels and for the strip's label is what either mode needs (the
+    # check order's words are the longer, and are known without the red team's labels), and the labels are measured
+    # at their longest, as if every host could still spread: the longer words for a block and a line on its rings.
+    modes = [(PRIORITY, None)] + ([(mode, labelled)] if mode != PRIORITY else [])
+    longest = [_block_labels(shapes, _points(shapes, members, order, m, lab).assign(open=True), m, rings=True)
+               for m, lab in modes]
+    span = max(_span(shapes, text, hops) for _, _, text in longest)
     if span > usual:  # room for a block's label: a wider x range, and blocks widened to keep their dots apart
         shapes, members = _stretch(shapes, members, span / usual)
     pts = _points(shapes, members, order, mode, labelled)
+    ref = pts if mode == PRIORITY else _points(shapes, members, order, PRIORITY, None)  # what check order would draw
     # The strip counts hosts reached up to each moment: a step of one at the second each host was reached, flat up to
     # `now`. Nothing is binned, so the line drawn so far keeps its shape as the clock moves on.
     times = np.sort(pts["t_reached"].to_numpy())
@@ -318,7 +328,7 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     step = np.empty(total, dtype=int)  # each host's step on the line: its rank by the time it was reached
     step[np.argsort(pts["t_reached"].to_numpy(), kind="stable")] = np.arange(1, total + 1)
     first = (pts["group"].to_numpy() == 0) & (mode == PRIORITY)
-    gap_px = GAP_PX + (LINE_PX if first.any() else 0)
+    gap_px = GAP_PX + (LINE_PX if (ref["group"] == 0).any() else 0)  # the line on the dots, or room for it
     named = pts[~pts["dot"]] if int((~pts["dot"]).sum()) <= MAX_TEXT else pts.iloc[:0]
     # names above relays sit in the gap the layout leaves for them; other names to the right of their host
     named = named.assign(position=np.where(named["host"].isin(shapes["parent"]), "top center", "middle right"))
@@ -364,63 +374,99 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                              hoverinfo="text", hovertext=dotted["hover"]))
     fig = go.Figure(data=traces)
 
-    labels = list(zip(ly, ltext))
+    labels = [(y, text) for _, ys, texts in longest for y, text in zip(ys, texts)]
     tree_px = _tree_px(shapes, labels)
     area = tree_px + gap_px + CURVE_PX
-    shape_key = _shape_key(pts, mode)
-    top = TOP_PX + (KEY_PX if shape_key else 0)
+    key_line = _key_line(pts, mode)
+    top = TOP_PX + KEY_PX
     height = top + area + BOTTOM_PX
     per_hop = order.groupby("hop").size()
     for k in range(hops + 1):  # column headers written on the chart instead of axis ticks
         text = "Start" if k == 0 else f"Hop {k}: {_n(int(per_hop.get(k, 0)), 'host')}"
         fig.add_annotation(x=k, y=1, yref="paper", text=f"<b>{text}</b>", showarrow=False, yanchor="bottom",
                            yshift=4, font={"size": 13, "color": "#475569"})
-    if shape_key:  # a line of its own above the column headers, left aligned with the chart
+    if key_line:  # a line of its own above the column headers, left aligned with the chart
         fig.add_annotation(x=0, xref="paper", xanchor="left", xshift=-20, y=1, yref="paper", yanchor="bottom",
-                           yshift=4 + KEY_PX, text=shape_key, showarrow=False, align="left", borderpad=0,
+                           yshift=4 + KEY_PX, text=key_line, showarrow=False, align="left", borderpad=0,
                            font={"size": 12, "color": "#475569"})
-    half, last = sd.clock(times[(total - 1) // 2]), sd.clock(times[-1])
-    when = (f"The one host was reached at {last}." if total == 1 else
-            f"All of them at {last}." if sd.clock(times[0]) == last else
-            f"Half of them, and the last, by {last}." if half == last else
-            f"Half of them by {half}, the last at {last}.")
     n_first = int(first.sum())
     key = ("" if not n_first else f"<br><span style='color:{GROUPS[mode][0][1]}'>●</span> marks the step of "
            + ("the one host" if n_first == 1 else "each host") + " to check first.")  # how many: the subtitle
     fig.add_annotation(x=0, y=1, xref="x2 domain", yref="y2 domain", xanchor="left", yanchor="bottom", yshift=NOTE_PX,
                        showarrow=False, align="left", font={"size": 12, "color": "#475569"},
-                       text=f"<b>Running total of hosts reached</b> since {sd.clock(start)}.<br>{when}{key}")
+                       text=f"<b>Running total of hosts reached</b> since {sd.clock(start)}.{key}")
     # The last 24 h (the hosts that can still spread), shaded only once that is at most half the strip. Its label sits
-    # above the strip, as the shade can be narrower than the label.
+    # above the strip, as the shade can be narrower than the label, and says how many hosts it holds.
     if int(now) - int(start) >= 2 * sd.WINDOW:
         fig.add_shape(type="rect", xref="x2", yref="y2 domain", x0=sd.to_day(now - sd.WINDOW), x1=sd.to_day(now),
                       y0=0, y1=1, fillcolor=BAND_COLOR, line={"width": 0},
                       layer="below")
         fig.add_annotation(x=sd.to_day(now), y=1, xref="x2", yref="y2 domain", xanchor="right", yanchor="bottom",
                            yshift=NOTE_PX, showarrow=False, font={"size": 12, "color": "#64748b"},
-                           text="shaded: the last 24 h")
-    # A line at the top count, like the zero line at the bottom, so the strip has a visible top and "N hosts" marks it.
+                           text=f"shaded: the last 24 h, {_n(int(pts['open'].sum()), 'host')}")
+    # A line at the top count, like the zero line at the bottom, so the strip has a visible top and the count marks it.
     fig.add_shape(type="line", xref="x2 domain", yref="y2 domain", x0=0, x1=1, y0=1, y1=1,
                   line={"color": "#cbd5e1", "width": 1})
     style_figure(fig)
     fig.update_layout(  # the title and subtitle are page text above the chart (see heading), so they wrap to its width
         height=height, showlegend=False,
         xaxis={"range": [-sd.X_PAD, span - sd.X_PAD], "visible": False, "fixedrange": True},
-        yaxis={"range": _y_range(shapes, labels), "visible": False, "domain": [(gap_px + CURVE_PX) / area, 1],
+        yaxis={"range": _y_range(shapes, labels), "visible": False,
+               "domain": [(gap_px + CURVE_PX) / area, 1],
                "fixedrange": True},
-        xaxis2={"anchor": "y2", "domain": [STRIP_LEFT, 1], "range": [sd.to_day(start), sd.to_day(now)],
+        xaxis2={"anchor": "y2", "range": [sd.to_day(start), sd.to_day(now)],
                 "tickfont": {"size": 12, "color": "#64748b"}, "showgrid": False, "zeroline": False,
                 "showline": False, "fixedrange": True,
-                # no automargin: an end tick label fits the 20 px margin, and widening it would shift the chart off
-                # the left edge the title and the key share
+                # no automargin: an end tick label fits the margin, and a wider margin would move the strip
                 "automargin": False, "tickmode": "array", **_strip_axis(start, now)},
         yaxis2={"anchor": "x2", "domain": [0, CURVE_PX / area], "range": [0, max(total, 1)],
-                "tickvals": [0, max(total, 1)], "ticktext": ["0", _n(total, "host")],
+                # numbers only: "hosts" is in the strip's label, so the scale takes little of the strip's width
+                "tickvals": [0, max(total, 1)], "ticktext": ["0", str(total)],
                 "tickfont": {"size": 12, "color": "#64748b"}, "showgrid": False,
                 "zeroline": True, "zerolinecolor": "#cbd5e1", "zerolinewidth": 1, "fixedrange": True},
         margin={"l": 20, "r": 20, "t": top, "b": BOTTOM_PX},
     )
     return fig
+
+
+STRIP_LEFT_PX = 47  # the strip's left margin, for its scale: 5 digits, as LANL has under 18,000 computers
+LABEL_DROP_PX = 5  # the strip's label this much below the strip's top: its first line level with the tree's title
+LISTS_GAP_PX = 21  # between the strip and the tabs: their labels as far apart as the settings and the title (32 px)
+
+
+def split_figure(fig):
+    """(tree, strip): the figure built as one, split in two so the strip can head the lists' column, where it stays on
+    the first screen however tall the tree grows. Every layout setting goes to both, the theme's included. The strip's
+    label starts at its top, level with the heading over the tree, and at its left edge, like the tabs under it."""
+    lay = fig.layout.to_plotly_json()
+    area = lay["height"] - lay["margin"]["t"] - lay["margin"]["b"]
+    tree_px = round(area * (1 - lay["yaxis"]["domain"][0]))
+    curve_px = round(area * lay["yaxis2"]["domain"][1])
+    label_px = round(area * lay["yaxis"]["domain"][0]) - curve_px
+
+    def on_strip(item):
+        return "x2" in str(item.get("xref")) or "y2" in str(item.get("yref"))
+
+    notes, marks = lay.get("annotations", []), lay.get("shapes", [])
+    common = {k: v for k, v in lay.items() if k not in
+              ("xaxis", "yaxis", "xaxis2", "yaxis2", "annotations", "shapes", "height", "margin")}
+    tree = go.Figure([t for t in fig.data if t.xaxis != "x2"], {
+        **common, "xaxis": lay["xaxis"], "yaxis": {**lay["yaxis"], "domain": [0, 1]},
+        "annotations": [a for a in notes if not on_strip(a)], "shapes": [m for m in marks if not on_strip(m)],
+        "height": lay["margin"]["t"] + tree_px + 8, "margin": {**lay["margin"], "b": 8}})
+    strip_notes = [a for a in notes if on_strip(a)]
+    for a in strip_notes:
+        if a["text"].startswith("<b>Running total"):
+            # the label hangs from the strip's top, at its left edge: with one line where room is kept for two, the
+            # space goes below it
+            a.update(xshift=-STRIP_LEFT_PX, yanchor="top", yshift=label_px)
+    strip = go.Figure([t for t in fig.data if t.xaxis == "x2"], {
+        **common, "xaxis": {"visible": False}, "yaxis": {"visible": False},
+        "xaxis2": {**lay["xaxis2"], "domain": [0, 1]}, "yaxis2": {**lay["yaxis2"], "domain": [0, 1]},
+        "annotations": strip_notes, "shapes": [m for m in marks if on_strip(m)],
+        "height": LABEL_DROP_PX + label_px + curve_px + lay["margin"]["b"],
+        "margin": {**lay["margin"], "l": STRIP_LEFT_PX, "t": LABEL_DROP_PX + label_px}})
+    return tree, strip
 
 
 @st.cache_resource
@@ -456,24 +502,35 @@ def _targets(root, seed_type, seed, start, now):
 
 @st.cache_data(show_spinner=False, max_entries=64)
 def _figure(root, seed_type, seed, start, hops, mode, now):
-    """(figure, title, subtitle) for the tree known at `now`."""
+    """(figure, title, its longest form, subtitle, other subtitles) for the tree known at `now`: the heading keeps room
+    for the title as if hosts could still spread and for the other Color by modes' subtitles, so the tree stays put."""
     nodes, beyond, reached_all = _drawn(root, seed_type, seed, start, hops, now)
     order = sd.check_order(nodes, now)
-    labelled = seed_targets = None
-    if mode == EVALUATION:
+    subtitles = {PRIORITY: tree_subtitle(order)}
+    labelled = None
+    if sd.has_labels(_con(root)):
         labelled, seed_targets = _targets(root, seed_type, seed, start, now)
+        subtitles[EVALUATION] = tree_subtitle(order, seed_targets, labelled, seed, reached_all)
     shapes, members = sd.layout(order, seed)
-    return (build_figure(shapes, members, order, start, now, mode, labelled, seed_type),
-            tree_title(seed_type, seed, order, now, beyond, start),
-            tree_subtitle(order, seed_targets, labelled, seed, reached_all))
+    return (build_figure(shapes, members, order, start, now, mode, labelled if mode == EVALUATION else None,
+                         seed_type),
+            tree_title(seed_type, seed, order, now, beyond), tree_title(seed_type, seed, order.assign(open=True), now,
+                                                                         beyond),
+            subtitles[mode], [other for m, other in subtitles.items() if m != mode])
 
 
-def heading(title, subtitle):
-    """The chart's title and subtitle as page text, so the browser wraps them to the page's width (Plotly does not)."""
+def heading(title, subtitle, also=(), longest=None):
+    """The chart's title and subtitle as page text, so the browser wraps them to the page's width (Plotly does not).
+    Laid unseen in the same place, so the tree below does not move: the title's longest form (longest), as "still
+    going" comes and goes with the clock, and the other Color by modes' subtitles (also)."""
+    def stack(shown, unseen):
+        return f"<div style='grid-area:1/1'>{shown}</div>" + "".join(
+            f"<div style='grid-area:1/1;visibility:hidden' aria-hidden='true'>{s}</div>" for s in unseen)
     # text-wrap: pretty keeps a wrapped line from leaving one word alone on its last line
-    return (f"<div style='font-size:1.1rem;font-weight:700;color:#172033;line-height:1.4;text-wrap:pretty'>{title}"
-            f"</div><div style='font-size:0.9rem;color:#475569;line-height:1.5;margin-top:0.15rem;text-wrap:pretty'>"
-            f"{subtitle}</div>")
+    return (f"<div style='display:grid;font-size:1.1rem;font-weight:700;color:#172033;line-height:1.4;"
+            f"text-wrap:pretty'>{stack(title, [longest] if longest else [])}</div>"
+            f"<div style='display:grid;font-size:0.9rem;color:#475569;line-height:1.5;margin-top:0.15rem;"
+            f"text-wrap:pretty'>{stack(subtitle, also)}</div>")
 
 
 def _when(seconds):
@@ -483,18 +540,25 @@ def _when(seconds):
 
 
 def check_table(order, seed_type, seed, start, labelled=None):
-    """The check list: the start host first (for a host alert), then every host in check order."""
-    rows = order.assign(reached=order["t_reached"].map(_when))[["host", "why", "reached", "src_comp", "src_user"]]
+    """The check list: the start host first (for a host alert), then every host in check order, with its group in the
+    tree's words, so the hosts of one group read as equal and the list shows where a group ends. Where each host was
+    reached from is a column for an account alert only: from a host alert, hop 1 is reached from the alerted host (the
+    first row), and further out the tree's edges show it and Why names it for the hosts reached, so the column would
+    only repeat them and leave Why too narrow to read."""
+    rows = order.assign(reached=order["t_reached"].map(_when), group=[GROUP_WORDS[g] for g in _group(order["tier"])])
+    columns = ["group", "host", "reached", "src_comp", "src_user", "why"]  # what to act on first, the reason last
     if seed_type == "host":
-        first = pd.DataFrame([{"host": seed, "reached": "",
+        columns.remove("src_comp")
+        first = pd.DataFrame([{"group": ALERT_WORD, "host": seed, "reached": "", "src_user": "",
                                "why": f"the alerted host; the tree starts at {sd.clock(start)}, "
-                                      f"{sd.LOOK_BACK_H} h before the alert", "src_comp": "", "src_user": ""}])
-        rows = pd.concat([first, rows], ignore_index=True)[rows.columns]  # the list's column order
-    table = rows.rename(columns={"host": "Host", "why": "Why", "reached": "Reached", "src_comp": "From host",
-                                 "src_user": "Account"})
+                                      f"{sd.LOOK_BACK_H} h before the alert"}])
+        rows = pd.concat([first, rows], ignore_index=True)
+    rows = rows[columns]
+    table = rows.rename(columns={"group": "Group", "host": "Host", "why": "Why", "reached": "Reached",
+                                 "src_comp": "From host", "src_user": "Account"})
     table.insert(0, "#", range(1, len(table) + 1))
     if labelled is not None:
-        table["Red team target"] = table["Host"].isin(labelled)
+        table.insert(table.columns.get_loc("Host") + 1, "Red team target", table["Host"].isin(labelled))
     return table
 
 
@@ -510,9 +574,34 @@ def accounts_table(order):
     return table if table["Hosts to check first"].any() else table.drop(columns="Hosts to check first")
 
 
-def _table_px(table):
-    """Up to 10 rows shown; a longer table scrolls."""
-    return min(len(table), 10) * 35 + 38
+def _check_first_in_amber(table):
+    """'Check first' in the colour the tree gives those hosts, so the list and the tree mark the same hosts."""
+    color = GROUPS[PRIORITY][0][1]
+    return table.style.map(lambda v: f"color: {color}" if v == GROUP_WORDS[0] else "", subset=["Group"])
+
+
+def _count_bars(table):
+    """The accounts' counts as bars from 0 to the largest in each column, with the number beside them, so the accounts
+    behind most hosts stand out. Grey of the strip's running total, which also counts hosts reached; not a group's
+    grey, as those colours mean the check order."""
+    return {c: st.column_config.ProgressColumn(c, format="%d", min_value=0, max_value=max(int(table[c].max()), 1),
+                                               color=CURVE_COLOR)
+            for c in ("Hosts to check first", "Hosts reached") if c in table}
+
+
+def _name_widths(table):
+    """Group, host and account columns as wide as their longest value: Streamlit sizes a column from the rows it shows
+    first, so a longer value further down ("Check first" below "◆ Alert") would be cut."""
+    return {c: st.column_config.TextColumn(width=int(NAME_CHAR_PX * table[c].astype(str).str.len().max()) + 24)
+            for c in ("Group", "Host", "From host", "Account") if c in table}
+
+
+def _table_px(tree_px):
+    """A table's height beside a tree tree_px high: as many rows as fit beside it (the tabs take TABS_PX), at least
+    MIN_ROWS and at most MAX_ROWS, so a list that wraps below the tree on a narrow screen stays short; fewer rows
+    when the table has fewer. A longer table scrolls."""
+    fit = int((tree_px - TABS_PX - 38) // 35)
+    return lambda table: min(len(table), max(MIN_ROWS, min(fit, MAX_ROWS))) * 35 + 38
 
 
 def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None):
@@ -523,8 +612,8 @@ def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=
                      "take in more hosts.")
     deepest = int(order["hop"].max())
     if deepest < hops and (order["tier"] == 1).any() and order["open"].any():
-        # Hops asks for a column the chart cannot draw yet. The title explains it in the other cases: "none has
-        # spread further yet", or ", no further than hop N" once no host reached can pass the spread on.
+        # Hops asks for a column the chart cannot draw yet. The title explains it in the other cases: "none passed
+        # it on yet", or no "still going" once no host reached can pass it on.
         notes.append(f"No host at hop {deepest + 1} yet.")
     if beyond:
         more = _n(beyond, "more host")
@@ -553,9 +642,10 @@ def _flagged(t_alert, flagged):
     return f"the step at {sd.clock(t_alert)}"
 
 
-def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
+def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=None):
     """The view for an alert on `seed` at `t_alert`, as known at the dashboard's clock. The alert exists once it is
-    scored (sd.raised_at); the tree starts LOOK_BACK_H before the alert; nothing after the clock is used."""
+    scored (sd.raised_at); the tree starts LOOK_BACK_H before the alert; nothing after the clock is used. Its own
+    settings go in `controls`, the row that already holds how the start was chosen, if any."""
     clock_now = clock.ensure()
     start, raised = sd.start_of(t_alert), sd.raised_at(t_alert)
     if clock_now < raised:
@@ -565,14 +655,14 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
                 "until then.")
         st.button("Set the clock to the alert", on_click=clock.set_to, args=(raised,), key=f"{key}_goto")
         return
-    c0, c1, c2 = st.columns([2, 1, 2])
-    show = c0.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
+    row = controls if controls is not None else st.container(horizontal=True, gap="medium")
+    show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
                     help="Live follows the clock, as a dashboard that refreshes itself. The other keeps the moment "
                          "the alert was raised, as a fixed time range in a log search.")
     now = clock_now if show == LIVE else raised
-    hops = c1.radio("Hops", HOPS, horizontal=True, key=f"{key}_hops")
+    hops = row.radio("Hops", HOPS, horizontal=True, key=f"{key}_hops")
     modes = [PRIORITY, EVALUATION] if sd.has_labels(_con(root)) else [PRIORITY]
-    mode = c2.radio("Color by", modes, horizontal=True, key=f"{key}_color")
+    mode = row.radio("Color by", modes, horizontal=True, key=f"{key}_color")
     nodes, beyond, reached_all = _drawn(root, seed_type, seed, start, hops, now)
     if nodes.empty:
         st.info(f"No remote logons from {'host' if seed_type == 'host' else 'account'} {seed} between "
@@ -580,17 +670,41 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
         return
 
     labelled, seed_targets = _targets(root, seed_type, seed, start, now) if mode == EVALUATION else (None, None)
-    fig, title, subtitle = _figure(root, seed_type, seed, start, hops, mode, now)
-    st.markdown(heading(title, subtitle), unsafe_allow_html=True)
-    # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
-    live_chart(fig, key=f"{key}_chart", config=CONFIG)
+    fig, title, longest, subtitle, also = _figure(root, seed_type, seed, start, hops, mode, now)
     order = sd.check_order(nodes, now)
-    st.caption(_notes(order, hops, beyond, labelled, seed_targets, start, reached_all))
-    hosts, accounts = st.tabs(["Check in this order", "Accounts used"])
+    # The tree with its title on the left and the lists beside it, both from the same top line, so a host is looked up
+    # in both without scrolling. The strip heads the lists' column, on the first screen however tall the tree grows:
+    # it changes with the clock, and a change out of sight is missed. The tree needs TREE_MIN_PX for its plot
+    # (sd.PLOT_PX), the lists LISTS_PX, and they share the spare width: a wider tree only spreads its hops further
+    # apart, while a wider strip shows time in more detail and the table cuts fewer columns. On a screen too narrow
+    # for both, the lists wrap below the tree and take the whole width.
+    # The settings above are a band of their own: more space above the title than between it and what it describes.
+    st.html(f"<style>.st-key-{key}_body {{margin-top: {BAND_GAP_REM}rem}}"
+            f" .st-key-{key}_body > div:first-child {{flex: {TREE_GROW} 1 {TREE_MIN_PX}px; min-width: {TREE_MIN_PX}px}}"
+            f" .st-key-{key}_body > div:last-child {{flex: {LISTS_GROW} 1 {LISTS_PX}px}}"
+            f" .st-key-{key}_lists {{gap: {LISTS_GAP_PX}px}}</style>")
+    with st.container(horizontal=True, gap="medium", key=f"{key}_body"):
+        tree, lists = st.container(key=f"{key}_tree"), st.container(key=f"{key}_lists")
+    tree_fig, strip_fig = split_figure(fig)
+    with tree:
+        st.markdown(heading(title, subtitle, also, longest), unsafe_allow_html=True)
+        # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
+        live_chart(tree_fig, key=f"{key}_chart", config=CONFIG)
+        st.caption(_notes(order, hops, beyond, labelled, seed_targets, start, reached_all))
+    with lists:
+        live_chart(strip_fig, key=f"{key}_strip", config=CONFIG)
+    hosts, accounts = lists.tabs(["Check in this order", "Accounts used"])
+    rows_px = _table_px(tree_fig.layout.height - strip_fig.layout.height)
     table = check_table(order, seed_type, seed, start, labelled)
-    hosts.dataframe(table, hide_index=True, width="stretch", height=_table_px(table))
+    # column_order: a column dragged to a new place makes Streamlit hide any column added later (Red team target,
+    # Hosts to check first); naming the columns brings them back whenever the set changes. # is pinned, so it
+    # stays narrow on a wide screen instead of taking a share of the spare width.
+    hosts.dataframe(_check_first_in_amber(table) if mode == PRIORITY else table, hide_index=True, width="stretch",
+                    height=rows_px(table), column_order=list(table.columns),
+                    column_config={"#": st.column_config.NumberColumn(pinned=True), **_name_widths(table)})
     table = accounts_table(order)
-    accounts.dataframe(table, hide_index=True, width="stretch", height=_table_px(table))
+    accounts.dataframe(table, hide_index=True, width="stretch", height=rows_px(table),
+                       column_order=list(table.columns), column_config={**_name_widths(table), **_count_bars(table)})
     with st.expander("How the tree and the order are built"):
         st.markdown(
             "- **Time:** only logons up to the dashboard's clock are used, as an analyst on shift would have them. "
@@ -603,7 +717,7 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
             "- **Hop 2 and later:** only new edges, an account's first remote logon to that host, within 24 h after "
             "the source host was first reached. A host reached less than 24 h ago can still pass the spread on; "
             "it has a dark ring while such hosts are at most half of the tree (a mark on most hosts singles out "
-            "none), and the title counts them. Hops sets how far the tree is drawn.\n"
+            "none), and the strip's shade over the last 24 h counts them. Hops sets how far the tree is drawn.\n"
             "- Each host is reached once, at the earliest time any path that keeps these rules gets there. So the "
             "tree only grows as the clock moves: a host never changes its hop or time. Hosts that share a parent are "
             "stacked in check order, so the tree reads top to bottom like the list; hosts with no spread from them "
@@ -657,20 +771,22 @@ def render():
         for s in red_team_seeds(con).itertuples():
             label = f"Red team host {s.seed}, first labelled step {sd.clock(s.t0)} (evaluation)"
             examples[label] = ("host", s.seed, int(s.t0))
-    choice = st.selectbox("Start from", [*examples, "Custom"], key="v5_start")
+    # One row for every setting, wrapping when the page is narrow, so the tree starts as high as it can.
+    row = st.container(horizontal=True, gap="medium", key="v5_controls")
+    choice = row.selectbox("Start from", [*examples, "Custom"], key="v5_start", width=START_PX,
+                           help="A red team example starts as if an alert had been raised on its host at its first "
+                                "labelled step. Custom: any host or account, at any hour.")
     if choice == "Custom":
-        c1, c2, c3, c4 = st.columns([1, 2, 1, 1])
-        seed_type = c1.selectbox("Start type", ["host", "user"], key="v5_type",
-                                 format_func={"host": "Host", "user": "Account"}.get)
-        seed = c2.text_input("Host or account", value="C17693", key="v5_seed").strip()
-        day = c3.number_input("Alert day", 1, sd.LAST_DAY, value=2, key="v5_day")
-        hour = c4.number_input("Alert hour", 0, 23, value=17, key="v5_hour")
+        seed_type = row.selectbox("Start type", ["host", "user"], key="v5_type", width=130,
+                                  format_func={"host": "Host", "user": "Account"}.get)
+        seed = row.text_input("Host or account", value="C17693", key="v5_seed", width=200).strip()
+        day = row.number_input("Alert day", 1, sd.LAST_DAY, value=2, key="v5_day", width=130)
+        hour = row.number_input("Alert hour", 0, 23, value=17, key="v5_hour", width=130)
         if not seed:
             st.info("Enter a host or account.")
             return
         t_alert = (int(day) - 1) * sd.DAY + int(hour) * 3600 + 1
     else:
         seed_type, seed, t_alert = examples[choice]
-        st.caption("From the red team labels: as if an alert had been raised on this host at its first labelled "
-                   "step.")
-    render_spread(root, seed_type, seed, t_alert, key="v5_manual", flagged="hour" if choice == "Custom" else "step")
+    render_spread(root, seed_type, seed, t_alert, key="v5_manual", flagged="hour" if choice == "Custom" else "step",
+                  controls=row)
