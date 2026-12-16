@@ -13,7 +13,8 @@ Parquet folder from a teammate (about 11 GB) or your own run of `checks/lanl_che
 ## Workflow
 
 - One branch per task, named `<your-name>/<task>`, branched from an up-to-date `main`.
-- Changes reach `main` only through a pull request reviewed by another member.
+- Changes reach `main` once they have been reviewed and the tests pass, through a pull request or a merge of the
+  branch. Any member can review.
 - Do not amend or force-push commits that are already on `main`; fix mistakes with a new commit.
 
 ## Rules
