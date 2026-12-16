@@ -2,6 +2,7 @@
 
 import streamlit as st
 
+from dashboard import clock
 from dashboard.views import activity_heatmap, entity_profile, example, integration_rehearsal, spread_graph
 
 
@@ -23,6 +24,7 @@ VIEWS = {
 def main() -> None:
     st.set_page_config(page_title="LANL investigation dashboard", layout="wide")
     st.title("LANL investigation dashboard")
+    clock.sidebar()
     st.info("V2 and V4 read local LANL Parquet data. The example and integration rehearsal use synthetic data; other views are pending.")
     selected = st.sidebar.radio("View", list(VIEWS))
     st.sidebar.caption("Local prototype · synthetic example data")
