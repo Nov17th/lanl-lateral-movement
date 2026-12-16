@@ -46,6 +46,10 @@ export default function (component) {
     chart = document.createElement("div");
     chart.className = "live-chart";
     parentElement.appendChild(chart);
+    // plotly.js follows the window's size only; this follows the chart's own, as when the sidebar is closed
+    shared.loading.then((Plotly) => new ResizeObserver(() => {
+      if (chart.data) Plotly.Plots.resize(chart);
+    }).observe(chart));
   }
   chart.style.height = data.figure.layout.height + "px";  // keeps the room while plotly.js loads
   shared.loading
