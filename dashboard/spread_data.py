@@ -109,7 +109,8 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
     middle of its children, and GROUP_GAP rows around every subtree. The root sits on the row of its first child, so
     the alerted host is on the first screen even when the tree is taller than the window.
     A host with more than collapse_over leaf children has them drawn as one block of dots, one per host, BLOCK_COLS
-    wide, in sibling order, with a bracket on its left edge (x_bracket, top to bottom) for the parent's edge to all.
+    wide and centred on their column like a host drawn on its own, in sibling order, `pitch` apart, with a bracket on
+    its left edge (x_bracket, top to bottom) for the parent's edge to all, and room for a label from x_end.
 
     Returns (shapes, members): one row per drawn node (kind root, host or block) and one row per dot in a block.
     """
@@ -147,15 +148,15 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
             rows = -(-len(grouped) // BLOCK_COLS)
             top = y_next + (GROUP_GAP if ys else 0)
             bottom = top + (rows - 1) * dy
+            left = hop + 1 - (BLOCK_COLS - 1) * dx / 2
             for i, h in enumerate(grouped):
-                members.append({"block": f"block:{node}", "host": h, "x": hop + 1 + (i % BLOCK_COLS) * dx,
+                members.append({"block": f"block:{node}", "host": h, "x": left + (i % BLOCK_COLS) * dx,
                                 "y": top + (i // BLOCK_COLS) * dy})
             center = (top + bottom) / 2
             first = top if first is None else first
             shapes.append({"id": f"block:{node}", "kind": "block", "hop": hop + 1, "parent": node, "y": center,
                            "t": min(t_of[h] for h in grouped), "top": top, "bottom": bottom,
-                           "x_bracket": hop + 1 - 1.6 * dx,
-                           "x_end": hop + 1 + BLOCK_COLS * dx})
+                           "x_bracket": left - 1.6 * dx, "x_end": left + BLOCK_COLS * dx, "pitch": dx})
             ys.append(center)
             y_next = bottom + 1
         if ys and hop == 0:

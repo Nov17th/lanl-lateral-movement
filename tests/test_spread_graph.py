@@ -7,9 +7,10 @@ from unittest import mock
 import pandas as pd
 
 from dashboard import spread_data as sd
-from dashboard.views.spread_graph import (EVALUATION, PRIORITY, _flagged, _notes, _strip_axis, _tree_px, _y_range,
-                                          accounts_table, build_figure, check_table, heading, moment, tree_subtitle,
-                                          tree_title)
+from dashboard.views.spread_graph import (CURVE_PX, EVALUATION, LABEL_DROP_PX, LINE_PX, NOTE_PX, PRIORITY,
+                                          STRIP_LEFT_PX, _count_bars, _flagged, _name_widths, _notes, _strip_axis,
+                                          _table_px, _tree_px, _y_range, accounts_table, build_figure, check_table,
+                                          heading, moment, split_figure, tree_subtitle, tree_title)
 
 H = 3600
 LATER = 3 * 86400  # a Now when every toy host's 24 h window has closed
@@ -51,6 +52,7 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(low <= members["y"].min() and members["y"].max() <= high)
         block = shapes.set_index("id").loc["block:S"]
         self.assertEqual((block["top"], block["bottom"]), (members["y"].max(), members["y"].min()))
+        self.assertAlmostEqual(members["x"].min() + members["x"].max(), 2 * block["hop"])  # centred on its column
 
     def test_label_of_a_small_block_is_inside_the_chart(self):
         """A one-row block whose label runs to four lines: the tree reaches down far enough for all of them."""
@@ -187,19 +189,57 @@ class CheckOrderTests(unittest.TestCase):
     def test_check_table_starts_with_the_alert(self):
         table = check_table(sd.check_order(toy_nodes()), "host", "S", 10 * H)
         self.assertEqual(list(table["Host"][:2]), ["S", "R"])
-        self.assertEqual(list(table.columns[:4]), ["#", "Host", "Why", "Reached"])
+        self.assertEqual(list(table.columns), ["#", "Group", "Host", "Reached", "Account", "Why"])
         self.assertEqual(list(table["#"][:2]), [1, 2])
         self.assertEqual(len(table), 19)
+        # R and the two hosts it reached are one group, then the first logons, then the rest: the tree's colours
+        self.assertEqual(list(table["Group"]), ["◆ Alert"] + ["Check first"] * 3 + ["Then"] * 8 + ["Last"] * 7)
         # the alerted host was not 'reached': its row says where the tree starts instead
         self.assertEqual(table["Why"][0], "the alerted host; the tree starts at day 1 09:59, 24 h before the alert")
         self.assertEqual(table["Reached"][0], "")
         self.assertEqual(table["Reached"][1], "day 01 10:59")  # two-digit day, so the column sorts by time
+
+    def test_where_from_is_a_column_for_an_account_alert_only(self):
+        """From a host alert, hop 1 is reached from the alerted host and Why names where a host further out was
+        reached from; from an account alert, hop 1 is reached from many hosts."""
+        order = sd.check_order(toy_nodes())
+        self.assertIn("reached from R", set(check_table(order, "host", "S", 10 * H)["Why"]))
+        table = check_table(order, "user", "u9", 10 * H)
+        self.assertEqual(list(table.columns), ["#", "Group", "Host", "Reached", "From host", "Account", "Why"])
+        self.assertEqual(table["Host"][0], order["host"][0])  # no alerted host's row
+
+    def test_text_columns_as_wide_as_their_longest_value(self):
+        """Streamlit sizes a column from the rows it shows first: "Check first" below "◆ Alert" was cut."""
+        table = check_table(sd.check_order(toy_nodes()), "host", "S", 10 * H)
+        widths = {c: config["width"] for c, config in _name_widths(table).items()}
+        self.assertEqual(list(widths), ["Group", "Host", "Account"])
+        self.assertEqual(widths["Group"], int(7.5 * len("Check first")) + 24)
+
+    def test_red_team_target_stands_next_to_the_host(self):
+        table = check_table(sd.check_order(toy_nodes()), "host", "S", 10 * H, labelled={"R", "X"})
+        self.assertEqual(list(table.columns[:4]), ["#", "Group", "Host", "Red team target"])
+        self.assertEqual(list(table["Red team target"][:4]), [False, True, False, True])  # S, R, Y, X
 
     def test_accounts_on_paths_to_check_first_come_first(self):
         table = accounts_table(sd.check_order(toy_nodes())).set_index("Account")
         self.assertEqual(list(table.index), ["u3", "u2", "u1"])  # u3 reached X and Y, u2 reached R
         self.assertEqual(table.loc["u3", "Hosts to check first"], 2)
         self.assertEqual(table.loc["u1", "Hosts reached"], 15)
+
+    def test_tables_as_tall_as_the_tree_within_limits(self):
+        rows = lambda tree_px, n: (_table_px(tree_px)(pd.DataFrame({"a": range(n)})) - 38) // 35
+        self.assertEqual(rows(300, 100), 10)  # a short tree: still 10 rows
+        self.assertEqual(rows(52 + 38 + 35 * 15, 100), 15)  # as many as fit beside it
+        self.assertEqual(rows(3000, 100), 20)  # a tall tree: 20 at most, so a list below a tree stays short
+        self.assertEqual(rows(3000, 4), 4)  # a short list: no empty rows
+
+    def test_account_counts_are_bars_on_their_own_scale(self):
+        table = accounts_table(sd.check_order(toy_nodes()))
+        self.assertEqual(set(_count_bars(table)), {"Hosts to check first", "Hosts reached"})
+        # no host to check first: that column is left out, and so is its bar
+        nodes = toy_nodes()
+        table = accounts_table(sd.check_order(nodes[nodes["hop"] == 1]))
+        self.assertEqual(set(_count_bars(table)), {"Hosts reached"})
 
 
 class CheckOrderLayoutTests(unittest.TestCase):
@@ -233,13 +273,11 @@ class FigureTests(unittest.TestCase):
         fig = build_figure(shapes, members, order, 1, LATER, PRIORITY)
         title, subtitle = tree_title("host", "S", order, LATER), tree_subtitle(order)
         # as of Now, not a forecast: the start host can reach new hosts later, so not "stopped"
-        self.assertEqual(title, "By end of day 3, S had reached 18 hosts; the spread went on through 1 of them, "
-                                "no further than hop 2")
-        self.assertIn("Check first</b></span>: the one host it went through and the 2 hosts it reached. 2 accounts "
-                      "were used on these paths.", subtitle)
+        self.assertEqual(title, "S: 18 hosts reached by end of day 3")
+        self.assertIn("Check first</b></span>: the one host that passed it on and the 2 it reached.", subtitle)
         self.assertNotIn("·", subtitle + title)  # sentences, not dots
         self.assertIsNone(fig.layout.title.text)  # page text above the chart instead (heading), so it wraps
-        self.assertEqual(fig.layout.margin.t, 30)  # the column headers only
+        self.assertEqual(fig.layout.margin.t, 56)  # the column headers, and the key line's room, kept when it is empty
         self.assertEqual(len(fig.frames), 0)  # no animation frames: they would show hosts before they were known
         n = len(fig.data)  # 3 lines and the start, 3 groups, rings, names, block labels, strip line, dots
         self.assertEqual(n, 12)
@@ -257,7 +295,7 @@ class FigureTests(unittest.TestCase):
         self.assertEqual((list(line.y)[0], list(line.y)[-1], len(line.y)), (0, 18, 20))
         self.assertEqual((line.x[0], line.x[-1]), (sd.to_day(1), sd.to_day(LATER)))
         self.assertIsNone(line.fill)  # a line: the area under a running count stands for nothing
-        self.assertEqual(fig.layout.yaxis2.ticktext, ("0", "18 hosts"))  # from 0, up to the hosts reached
+        self.assertEqual(fig.layout.yaxis2.ticktext, ("0", "18"))  # from 0, up to the hosts reached
         self.assertEqual(len(fig.data[11].x), 3)  # a dot for each host to check first: R, X and Y
         self.assertTrue(all(0 < y <= 18 for y in fig.data[11].y))  # on the line, never below it
 
@@ -267,12 +305,13 @@ class FigureTests(unittest.TestCase):
         shapes, members = layout(order, "S")
         title = tree_title("host", "S", order, now)
         fig = build_figure(shapes, members, order, 1, now)
-        self.assertTrue(title.startswith("By day 2 16:00, S had reached 18 hosts, 8 of them in the last 24 h;"))
-        self.assertTrue(title.endswith("the spread went on through 1 of them so far"))
-        self.assertTrue(tree_subtitle(order).endswith("◯</span> can still spread (reached in the last 24 h)."))
+        self.assertEqual(title, "S: 18 hosts reached by day 2 16:00, still going")
+        self.assertNotIn("can still spread", tree_subtitle(order))  # the key line says it, or a block's label
         self.assertEqual(len(fig.data[7].x), 8)  # a ring on each
         self.assertTrue(fig.data[9].text[0].startswith("15 hosts with no spread<br>from them yet, one dot each"))
-        self.assertIn("◯</span> 8 can still spread (last 24 h)", fig.data[9].text[0])
+        self.assertTrue(fig.data[9].text[0].endswith("◯</span> 8 can still spread"))  # how many: the block's label
+        key = [a.text for a in fig.layout.annotations if "◯</span> can still spread (last 24 h)" in a.text]
+        self.assertEqual(len(key), 1)  # what a ring means, and over what time: the key line
 
     def test_no_rings_when_every_host_can_still_spread(self):
         now = 30 * H  # every toy host was reached less than 24 h before
@@ -281,21 +320,17 @@ class FigureTests(unittest.TestCase):
         fig = build_figure(shapes, members, order, 1, now)
         self.assertEqual(len(fig.data[7].x), 0)  # a mark on every host would single out none
         self.assertNotIn("can still spread", tree_subtitle(order))  # no rings, so no legend for them
-        self.assertTrue(tree_title("host", "S", order, now).startswith(  # the title says it instead
-            "By day 2 06:00, S had reached 18 hosts in the last 24 h;"))
-        # unless the tree itself is younger than 24 h: then every host is recent and saying so adds nothing
-        self.assertTrue(tree_title("host", "S", order, now, start=now - 20 * H).startswith(
-            "By day 2 06:00, S had reached 18 hosts;"))
+        self.assertTrue(tree_title("host", "S", order, now).endswith(", still going"))  # the title says it instead
         self.assertNotIn("◯", fig.data[9].text[0])
 
     def test_evaluation_mode(self):
         order = sd.check_order(toy_nodes(), LATER)
         subtitle = tree_subtitle(order, {"X", "R", "Q"}, labelled={"X", "R", "L00"}, seed="S")
-        self.assertTrue(subtitle.endswith("3 of the 18 hosts reached are red team targets. The tree found 2 of "
-                                          "the 3 hosts the red team had reached from S."))
+        self.assertTrue(subtitle.endswith("3 of 18 are red team targets; the tree found 2 of the 3 that the red team "
+                                          "reached from S."))
         found_all = tree_subtitle(order, {"X", "R"}, labelled={"X", "R"}, seed="S")
-        self.assertIn("The tree found both hosts the red team had reached from S.", found_all)
-        self.assertIn("The tree found the one host the red team had reached from S.",
+        self.assertIn("the tree found both hosts the red team reached from S.", found_all)
+        self.assertIn("the tree found the one host the red team reached from S.",
                       tree_subtitle(order, {"X"}, labelled={"X"}, seed="S"))
         shapes, members = layout(order, "S")
         fig = build_figure(shapes, members, order, 1, LATER, EVALUATION, labelled={"X", "R", "L00"})
@@ -309,8 +344,9 @@ class FigureTests(unittest.TestCase):
         # a target the tree reached past the hops drawn is found, not missed
         notes = _notes(order, 2, 1, {"X", "R", "L00"}, {"X", "R", "Q"}, reached_all=set(order["host"]) | {"Q"})
         self.assertNotIn("Not reached", notes)
-        self.assertIn("The tree found all 3 hosts", tree_subtitle(order, {"X", "R", "Q"}, labelled={"X"}, seed="S",
-                                                                  reached_all=set(order["host"]) | {"Q"}))
+        everyone = set(order["host"]) | {"Q"}
+        subtitle = tree_subtitle(order, {"X", "R", "Q"}, labelled={"X"}, seed="S", reached_all=everyone)
+        self.assertIn("the tree found all 3 that the red team", subtitle)
 
     def test_what_an_alert_flags(self):
         t =sd.DAY + 17 * H + 1  # the first second of day 2 17:00, as the alert queue passes it
@@ -334,10 +370,9 @@ class FigureTests(unittest.TestCase):
     def test_no_further_spread(self):
         order = sd.check_order(toy_nodes().query("hop == 1 and host != 'R'"), LATER)
         self.assertEqual(tree_title("host", "S", order, LATER),
-                         "By end of day 3, S had reached 15 hosts; none of them spread further")
+                         "S: 15 hosts reached by end of day 3, none passed it on")
         self.assertTrue(tree_subtitle(order).startswith("Start with the "))
-        self.assertTrue(tree_subtitle(order).endswith("</span> 8 hosts reached by a first logon there. 1 account was "
-                                                      "used."))
+        self.assertTrue(tree_subtitle(order).endswith("</span> 8 hosts reached by a first logon there."))
 
     def test_strip_keeps_its_shape_as_the_clock_moves_on(self):
         """The line known at an earlier moment is the later line cut there: no bin width, nothing redrawn."""
@@ -372,12 +407,17 @@ class FigureTests(unittest.TestCase):
         late = build_figure(shapes, members, order, 1, LATER)  # 72 h after the tree started
         bands = [s for s in late.layout.shapes if s.type == "rect"]
         self.assertEqual(len(bands), 1)
-        self.assertIn("shaded: the last 24 h", [a.text for a in late.layout.annotations])
+        self.assertIn("shaded: the last 24 h, 0 hosts", [a.text for a in late.layout.annotations])  # all closed
         self.assertEqual((bands[0].x0, bands[0].x1), (sd.to_day(LATER - sd.WINDOW), sd.to_day(LATER)))
         order = sd.check_order(nodes[nodes["t_reached"] <= 30 * H], 30 * H)
         shapes, members = layout(order, "S")
         early = build_figure(shapes, members, order, 1, 30 * H)  # the last 24 h would be most of the strip
         self.assertFalse([s for s in early.layout.shapes if s.type == "rect"])
+        later = nodes.assign(t_reached=nodes["t_reached"] + 30 * H)  # reached from hour 40: the 14 known by 50 h
+        order = sd.check_order(later[later["t_reached"] <= 50 * H], 50 * H)
+        shapes, members = layout(order, "S")
+        fig = build_figure(shapes, members, order, 1, 50 * H)
+        self.assertIn("shaded: the last 24 h, 14 hosts", [a.text for a in fig.layout.annotations])  # its count
 
     def test_the_strip_has_a_top(self):
         """A line at the top count across the strip, as the zero line is at the bottom: the strip's top is visible and
@@ -389,9 +429,103 @@ class FigureTests(unittest.TestCase):
         self.assertEqual(len(top), 1)
         self.assertEqual((top[0].xref, top[0].yref, top[0].x0, top[0].x1, top[0].y0, top[0].y1),
                          ("x2 domain", "y2 domain", 0, 1, 1, 1))
-        self.assertEqual(fig.layout.yaxis2.ticktext[-1], f"{len(order)} hosts")
+        self.assertEqual(fig.layout.yaxis2.ticktext[-1], str(len(order)))
         label = next(a for a in fig.layout.annotations if "Running total" in a.text)
         self.assertGreaterEqual(label.yshift, 12)
+
+    def test_strip_splits_off_with_all_it_had(self):
+        """Each trace, note and shape goes to the part it belongs to, and the theme goes to both."""
+        order = sd.check_order(toy_nodes(), LATER)
+        shapes, members = layout(order, "S")
+        fig = build_figure(shapes, members, order, 1, LATER)
+        tree, strip = split_figure(fig)
+        self.assertEqual({t.xaxis for t in strip.data}, {"x2"})
+        self.assertEqual(len(tree.data) + len(strip.data), len(fig.data))
+        self.assertNotIn("xaxis2", tree.layout.to_plotly_json())
+
+        def notes(part):
+            return [a.text for a in part.layout.annotations]
+
+        self.assertEqual(len(notes(tree)) + len(notes(strip)), len(notes(fig)))
+        self.assertTrue(any("Running total" in t for t in notes(strip)))
+        self.assertTrue(any(t.startswith("shaded: the last 24 h") for t in notes(strip)))
+        self.assertEqual(notes(tree)[:3], ["<b>Start</b>", "<b>Hop 1: 16 hosts</b>", "<b>Hop 2: 2 hosts</b>"])
+        self.assertTrue(notes(tree)[3].startswith("Shape:"))  # the column headers, then the key line
+        self.assertEqual(len(tree.layout.shapes) + len(strip.layout.shapes), len(fig.layout.shapes))
+        self.assertEqual([s.type for s in strip.layout.shapes], ["rect", "line"])  # the last 24 h and the top line
+        for part in (tree, strip):
+            self.assertEqual(part.layout.font, fig.layout.font)
+            self.assertEqual(part.layout.hovermode, fig.layout.hovermode)
+        self.assertEqual(tree.layout.yaxis.range, fig.layout.yaxis.range)
+        self.assertEqual(strip.layout.xaxis2.range, fig.layout.xaxis2.range)
+        self.assertEqual(strip.layout.yaxis2.range, fig.layout.yaxis2.range)
+
+    def test_split_keeps_the_sizes_and_puts_the_strip_label_on_top(self):
+        """The tree keeps its rows' height and column headers, the strip its curve's; the strip's label starts at its
+        top and at its left edge."""
+        order = sd.check_order(toy_nodes(), LATER)
+        shapes, members = layout(order, "S")
+        fig = build_figure(shapes, members, order, 1, LATER)
+        tree, strip = split_figure(fig)
+        area = fig.layout.height - fig.layout.margin.t - fig.layout.margin.b
+        self.assertEqual(tree.layout.margin.t, fig.layout.margin.t)
+        self.assertEqual(tree.layout.height - tree.layout.margin.t - tree.layout.margin.b,
+                         round(area * (1 - fig.layout.yaxis.domain[0])))
+        self.assertEqual(strip.layout.height - strip.layout.margin.t - strip.layout.margin.b, CURVE_PX)
+        self.assertEqual(strip.layout.margin.b, fig.layout.margin.b)  # the time axis
+        label = next(a for a in strip.layout.annotations if "Running total" in a.text)
+        lines = label.text.count("<br>") + 1
+        self.assertEqual(lines, 2)  # with the line on the dots
+        # the label hangs LABEL_DROP_PX below the strip's top, level with the title, in room for its lines
+        self.assertEqual((label.yanchor, label.yshift), ("top", strip.layout.margin.t - LABEL_DROP_PX))
+        self.assertEqual(strip.layout.margin.t, LABEL_DROP_PX + NOTE_PX + lines * LINE_PX)
+        self.assertEqual((strip.layout.margin.l, label.xshift), (STRIP_LEFT_PX, -STRIP_LEFT_PX))  # label at the edge
+        nodes = toy_nodes()  # no host to check first yet: no dots, so a label of one line
+        early = nodes[nodes["t_reached"] <= 10 * H]
+        order = sd.check_order(early, 10 * H)
+        shapes, members = layout(order, "S")
+        _, strip = split_figure(build_figure(shapes, members, order, 1, 10 * H))
+        label = next(a for a in strip.layout.annotations if "Running total" in a.text)
+        self.assertEqual(label.text.count("<br>"), 0)
+        self.assertEqual(strip.layout.margin.t, LABEL_DROP_PX + NOTE_PX + LINE_PX)
+
+    def test_tree_widens_only_for_a_block_near_its_right_edge(self):
+        """A block is centred on its column with its label beside it, so a block before the last column leaves the
+        tree its usual width, and a block in the last column needs a wider one."""
+        order = sd.check_order(toy_nodes(), LATER)  # 15 leaves of S in a block at hop 1
+        self.assertEqual(build_figure(*layout(order, "S"), order, 1, LATER).layout.xaxis.range, (-sd.X_PAD, 2.7))
+        rows = [(1, "R", 10 * H, "S", "u1", True)] + [(2, f"L{i:02d}", 11 * H + i * H, "R", "u2", i % 2 == 0)
+                                                      for i in range(15)]  # 15 leaves of R in a block at hop 2
+        nodes = pd.DataFrame(rows, columns=["hop", "host", "t_reached", "src_comp", "src_user", "is_new"])
+        order = sd.check_order(nodes.assign(n_logon=1), LATER)
+        self.assertGreater(build_figure(*layout(order, "S"), order, 1, LATER).layout.xaxis.range[1], 2.7)
+
+    def test_tree_stays_put_as_the_clock_moves(self):
+        """Rings, the key line on them and a block's line counting them come and go as the clock moves; the tree's
+        ranges and its top are set for them all along, so the tree does not move when they do."""
+        figs = []
+        for now in (40 * H, LATER):  # 8 hosts can still spread, then none
+            order = sd.check_order(toy_nodes(), now)
+            figs.append(build_figure(*layout(order, "S"), order, 1, now))
+        self.assertIn("can still spread", figs[0].data[9].text[0])
+        self.assertNotIn("can still spread", figs[1].data[9].text[0])
+        for get in (lambda f: f.layout.xaxis.range, lambda f: f.layout.yaxis.range, lambda f: f.layout.margin.t):
+            self.assertEqual(*map(get, figs))
+
+    def test_color_by_moves_nothing(self):
+        """Switching Color by recolours the tree: the same x and y range, height, room for the key line and for the
+        strip's label, though the evaluation's block label is shorter and the strip there has no dots."""
+        order = sd.check_order(toy_nodes(), LATER)
+        shapes, members = layout(order, "S")
+        check = build_figure(shapes, members, order, 1, LATER)
+        evaluation = build_figure(shapes, members, order, 1, LATER, EVALUATION, labelled={"X", "R"})
+        block = next(t for t in evaluation.data if t.mode == "text" and t.text).text[0]
+        self.assertEqual(block.count("<br>"), 2)  # one line fewer than in the check order: all 15 are not labelled
+        for part in (lambda f: f.layout.xaxis.range, lambda f: f.layout.yaxis.range, lambda f: f.layout.height,
+                     lambda f: f.layout.margin.t, lambda f: f.layout.yaxis.domain):
+            self.assertEqual(part(check), part(evaluation))
+        for one, other in zip(split_figure(check), split_figure(evaluation)):
+            self.assertEqual((one.layout.height, one.layout.margin.t), (other.layout.height, other.layout.margin.t))
 
     def test_rows_are_the_same_height_in_a_small_tree(self):
         """A tree of two hosts has its rows ROW_PX apart, as a big tree does."""
@@ -403,15 +537,15 @@ class FigureTests(unittest.TestCase):
 
     def test_note_when_hops_asks_for_a_column_not_there_yet(self):
         """Hops 3 while the spread still goes on but has not reached hop 3: the chart has no Hop 3 column, and the
-        title ("so far") does not say why, so a note does. Once nothing can still spread, the title says it."""
+        title ("still going") does not say why, so a note does. Once nothing can still spread, no note."""
         nodes = toy_nodes()
         early = sd.check_order(nodes[nodes["t_reached"] <= 20 * H], 20 * H)  # R has reached X and Y; all open
         self.assertIn("No host at hop 3 yet.", _notes(early, 3, 0, None, None))
         self.assertNotIn("No host at hop", _notes(early, 2, 0, None, None))  # hop 2 is drawn
-        late = sd.check_order(nodes, LATER)  # nothing open: the title says ", no further than hop 2"
+        late = sd.check_order(nodes, LATER)  # nothing open: no "still going" in the title
         self.assertNotIn("No host at hop", _notes(late, 3, 0, None, None))
         leaves = sd.check_order(nodes[nodes["hop"] == 1].query("host != 'R'"), 20 * H)  # no relay
-        self.assertNotIn("No host at hop", _notes(leaves, 3, 0, None, None))  # "none has spread further yet"
+        self.assertNotIn("No host at hop", _notes(leaves, 3, 0, None, None))  # "none passed it on yet"
 
     def test_hover_says_each_thing_once(self):
         """A host that went no further has "first logon by this account here" as its why: its hover does not say it
@@ -427,47 +561,38 @@ class FigureTests(unittest.TestCase):
         line = next(t for t in fig.data if t.mode == "lines" and t.line.shape == "hv")
         self.assertEqual(line.hovertext[1], f"1 host reached by {sd.clock(10 * H)}")
 
-    def test_when_all_at_once(self):
-        """The strip's label does not say "half of them by T, the last at T" when both are the same minute."""
-        nodes = toy_nodes().iloc[:3].assign(t_reached=10 * H)
-        order = sd.check_order(nodes, LATER)
-        shapes, members = layout(order, "S")
-        label = next(a.text for a in build_figure(shapes, members, order, 1, LATER).layout.annotations
-                     if "Running total" in a.text)
-        self.assertIn(f"All of them at {sd.clock(10 * H)}.", label)
-
     def test_one_host_reads_as_one(self):
-        """A tree of one host: no "none has spread", no "every host", no "half of them"."""
+        """A tree of one host: "not passed on", not "none passed it on"; "the one host", not "every host"."""
         nodes = toy_nodes().iloc[:1].assign(is_new=False)  # L00, reached at hour 10 by an account seen there before
-        for now, tail in ((20 * H, "the spread has gone no further yet"),
-                          (LATER, "the spread went no further from that host")):
+        for now, tail in ((20 * H, ", not passed on yet"), (LATER, ", not passed on")):
             order = sd.check_order(nodes, now)
-            self.assertTrue(tree_title("host", "S", order, now, start=1).endswith("had reached 1 host; " + tail))
+            self.assertEqual(tree_title("host", "S", order, now), f"S: 1 host reached by {moment(now)}{tail}")
         self.assertTrue(tree_subtitle(order).startswith("The one host was reached by an account that had logged on "
                                                         "there before."))
-        shapes, members = layout(order, "S")
-        fig = build_figure(shapes, members, order, 1, LATER)
-        label = next(a.text for a in fig.layout.annotations if "Running total" in a.text)
-        self.assertTrue(label.endswith("<br>The one host was reached at day 1 09:59."))  # second 36000 = 09:59:59
 
-    def test_shapes_are_explained_where_no_block_label_does(self):
+    def test_key_line_says_what_shapes_and_rings_mean(self):
         order = sd.check_order(toy_nodes(), LATER)
 
         def keys(fig):
             return [a.text for a in fig.layout.annotations if a.text.startswith("Shape:")]
-        # every leaf in a block: its label explains both shapes, and R, X and Y are circles, which it explains too
-        fig = build_figure(*layout(order, "S"), order, 1, LATER)
-        self.assertEqual(keys(fig), [])
-        self.assertEqual(fig.layout.margin.t, 30)
-        # no block: a line above the column headers says what both shapes mean
-        fig = build_figure(*layout(order, "S", collapse_over=None), order, 1, LATER)
-        self.assertEqual(len(keys(fig)), 1)
-        self.assertIn("●</span> first logon there", keys(fig)[0])
-        self.assertIn("■</span> logged on there before", keys(fig)[0])
-        self.assertEqual(fig.layout.margin.t, 56)  # TOP_PX + KEY_PX
+        # hosts drawn on their own (R, X and Y, with the leaves in a block or not): a line above the column headers
+        # says what both shapes mean, though a block's label says it for its own dots
+        for drawn in (layout(order, "S"), layout(order, "S", collapse_over=None)):
+            fig = build_figure(*drawn, order, 1, LATER)
+            self.assertEqual(len(keys(fig)), 1)
+            self.assertIn("●</span> first logon there", keys(fig)[0])
+            self.assertIn("■</span> logged on there before", keys(fig)[0])
         # in evaluation every host is a circle and only colour speaks
         fig = build_figure(*layout(order, "S", collapse_over=None), order, 1, LATER, EVALUATION, labelled={"X"})
         self.assertEqual(keys(fig), [])
+        # rings, on hosts drawn on their own or on a block's dots: the line says what a ring means, in either mode
+        now = 40 * H  # L07 to L14 can still spread
+        early = sd.check_order(toy_nodes(), now)
+        for drawn in (layout(early, "S", collapse_over=None), layout(early, "S")):
+            for mode, labelled in ((PRIORITY, None), (EVALUATION, {"X"})):
+                fig = build_figure(*drawn, early, 1, now, mode, labelled)
+                ring = [a.text for a in fig.layout.annotations if "◯</span> can still spread (last 24 h)" in a.text]
+                self.assertEqual(len(ring), 1)
 
     def test_title_and_subtitle_are_page_text(self):
         """One paragraph each, with no fixed line breaks: the page wraps them to the window's width."""
@@ -475,17 +600,23 @@ class FigureTests(unittest.TestCase):
         title, subtitle = tree_title("host", "S", order, LATER, beyond=4), tree_subtitle(order)
         self.assertNotIn("<br>", title + subtitle)
         html = heading(title, subtitle)
-        self.assertEqual(html.count("<div"), 2)
+        self.assertEqual(html.count("<div"), 4)  # the title and the subtitle, each in a grid for the room it keeps
         self.assertIn(title, html)
         self.assertIn(subtitle, html)
+        unseen = "<div style='grid-area:1/1;visibility:hidden' aria-hidden='true'>{}</div>"
+        other = tree_subtitle(order, {"X"}, labelled={"X"}, seed="S")  # evaluation's, laid unseen in the same cell
+        self.assertIn(unseen.format(other), heading(title, subtitle, [other]))
+        longest = tree_title("host", "S", order.assign(open=True), LATER, beyond=4)  # as if hosts could still spread
+        self.assertTrue(longest.endswith("and still going"))
+        self.assertIn(unseen.format(longest), heading(title, subtitle, longest=longest))
 
     def test_spread_goes_on_past_the_hops_drawn(self):
         order = sd.check_order(toy_nodes(), LATER)
         self.assertEqual(tree_title("user", "u9", order, LATER, beyond=4),
-                         "By end of day 3, account u9 had reached 18 hosts; the spread went on through 1 of them "
-                         "and past hop 2")  # nothing can still spread: no "continues"
+                         "Account u9: 18 hosts reached by end of day 3, past hop 2")
+        # nothing can still spread above: no "still going"
         early = sd.check_order(toy_nodes(), 20 * H)  # hosts reached in the last 24 h can still pass it on
-        self.assertTrue(tree_title("user", "u9", early, 20 * H, beyond=4).endswith(" and continues past hop 2"))
+        self.assertTrue(tree_title("user", "u9", early, 20 * H, beyond=4).endswith(", past hop 2 and still going"))
         self.assertIn("4 more hosts at hop 3 are not drawn: set Hops to 3 to see them.",
                       _notes(order, 2, 4, None, None))
         self.assertIn("1 more host at hop 3 is not drawn: set Hops to 3 to see it.", _notes(order, 2, 1, None, None))
