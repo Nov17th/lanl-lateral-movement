@@ -1,25 +1,40 @@
 """V4 process tab: what did this host start after people logged on, and is any of it new?
 
-Inside V4:   render_process_tab(host=..., start_day=..., end_day=..., focus_time=None, host_options=None)
-From V3:     render_from_context(st.session_state["investigation_context"])
+Shows only what is known at the dashboard's clock (dashboard/clock.py), like the other investigation views. The tab
+reads top-down: its question, a title that states the finding (which logon was followed by processes never run on the
+host before) and a subtitle with the keys written into it, the timeline (zoomed to the new processes by default), then
+the table and the definitions in tabs (V4 may show the tab inside an expander, where expanders cannot nest).
+Inside V4:   render_process_tab(host=..., start_day=..., end_day=..., focus_time=None, host_options=None):
+             the days V4 shows, cut at the clock
+From V3:     render_from_context(st.session_state["investigation_context"]): from LOOK_BACK_H before the alert
+             (where V5's and V6's spread starts) to the clock, "Live" or "When the alert was raised"
 Standalone:  render(), with its own host and day pickers. Data root: LANL_DATA (dashboard/process_data.py).
 """
 from __future__ import annotations
+
+import math
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard.process_data import (CATEGORY_LABELS, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
-                                    ProcessStore, data_root_from_env, missing_inputs, relative_clock,
+from analysis.spread import LOOK_BACK_H
+from dashboard import clock as sim_clock
+from dashboard.clock import moment
+from dashboard.page_text import MUTED, heading, mark, n_of
+from dashboard.process_data import (CATEGORY_LABELS, DAY, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
+                                    ProcessStore, at, data_root_from_env, day_of, missing_inputs, relative_clock,
                                     resolve_context)
+from dashboard.spread_data import raised_at, start_of
 from dashboard.style import AMBER, BLUE, style_figure
 
 GRAY = "#64748b"            # de-emphasis gray (slate-500); context marks, not a series hue
-INK = "#172033"             # text ink from .streamlit/config.toml
+BAND = "#eef1f5"            # the flagged hour, behind the marks (V5's band colour)
 LANE = "Last logon before ▸"
 MAX_ROWS = 40               # process rows drawn; the table always lists everything
 X_BASE = pd.Timestamp("2000-01-01")   # day-of-year of base + (t - 1) s = LANL relative day
+LIVE, AT_ALERT = "Live", "When the alert was raised"   # the same choice as V5 and V6
+AROUND, WHOLE = "Around the new processes", "Whole period"
 
 
 @st.cache_resource(show_spinner=False)
@@ -27,17 +42,72 @@ def _store(root: str) -> ProcessStore:
     return ProcessStore(root)
 
 
-@st.cache_data(show_spinner=False)
-def _activity(root: str, host: str, start_day: int, end_day: int) -> HostActivity:
-    return _store(root).host_activity(host, start_day, end_day)
+@st.cache_data(show_spinner=False, max_entries=64)
+def _activity(root: str, host: str, t_lo: int, t_hi: int, now: int) -> HostActivity:
+    return _store(root).host_activity(host, t_lo, t_hi, now)
 
 
 def _x(seconds: pd.Series) -> pd.Series:
     return X_BASE + pd.to_timedelta(seconds.astype("int64") - 1, unit="s")
 
 
-def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int = MAX_ROWS):
-    """Timeline of processes new to the host, with the last logon before each. Returns (figure, rows hidden)."""
+def finding(a: HostActivity) -> tuple[str, str]:
+    """The title (the logon followed by the most processes new to the host and not widespread, or what else was
+    found) and the subtitle (the keys of the marks, written into the words, and how many logons were followed by a
+    new process)."""
+    ns, host = a.new_starts, a.host
+    span = f"from {at(a.t_lo)} to {moment(a.t_hi)}"
+    local = ns[ns["category"] == "local"]
+    linked = local.dropna(subset=["logon_time"])
+    other = len(ns) - len(local)
+    if ns.empty:
+        title = f"Nothing new started on {host} {span}"
+    elif len(linked):
+        g = (linked.groupby(["logon_time", "logon_users", "logon_sources"], as_index=False)
+             .agg(n=("proc", "size"), last=("time", "max"))
+             .sort_values(["n", "logon_time"], ascending=[False, True]).iloc[0])
+        minutes = max(1, math.ceil((int(g["last"]) - int(g["logon_time"])) / 60))
+        title = (f"{n_of(int(g['n']), 'process', 'processes')} never run on {host} before started within "
+                 f"{minutes} min after {g['logon_users']} logged on from {g['logon_sources']} "
+                 f"({at(int(g['logon_time']))})")
+        if len(local) > g["n"]:
+            title += f"; {len(local) - int(g['n'])} more at other times"
+    elif len(local):
+        title = (f"{n_of(len(local), 'process', 'processes')} never run on {host} before started {span}, none "
+                 f"within {WINDOW_S // 60} min after a remote logon")
+    else:
+        title = (f"No rare new process on {host} {span}: {n_of(other, 'process', 'processes')} new here, all "
+                 "widespread or in the host's first days of process data")
+    keys = []
+    if len(ns):
+        keys.append(f"{mark(AMBER)} new here and rare: {len(local)}")
+        keys.append(f"{mark(GRAY, '○')} new here but widespread or in warm-up: {other}")
+        if ns["logon_time"].notna().any():
+            keys.append(f"{mark(BLUE, '▼')} the last remote logon before each")
+    done = (f"{len(a.logons_new):,} of the {n_of(a.n_logons_done, 'remote logon')} into {host} "
+            f"{'was' if len(a.logons_new) == 1 else 'were'} followed by a new process within {WINDOW_S // 60} min")
+    if ns.empty:
+        done = f"{a.n_starts:,} process starts, all of processes the host had run before; " + done
+    return title, " · ".join(keys + [done]) + "."
+
+
+def focus_range(a: HostActivity, min_pad: int = 120, share: float = 0.6) -> tuple[int, int] | None:
+    """Where to zoom: from the first new process (or the logon before it) to the last, with some room. None when
+    there is nothing new or the new processes already span most of the period."""
+    ns = a.new_starts
+    if ns.empty:
+        return None
+    times = pd.concat([ns["time"], ns["logon_time"].dropna()]).astype("int64")
+    lo, hi = int(times.min()), int(times.max())
+    pad = max(min_pad, (hi - lo) // 10)
+    lo, hi = max(a.t_lo, lo - pad), min(a.t_hi, hi + pad)
+    return None if hi - lo >= share * (a.t_hi - a.t_lo) else (lo, hi)
+
+
+def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int = MAX_ROWS,
+                 x_range: tuple[int, int] | None = None):
+    """Timeline of processes new to the host, with the last logon before each and the flagged hour as a band. The
+    keys are in the subtitle (finding), so the chart has no legend. Returns (figure, rows hidden)."""
     ns = a.new_starts
     first = ns.sort_values(["time", "proc"]).drop_duplicates("proc")
     local, other = first[first["category"] == "local"], first[first["category"] != "local"]
@@ -46,6 +116,7 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
     shown = ns[ns["proc"].isin(keep["proc"])]
     has_logons = shown["logon_time"].notna().any()
     rows = ([LANE] if has_logons else []) + keep["proc"].tolist()
+    lo, hi = x_range if x_range else (a.t_lo, a.t_hi)
 
     fig = go.Figure()
     lg = shown.dropna(subset=["logon_time"]).groupby("logon_time", as_index=False).agg(
@@ -55,15 +126,15 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
         clock = relative_clock(lg["logon_time"])
         fig.add_trace(go.Scatter(
             x=_x(lg["logon_time"]), y=[LANE] * len(lg), mode="markers", name="Last logon before a new process",
-            marker={"symbol": "triangle-down", "size": 12, "color": BLUE, "line": {"color": "white", "width": 2}},
+            marker={"symbol": "triangle-down", "size": 13, "color": BLUE, "line": {"color": "white", "width": 2}},
             customdata=list(zip(lg["users"], lg["sources"], clock["day"], clock["clock"], lg["procs"])),
             hovertemplate="<b>%{customdata[0]}</b> from %{customdata[1]}<br>"
                           "Day %{customdata[2]}, %{customdata[3]}<br>Followed by: %{customdata[4]}<extra></extra>"))
     for cat, name, marker in [
         ("local", CATEGORY_LABELS["local"],
-         {"symbol": "circle", "size": 12, "color": AMBER, "line": {"color": "white", "width": 2}}),
+         {"symbol": "circle", "size": 13, "color": AMBER, "line": {"color": "white", "width": 2}}),
         ("other", "New here, but widespread or during host warm-up",
-         {"symbol": "circle-open", "size": 10, "color": GRAY, "line": {"color": GRAY, "width": 2}}),
+         {"symbol": "circle-open", "size": 11, "color": GRAY, "line": {"color": GRAY, "width": 2}}),
     ]:
         d = shown[shown["category"] == "local"] if cat == "local" else shown[shown["category"] != "local"]
         if d.empty:
@@ -73,26 +144,37 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
                                           else f"{int(v)} s after a logon")
         fig.add_trace(go.Scatter(
             x=_x(d["time"]), y=d["proc"], mode="markers", name=name, marker=marker,
-            customdata=list(zip(d["day"], d["clock"], d["accounts"], d["n_hosts_new_24h"], d["hosts_ever"],
+            customdata=list(zip(d["day"], d["clock"], d["accounts"], d["n_hosts_new_24h"], d["hosts_by_now"],
                                 why, after)),
             hovertemplate="<b>%{y}</b> · %{customdata[5]}<br>Day %{customdata[0]}, %{customdata[1]} · "
                           "%{customdata[6]}<br>Account: %{customdata[2]}<br>New on %{customdata[3]:,} hosts in "
-                          "the 24 h before · ran on %{customdata[4]:,} hosts in 58 days<extra></extra>"))
-    if focus_time is not None and (a.start_day - 1) * 86400 < focus_time <= a.end_day * 86400:
-        fig.add_vline(x=_x(pd.Series([focus_time]))[0], line_width=1, line_color=INK,
-                      annotation_text="Selected alert", annotation_position="top")
+                          "the 24 h before · run on %{customdata[4]:,} hosts up to now<extra></extra>"))
+    if focus_time is not None:   # the hour the alert flags, as a band behind the marks (enclosure groups what is in it)
+        b0, b1 = max(int(focus_time), lo), min(int(focus_time) + 3599, hi)
+        if b0 == lo and b1 == hi:   # a band over the whole chart says nothing: name the hour instead
+            hour = f"{at(int(focus_time))}–{at(int(focus_time) + 3600)[-5:]}"
+            fig.add_annotation(text=f"All in the flagged hour ({hour})",
+                               xref="paper", yref="paper", x=0, y=1, xanchor="left", yanchor="bottom", yshift=4,
+                               showarrow=False, font={"size": 11, "color": MUTED})
+        elif b0 <= b1:
+            band = _x(pd.Series([b0, b1]))
+            fig.add_vrect(x0=band.iloc[0], x1=band.iloc[1], fillcolor=BAND, line_width=0, layer="below",
+                          annotation_text="Flagged hour", annotation_position="top left",
+                          annotation_font={"size": 11, "color": MUTED})
     style_figure(fig)
-    fig.update_layout(
-        height=150 + 26 * len(rows), showlegend=True,
-        legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0, "title": None},
-        margin={"l": 20, "r": 20, "t": 40, "b": 20})
-    # always show the whole selected period, so a burst of events keeps its context
-    period = _x(pd.Series([(a.start_day - 1) * 86400 + 1, a.end_day * 86400]))
-    fig.update_xaxes(title="Relative day and time since the start of the data (not wall-clock time)",
-                     range=[period.iloc[0], period.iloc[1]],
-                     tickformatstops=[{"dtickrange": [None, 60_000], "value": "Day %-j<br>%H:%M:%S"},
-                                      {"dtickrange": [60_000, None], "value": "Day %-j<br>%H:%M"}],
-                     showgrid=True, gridcolor="#e2e8f0", gridwidth=1, zeroline=False)
+    fig.update_layout(height=110 + 28 * len(rows), showlegend=False, margin={"l": 20, "r": 20, "t": 28, "b": 20})
+    period = _x(pd.Series([lo, hi]))
+    if day_of(lo) == day_of(hi):   # one day: the day goes in the axis title, the ticks show only the time
+        fig.update_xaxes(title={"text": f"Time on day {day_of(lo)} (relative day of the LANL data, not a calendar "
+                                        "date)", "font": {"size": 12, "color": MUTED}},
+                         tickformat="%H:%M" if hi - lo >= 300 else "%H:%M:%S")
+    else:
+        fig.update_xaxes(title={"text": "Time (relative day of the LANL data, not a calendar date)",
+                                "font": {"size": 12, "color": MUTED}},
+                         tickformatstops=[{"dtickrange": [None, 60_000], "value": "Day %-j<br>%H:%M:%S"},
+                                          {"dtickrange": [60_000, None], "value": "Day %-j<br>%H:%M"}])
+    fig.update_xaxes(range=[period.iloc[0], period.iloc[1]], showgrid=True, gridcolor="#e2e8f0", gridwidth=1,
+                     zeroline=False)
     fig.update_yaxes(title=None, type="category", categoryorder="array", categoryarray=rows,
                      autorange="reversed", showgrid=True, gridcolor="#f1f5f9", gridwidth=1)
     return fig, hidden
@@ -104,75 +186,112 @@ def _table(a: HostActivity) -> pd.DataFrame:
     return pd.DataFrame({
         "Day": ns["day"], "Time": ns["clock"], "Process": ns["proc"],
         "Type": ns["category"].map(CATEGORY_LABELS), "Account": ns["accounts"],
-        "Hosts where new in 24 h before": ns["n_hosts_new_24h"], "Hosts that ever ran it": ns["hosts_ever"],
+        "Hosts where new in 24 h before": ns["n_hosts_new_24h"], "Hosts that ran it, up to now": ns["hosts_by_now"],
         "Last logon in the 10 min before": link.where(link != "", "none"),
         "Seconds after that logon": ns["secs_after_logon"],
         "Logons in the 10 min before": ns["n_logons_before"],
     })
 
 
-def render_process_tab(host: str | None, start_day: int, end_day: int, focus_time: int | None = None,
-                       host_options: list[str] | None = None, key: str = "v4proc") -> None:
+def _how_to_read(now: int) -> str:
+    return (f"- **Known:** only what is known at {moment(now)}; the count of hosts that ran a process stops there "
+            f"too, and a logon counts as followed by a new process once its {WINDOW_S // 60} min are over.\n"
+            "- **New here:** the first start ever of that process on this host. During a host's first "
+            f"{WARMUP_DAYS} days of process data almost everything is new, so those count as warm-up.\n"
+            f"- **Rare / widespread:** widespread = new on {SPREAD_K}+ hosts in the 24 h before, usually a software "
+            "rollout. The attacker's own tools can spread too, so this cut-off is a display default, not a verdict.\n"
+            f"- **Logon:** a remote logon by a human account (clean auth layer); a new process is tied to the last one "
+            f"in the {WINDOW_S // 60} min before it.\n"
+            "- Process names are anonymised (P + number), so judge them by how new and how widespread they are. "
+            "Times are relative to the start of the data, not wall-clock time. No process data on a day means "
+            "unknown, not quiet: process logs cover 11,959 hosts and not every day.")
+
+
+def _root_or_message() -> str | None:
     root = data_root_from_env()
     if root is None:
         st.info("Process data is not connected: set LANL_DATA to the folder that holds clean/proc and curated/tv6.")
-        return
+        return None
     missing = missing_inputs(root)
     if missing:
         st.warning(f"Process data is incomplete under LANL_DATA: missing {', '.join(missing)}.")
+        return None
+    return str(root)
+
+
+def _purpose() -> None:
+    st.markdown("**User:** SOC analyst · **Question:** what did this host start after people logged on, and is any "
+                "of it new to the host? · **Decision:** isolate the host and check the account, or close.")
+
+
+def render_process_tab(host: str | None, start_day: int, end_day: int, focus_time: int | None = None,
+                       host_options: list[str] | None = None, key: str = "v4proc", now: int | None = None) -> None:
+    """The tab for days start_day..end_day (inclusive relative days), cut at the clock. now: the clock value to use;
+    default the dashboard clock (dashboard.clock.ensure())."""
+    root = _root_or_message()
+    if root is None:
         return
-    store = _store(str(root))
+    clock_now = sim_clock.ensure() if now is None else int(now)
+    t_lo, t_hi = (int(start_day) - 1) * DAY + 1, min(int(end_day) * DAY, clock_now)
+    _purpose()
+    if t_hi < t_lo:
+        st.info(f"Day {start_day} has not started at {moment(clock_now)}, so nothing about it is known yet.")
+        st.button(f"Set the clock to the end of day {end_day}", on_click=sim_clock.set_to,
+                  args=(int(end_day) * DAY,), key=f"{key}_goto")
+        return
+    _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, st.container())
+
+
+def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, focus_time: int | None,
+                   host_options: list[str] | None, key: str, controls) -> None:
+    """The tab's body for one period. controls: where the time-range choice goes (next to the caller's controls)."""
+    store = _store(root)
     if host is None:
         options = host_options if host_options else store.hosts()
         if not options:
             st.info("No destination hosts to show for this selection.")
             return
         host = st.selectbox("Host", options, key=f"{key}_host")
-
-    st.markdown("**User:** SOC analyst · **Question:** What did this host start after people logged on, and is "
-                "any of it new to the host? · **Decision:** Isolate the host and check the account, or close.")
-    a = _activity(str(root), host, int(start_day), int(end_day))
+    a = _activity(root, host, int(t_lo), int(t_hi), int(now))
     if not a.days_with_proc:
-        st.info(f"No process data for {host} on days {start_day}–{end_day}. This means unknown, not quiet: "
+        st.info(f"No process data for {host} from {at(t_lo)} to {moment(t_hi)}. This means unknown, not quiet: "
                 "process logs cover 11,959 hosts and not every day.")
         return
-    gaps = sorted(set(range(start_day, end_day + 1)) - set(a.days_with_proc))
+    title, subtitle = finding(a)
+    st.markdown(heading(title, subtitle), unsafe_allow_html=True)
+    gaps = sorted(set(range(day_of(t_lo), day_of(t_hi) + 1)) - set(a.days_with_proc))
     if gaps:
-        st.caption(f"No process data on day(s) {', '.join(map(str, gaps))}: those days are unknown, not quiet.")
-
-    n_local = int((a.new_starts["category"] == "local").sum())
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Process starts", f"{a.n_starts:,}", help=f"{a.n_procs:,} different processes")
-    c2.metric(CATEGORY_LABELS["local"], f"{n_local:,}",
-              help=f"First start ever on this host, host past its {WARMUP_DAYS}-day warm-up, and new on fewer "
-                   f"than {SPREAD_K} hosts in the 24 h before")
-    c3.metric("New here, widespread or warm-up", f"{len(a.new_starts) - n_local:,}")
-    c4.metric("Logons followed by a new process", f"{len(a.logons_new):,}",
-              help=f"of {a.n_logons_in:,} remote logons into this host; new process within {WINDOW_S // 60} min")
-
-    if a.new_starts.empty:
-        st.info("No process started here for the first time in this period.")
-    else:
-        fig, hidden = build_figure(a, focus_time)
-        span = f"day {start_day}" if start_day == end_day else f"days {start_day}–{end_day}"
-        st.markdown(f"**Processes started for the first time on {host}, {span}**, with the last remote logon "
-                    f"in the {WINDOW_S // 60} minutes before each")
-        st.plotly_chart(fig, width="stretch", key=f"{key}_chart")
+        st.caption(f"No process data on day(s) {', '.join(map(str, gaps))} in this period: unknown, not quiet.")
+    if not a.new_starts.empty:
+        zoom = focus_range(a)
+        choice = WHOLE
+        if zoom:
+            choice = controls.radio("Time range", [AROUND, WHOLE], horizontal=True, key=f"{key}_range",
+                                    help="Around the new processes zooms to where they started; the whole period "
+                                         "runs from the start of the tab's time to the clock.")
+        fig, hidden = build_figure(a, focus_time, x_range=zoom if choice == AROUND else None)
+        st.plotly_chart(fig, width="stretch", key=f"{key}_chart", config={"displayModeBar": False})
+        notes = []
+        if choice == AROUND:
+            end = at(zoom[1]) if day_of(zoom[1]) != day_of(zoom[0]) else at(zoom[1])[-5:]
+            notes.append(f"Zoomed to {at(zoom[0])}–{end}, where the new processes started; the period runs from "
+                         f"{at(t_lo)} to {moment(t_hi)}.")
         if hidden:
-            st.caption(f"{hidden} more widespread or warm-up processes are not drawn; the table lists all.")
+            notes.append(f"{hidden} more widespread or warm-up processes are not drawn; the table lists all.")
         busy = a.new_starts["n_logons_before"].median()
         if busy > 20:
-            st.caption(f"This host receives many logons (median {busy:,.0f} in the 10 min before a new process), "
-                       "so a new process cannot be tied to one logon.")
-        st.markdown("**Table view: every process started for the first time here in this period**")
-        st.dataframe(_table(a), hide_index=True, width="stretch")
-    st.caption(
-        "Process names are anonymised (P + number), so judge them by how new and how widespread they are. "
-        f"*New here* = first start ever of that process on this host; during a host's first {WARMUP_DAYS} days of "
-        f"process data almost everything is new. *Widespread* = new on {SPREAD_K}+ hosts in the 24 h before, "
-        "usually a software rollout; the attacker's own tools also spread, so this cut-off is only a display default. "
-        "Logons are remote logons by human accounts from the clean auth layer. "
-        "Times are relative to the start of the data, not wall-clock time.")
+            notes.append(f"This host receives many logons (median {busy:,.0f} in the 10 min before a new process), "
+                         "so a new process cannot be tied to one logon.")
+        if notes:
+            st.caption(" ".join(notes))
+    table, notes_tab = st.tabs(["Table: every new process", "How to read this tab"])
+    with table:
+        if a.new_starts.empty:
+            st.caption("No process started here for the first time in this period.")
+        else:
+            st.dataframe(_table(a), hide_index=True, width="stretch")
+    with notes_tab:
+        st.markdown(_how_to_read(now))
 
 
 @st.cache_data(show_spinner=False)
@@ -181,34 +300,48 @@ def _resolve(root: str, entity_type: str, entity_id: str, time_seconds: int):
 
 
 def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
-    """From a V3 alert. ctx is the InvestigationContext (entity_type 'user' | 'host', entity_id, time_seconds)
-    set by the alert queue. Shows the alert's day with the alert time marked."""
-    root = data_root_from_env()
-    if root is None or missing_inputs(root):
-        render_process_tab(None, 1, 1, key=key)
+    """From a V3 alert. ctx is the InvestigationContext (entity_type 'user' | 'host', entity_id, time_seconds) set by
+    the alert queue. The alert exists once its hour is scored (raised_at); the tab then covers LOOK_BACK_H before the
+    alert (where V5's and V6's spread starts) up to the clock, with the flagged hour shaded."""
+    root = _root_or_message()
+    if root is None:
         return
-    host, options, day = _resolve(str(root), ctx.entity_type, ctx.entity_id, int(ctx.time_seconds))
-    hour = (int(ctx.time_seconds) - 1) % 86400 // 3600
-    if ctx.entity_type == "user":
-        if host is None:
-            st.info(f"{ctx.entity_id} made no remote logon in hour {hour} of day {day}, so there is no "
-                    "destination host to show.")
-            return
-        st.caption(f"Alert on account {ctx.entity_id}, day {day}, hour {hour}: it logged on to {len(options)} "
-                   f"host{'s' if len(options) != 1 else ''} that hour. The list starts with the host where most of "
-                   "its logons were followed by a new process.")
-    render_process_tab(host if len(options) == 1 else None, day, day, focus_time=int(ctx.time_seconds),
-                       host_options=options, key=key)
+    _purpose()
+    t_alert = int(ctx.time_seconds)
+    who = ctx.entity_id if ctx.entity_type == "host" else f"account {ctx.entity_id}"
+    clock_now = sim_clock.ensure()
+    raised = raised_at(t_alert)
+    if clock_now < raised:
+        st.info(f"No alert on {who} yet at {moment(clock_now)}. It is raised at {moment(raised)}, once the hour it "
+                "flags has been scored, so there is nothing to show until then.")
+        st.button("Set the clock to the alert", on_click=sim_clock.set_to, args=(raised,), key=f"{key}_goto")
+        return
+    c1, c2 = st.columns(2)
+    show = c1.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
+                    help="Live follows the clock. The other keeps the moment the alert was raised.")
+    now = clock_now if show == LIVE else raised
+    host, options, day = _resolve(root, ctx.entity_type, ctx.entity_id, t_alert)
+    hour = (t_alert - 1) % DAY // 3600
+    if ctx.entity_type == "user" and host is None:
+        st.info(f"{ctx.entity_id} made no remote logon in hour {hour} of day {day}, so there is no "
+                "destination host to show.")
+        return
+    t_lo = start_of(t_alert)
+    lead = (f"Alert on account {ctx.entity_id}, day {day} hour {hour}: it logged on to "
+            f"{n_of(len(options), 'host')} that hour, listed with the one where most logons were followed by a new "
+            "process first. " if ctx.entity_type == "user" else "")
+    st.caption(f"{lead}From {at(t_lo)} ({LOOK_BACK_H:g} h before the alert, where the spread in V5 and V6 starts) "
+               f"to {moment(now)}.")
+    _render_period(root, host if len(options) == 1 else None, t_lo, now, now, t_alert, options, key, c2)
 
 
 def render() -> None:
     """Standalone preview of the process tab, until it is wired into V4."""
-    st.header("V4 · Process tab (preview)")
-    root = data_root_from_env()
-    if root is None or missing_inputs(root):
-        render_process_tab(None, 1, 1)
+    st.header("V4 · Process tab")
+    root = _root_or_message()
+    if root is None:
         return
-    store = _store(str(root))
+    store = _store(root)
     hosts = store.hosts()
     lo, hi = store.day_range()
     host = st.selectbox("Host", hosts, index=hosts.index("C1215") if "C1215" in hosts else 0, key="v4proc_prev_host")

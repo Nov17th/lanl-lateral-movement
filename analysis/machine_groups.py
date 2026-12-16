@@ -42,6 +42,9 @@ from sklearn.metrics import adjusted_rand_score
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 SQL = HERE / "sql"
+# The main map uses all 58 days on purpose: V6 reads it as a fixed host inventory, like the asset list a SOC already
+# has, not as something known at the dashboard's clock (only V6's spread follows the clock). The days 31-58 map
+# checks that the groups do not hinge on the attacker's own logons.
 MAIN_DAYS = (1, 58)
 QUIET_DAYS = (31, 58)   # no labelled red team
 

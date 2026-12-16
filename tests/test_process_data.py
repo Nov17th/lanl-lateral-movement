@@ -1,4 +1,5 @@
-"""Tests for dashboard/process_data.py on a small invented fixture (not LANL data)."""
+"""Tests for dashboard/process_data.py on a small invented fixture (not LANL data). Nothing after the clock (`now`)
+may show: the period stops at t_hi <= now, counts of hosts stop at now, logons wait for their 10-min window."""
 import duckdb
 import pandas as pd
 import pytest
@@ -7,6 +8,7 @@ from dashboard.process_data import ProcessStore, missing_inputs, relative_clock,
 
 D1 = 0          # day 1 covers seconds 1..86400
 D2 = 86400      # day 2 covers seconds 86401..172800
+END2 = 2 * 86400  # the clock at the end of day 2
 
 PROC = [  # time, comp, user, proc, acct_kind
     (D1 + 500, "C_SYN_X", "C_SYN_X$@D", "P_C", "machine"),      # warm-up new process
@@ -18,6 +20,7 @@ PROC = [  # time, comp, user, proc, acct_kind
     (D2 + 3600, "C_SYN_X", "C_SYN_X$@D", "P_B", "machine"),     # widespread, no logon before
     (D2 + 4000, "C_SYN_X", "C_SYN_X$@D", "P_A", "machine"),     # not new any more
     (D2 + 1000, "C_SYN_Y", "C_SYN_Y$@D", "P_Y", "machine"),     # other host
+    (D2 + 5000, "C_SYN_Y", "C_SYN_Y$@D", "P_A", "machine"),     # P_A reaches a second host, later
 ]
 FLAGS = [  # comp, proc, first_time, first_day, host_first_day, host_age_days, n_hosts_new_24h
     ("C_SYN_X", "P_C", D1 + 500, 1, 1, 0, 1),
@@ -26,14 +29,15 @@ FLAGS = [  # comp, proc, first_time, first_day, host_first_day, host_age_days, n
     ("C_SYN_X", "P_A", D2 + 1000, 2, 1, 5, 1),
     ("C_SYN_X", "P_B", D2 + 3600, 2, 1, 5, 150),
     ("C_SYN_Y", "P_Y", D2 + 1000, 2, 2, 5, 1),
+    ("C_SYN_Y", "P_A", D2 + 5000, 2, 2, 5, 2),
 ]
-RARITY = [("P_A", 3), ("P_B", 900), ("P_C", 50), ("P_D", 2), ("P_Y", 1), ("P_Z", 1000)]
 LOGONS = [  # time, src_user, src_comp, dst_comp, n_new_mature_10m
     (D1 + 86350, "U_SYN_3@D", "C_SYN_S3", "C_SYN_X", 1),        # day 1, 80 s before P_D
     (D2 + 300, "U_SYN_2@D", "C_SYN_S2", "C_SYN_X", 0),          # 700 s before P_A: outside the window
     (D2 + 400, "U_SYN_1@D", "C_SYN_S1", "C_SYN_X", 1),          # exactly 600 s before P_A: inside
     (D2 + 900, "U_SYN_4@D", "C_SYN_S4", "C_SYN_Y", 1),          # other host
     (D2 + 500, "U_SYN_1@D", "C_SYN_S1", "C_SYN_Y", 0),          # same account, same hour, nothing new after
+    (D2 + 3500, "U_SYN_1@D", "C_SYN_S1", "C_SYN_Y", 1),         # last 10 min of the hour: window ends after it
 ]
 
 
@@ -54,7 +58,6 @@ def store(tmp_path):
     _write(con, pd.DataFrame(FLAGS, columns=["comp", "proc", "first_time", "first_day", "host_first_day",
                                              "host_age_days", "n_hosts_new_24h"]),
            tmp_path / "curated" / "tv6" / "proc_new_flags.parquet")
-    _write(con, pd.DataFrame(RARITY, columns=["proc", "n_hosts"]), tmp_path / "curated" / "tv6" / "proc_rarity.parquet")
     lg = pd.DataFrame(LOGONS, columns=["time", "src_user", "src_comp", "dst_comp", "n_new_mature_10m"])
     lg["n_new_lt10_10m"] = lg["n_new_mature_10m"]
     lg["n_new_lt50_10m"] = lg["n_new_lt100_10m"] = lg["n_new_lt500_10m"] = lg["n_new_mature_10m"]
@@ -66,11 +69,12 @@ def store(tmp_path):
 
 
 def test_new_processes_are_categorised_and_linked_to_the_last_logon(store):
-    a = store.host_activity("C_SYN_X", 2, 2)
+    a = store.host_activity("C_SYN_X", D2 + 1, END2)
     ns = a.new_starts.set_index("proc")
     assert list(a.new_starts["proc"]) == ["P_D", "P_A", "P_B"]          # chronological, day 2 only
     assert ns.loc["P_A", "category"] == "local"
     assert ns.loc["P_B", "category"] == "widespread"                   # 150 hosts >= 100
+    assert ns.loc["P_A", "hosts_by_now"] == 2                          # X, then Y at D2 + 5000
     # window is inclusive: the logon exactly 600 s before counts, the one 700 s before does not
     assert ns.loc["P_A", "logon_users"] == "U_SYN_1@D"
     assert ns.loc["P_A", "secs_after_logon"] == 600
@@ -82,36 +86,38 @@ def test_new_processes_are_categorised_and_linked_to_the_last_logon(store):
 
 
 def test_same_second_accounts_are_merged_into_one_row(store):
-    a = store.host_activity("C_SYN_X", 2, 2)
+    a = store.host_activity("C_SYN_X", D2 + 1, END2)
     rows = a.new_starts[a.new_starts["proc"] == "P_A"]
     assert len(rows) == 1
     assert rows.iloc[0]["accounts"] == "C_SYN_X$@D, U_SYN_1@D"
 
 
 def test_warmup_day_range_and_coverage(store):
-    a = store.host_activity("C_SYN_X", 1, 3)
+    a = store.host_activity("C_SYN_X", 1, 3 * 86400)
     assert a.new_starts.set_index("proc").loc["P_C", "category"] == "warmup"
     assert a.days_with_proc == [1, 2]                                  # day 3 has no data: unknown, not quiet
     assert a.n_starts == 8 and a.n_procs == 5
 
 
 def test_other_hosts_do_not_leak_in(store):
-    a = store.host_activity("C_SYN_X", 1, 2)
+    a = store.host_activity("C_SYN_X", 1, END2)
     assert "P_Y" not in set(a.new_starts["proc"])
     assert set(a.logons_new["src_user"]) == {"U_SYN_3@D", "U_SYN_1@D"}  # only logons followed by a new process
     assert a.n_logons_in == 3
 
 
 def test_host_without_data(store):
-    a = store.host_activity("C_SYN_NONE", 1, 2)
+    a = store.host_activity("C_SYN_NONE", 1, END2)
     assert a.days_with_proc == [] and a.new_starts.empty and a.n_starts == 0
 
 
 def test_invalid_arguments(store):
     with pytest.raises(ValueError):
-        store.host_activity("C_SYN_X", 2, 1)
+        store.host_activity("C_SYN_X", D2 + 1, D1 + 5)
     with pytest.raises(ValueError):
-        store.host_activity("C_SYN_X", 1, 2, spread_k=7)
+        store.host_activity("C_SYN_X", 1, END2, spread_k=7)
+    with pytest.raises(ValueError):                                   # the period may not end after the clock
+        store.host_activity("C_SYN_X", 1, D2 + 100, now=D2 + 50)
 
 
 def test_relative_clock_boundaries():
@@ -121,13 +127,14 @@ def test_relative_clock_boundaries():
 
 
 def test_missing_inputs(tmp_path):
-    assert len(missing_inputs(tmp_path)) == 4
+    assert len(missing_inputs(tmp_path)) == 3
 
 
 def test_user_destinations_rank_hosts_by_new_processes(store):
     d = store.user_destinations("U_SYN_1@D", D2 + 1)               # hour 0 of day 2
     assert list(d["dst_comp"]) == ["C_SYN_X", "C_SYN_Y"]           # X had a logon followed by a new process
-    assert list(d["n_logons_new"]) == [1, 0]
+    # Y's logon at D2 + 3500 has a new process too, but its window ends after the hour (the alert): not counted yet
+    assert list(d["n_logons_new"]) == [1, 0] and list(d["n_logons"]) == [1, 2]
     assert store.user_destinations("U_SYN_1@D", D2 + 3601).empty   # hour 1: no logons
     assert store.user_destinations("U_SYN_3@D", D2 + 1).empty      # its logon was on day 1, not this hour
 
@@ -138,3 +145,21 @@ def test_resolve_context_for_user_and_host_alerts(store):
     assert resolve_context(store, "host", "C_SYN_Y", D1 + 86400) == ("C_SYN_Y", ["C_SYN_Y"], 1)
     with pytest.raises(ValueError):
         resolve_context(store, "process", "P_A", D2 + 1)
+
+
+def test_period_stops_at_the_clock(store):
+    a = store.host_activity("C_SYN_X", D2 + 1, D2 + 2000)
+    assert list(a.new_starts["proc"]) == ["P_D", "P_A"]               # P_B starts at D2 + 3600: not known yet
+    assert a.n_starts == 4 and a.days_with_proc == [2]
+    assert a.new_starts.set_index("proc").loc["P_A", "hosts_by_now"] == 1   # Y runs it only at D2 + 5000
+    later = store.host_activity("C_SYN_X", D2 + 1, D2 + 2000, now=END2)
+    assert later.new_starts.set_index("proc").loc["P_A", "hosts_by_now"] == 2
+    assert (a.start_day, a.end_day) == (2, 2)
+
+
+def test_logons_wait_for_their_window(store):
+    a = store.host_activity("C_SYN_X", D2 + 1, D2 + 900)
+    # the logon at D2 + 400 is followed by a new process, but its window ends at D2 + 1000
+    assert a.logons_new.empty and a.n_logons_in == 2 and a.n_logons_done == 1
+    a = store.host_activity("C_SYN_X", D2 + 1, D2 + 1000)
+    assert list(a.logons_new["src_user"]) == ["U_SYN_1@D"] and a.n_logons_done == 2

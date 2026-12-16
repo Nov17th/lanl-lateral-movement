@@ -1,9 +1,17 @@
-"""V6 view: figure and evidence text, no Streamlit server needed."""
+"""V6 view: matrix, title, legend and table, no Streamlit server needed. The view uses the dashboard clock and the
+team's spread tree from main; until this branch is merged there, these tests are skipped."""
 import numpy as np
 import pandas as pd
+import pytest
 
-from dashboard.group_data import SERVERS, assemble
-from dashboard.views.host_groups import BINS, RAMP, _bin, _evidence_text, build_figure
+for _mod in ("analysis.spread", "dashboard.spread_data", "dashboard.clock"):
+    pytest.importorskip(_mod, reason=f"{_mod} is on main")
+
+from dashboard.group_data import SERVERS, assemble, group_table  # noqa: E402
+from dashboard.views.host_groups import (BINS, GAP, GRAY_RAMP, RAMP, TEXT_ON, _bin, _evidence_text,  # noqa: E402
+                                         build_figure, finding, groups_table, legend_html, matrix_cells)
+
+NOW = 11 * 86400     # end of day 11
 
 
 def _spread():
@@ -25,24 +33,59 @@ def _spread():
     return assemble("S", 1, reached, hg)
 
 
+SUMMARY = pd.DataFrame({"group_id": ["G001", "G002"], "n_hosts": [40, 9]})
+
+
 def test_bins_cover_counts():
     assert [_bin(n) for n in (1, 2, 3, 4, 9, 10, 76)] == [0, 1, 1, 2, 2, 3, 3]
-    assert len(BINS) == len(RAMP)
+    assert len(BINS) == len(RAMP) == len(GRAY_RAMP) == len(TEXT_ON)
 
 
-def test_figure_matrix_and_hover():
+def test_cells_keep_order_and_put_context_columns_apart():
+    accounts, groups, context, xpos, cells, hid_a, hid_g = matrix_cells(_spread())
+    assert accounts == ["u3", "u1", "u2"]                      # first contact order (u3 reached SRV at t=50)
+    assert groups == ["G001", "G002"] and context == [SERVERS]
+    assert xpos == {"G001": 0.0, "G002": 1.0, SERVERS: 2 + GAP}  # a gap before the servers column
+    c = cells.set_index(["account", "column"])
+    assert c.loc[("u1", "G001"), "bin"] == 3 and c.loc[("u2", "G002"), "bin"] == 1
+    assert (hid_a, hid_g) == (0, 0)
+
+
+def test_figure_numbers_colours_and_new_process_mark():
+    fig, hid_a, hid_g = build_figure(_spread(), {"G001": 40, "G002": 9})
+    groups_hm, servers_hm, numbers, marks = fig.data
+    assert list(groups_hm.x) == [0.0, 1.0] and list(servers_hm.x) == [2 + GAP]
+    assert groups_hm.colorscale[0][1] == RAMP[0] and servers_hm.colorscale[0][1] == GRAY_RAMP[0]
+    z = np.array(groups_hm.z, dtype=float)
+    assert z[1, 0] == 3 and z[2, 1] == 1 and np.isnan(z[0, 0])  # empty cells stay blank
+    assert groups_hm.xgap == 2 and groups_hm.ygap == 2 and groups_hm.showscale is False
+    assert "Hosts reached: 12 of 40" in groups_hm.customdata[1][0] and "H11" in groups_hm.customdata[1][0]
+    assert list(numbers.text) == ["1", "12", "2"]                # one number per cell, rows in order
+    assert list(numbers.textfont.color) == [TEXT_ON[0], TEXT_ON[3], TEXT_ON[1]]   # dark text on light bins
+    assert list(marks.x) == [0.33] and "1 host" in marks.hovertext[0]   # u1's new process in G001
+    assert "40 hosts" in fig.layout.xaxis.ticktext[0] and fig.layout.xaxis.side == "top"
+    assert fig.layout.showlegend is False and (hid_a, hid_g) == (0, 0)
+
+
+def test_finding_states_reach_and_order_to_isolate():
     sp = _spread()
-    fig, hid_a, hid_g = build_figure(sp, {"G001": 40, "G002": 9})
-    hm = fig.data[0]
-    assert list(hm.x) == ["G001 (40)", "G002 (9)", SERVERS]          # servers after the groups
-    assert list(hm.y) == ["u3", "u1", "u2"]                           # first contact order (u3 reached SRV at t=50)
-    z = np.array(hm.z, dtype=float)
-    assert z[1, 0] == 3                                               # u1 reached 12 hosts of G001 -> "10+"
-    assert z[2, 1] == 1 and np.isnan(z[0, 0])                         # 2 hosts -> "2-3"; empty cells stay blank
-    assert hm.xgap == 2 and hm.ygap == 2
-    assert "Hosts reached: 12 of 40" in hm.customdata[1][0] and "H11" in hm.customdata[1][0]   # 12 listed in full
-    assert "With a new process ≤10 min after the logon: 1" in hm.customdata[1][0]
-    assert hid_a == 0 and hid_g == 0
+    title, sub = finding(sp, group_table(sp, SUMMARY), "S", NOW)
+    assert title == "By end of day 11, the spread from S had reached 15 hosts: 14 in 2 machine groups, 1 shared server"
+    assert sub.startswith("Isolate first <b>G001</b> (12 of 40 hosts reached), then <b>G002</b> (2 of 9 hosts "
+                          "reached): 49 hosts in all; check the 1 host outside any group")
+    assert "a new process started within 10 min after the logon on 1 host" in sub
+
+
+def test_legend_and_table_have_no_blanks_written_as_none():
+    sp = _spread()
+    t = groups_table(group_table(sp, SUMMARY))
+    assert t["Group"].tolist() == ["G001", "G002", SERVERS]
+    assert t.loc[2, "Hosts in group"] == "–" and t.loc[2, "Hosts isolated, cumulative"] == "–"
+    assert t.loc[0, "New process after the logon"] == "1 of 12"
+    assert "None" not in t.astype(str).to_string()
+    html = legend_html(True, True)
+    assert all(b[2] in html for b in BINS) and "not one unit to isolate" in html and "10 min" in html
+    assert "not one unit" not in legend_html(False, False)
 
 
 def test_evidence_text_marks_current_stage():

@@ -1,29 +1,32 @@
 """Data for V6: which machine groups did the accounts in a spread reach? No Streamlit in this module.
 
-Reads from a data root (environment variable LANL_DATA):
-  <root>/curated/tv6/b4/{host_group,group_summary}.parquet, b4_summary.json   from analysis/machine_groups.py
-  <root>/curated/tv6/logon_proc/, proc_new_flags.parquet                      from pipeline/run_logon_proc.py
+The spread is the team's tree (analysis/spread.py, the one V5 draws), as known at the dashboard's clock (`now`):
+hop 1 is every remote logon from the alerted host, or by the alerted account, from LOOK_BACK_H (24 h) before the
+alert; later hops only new edges (an account's first remote logon to a host) within WINDOW_H (24 h) after the source
+host was reached; each host once, at its earliest time. Nothing after `now` is used: a reached host's new-process
+flag stays unknown until the 10-min window after the logon that reached it has ended.
+The machine groups are a fixed map, built once from all 58 days (analysis/machine_groups.py) and used like the asset
+list a SOC already has; only the spread follows the clock.
 
-The tree is spread() from checks/lanl_spread_check.py, run over logon_proc, which holds the same remote human
-logons as that script's remote_logons table, so V5 and V6 see the same tree. Default: 2 hops, 24 h window,
-9 h look-back before the alert.
+Reads   <LANL_OUT>/analysis/spread/remote_logon.parquet                              from analysis/spread.py
+        <LANL_DATA>/curated/tv6/b4/{host_group,group_summary}.parquet, b4_summary.json  from analysis/machine_groups.py
+        <LANL_DATA>/curated/tv6/logon_proc/, proc_new_flags.parquet                  from pipeline/run_logon_proc.py
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-LOOKBACK_S = 9 * 3600      # look back 9 h before the seed time (C17693 moved up to 8 h 45 before its first label)
-DEPTH = 2                  # hops
-WINDOW_H = 24              # a reached host passes the spread on within 24 h
-WARMUP_DAYS = 3            # a process counts as new only once the host has >= 3 days of proc history
+from analysis.spread import open_remote_logon
+from dashboard.process_data import WARMUP_DAYS, WINDOW_S   # one definition, shared with the process tab
+from dashboard.spread_data import events as spread_events
+from dashboard.spread_data import remote_logon_path, start_of, tree_at
+
 SERVERS = "Shared servers"
 UNGROUPED = "Ungrouped hosts"
 KIND_COLUMN = {"server": SERVERS, "small": UNGROUPED, "single": UNGROUPED, "no_logons": UNGROUPED}
@@ -35,6 +38,7 @@ REQUIRED = {
     "logon_proc": Path("curated/tv6/logon_proc"),
     "proc_new_flags": Path("curated/tv6/proc_new_flags.parquet"),
 }
+TREE_TABLE = Path("analysis/spread/remote_logon.parquet")   # under LANL_OUT, built by analysis/spread.py
 
 
 def data_root_from_env(var: str = "LANL_DATA") -> Path | None:
@@ -42,26 +46,17 @@ def data_root_from_env(var: str = "LANL_DATA") -> Path | None:
     return Path(value) if value else None
 
 
-def missing_inputs(root: Path) -> list[str]:
-    return [str(rel) for rel in REQUIRED.values() if not (Path(root) / rel).exists()]
+def out_root_from_env(var: str = "LANL_OUT") -> Path | None:
+    return data_root_from_env(var)
 
 
-def default_checks_dir() -> Path:
-    """<repo>/checks, which holds lanl_spread_check.py."""
-    return Path(__file__).resolve().parent.parent / "checks"
-
-
-def load_spread_fn(checks_dir: Path):
-    """spread(con, seed, t0, depth, window_h, new_only) from checks/lanl_spread_check.py, imported, not copied."""
-    path = Path(checks_dir) / "lanl_spread_check.py"
-    if not path.is_file():
-        raise FileNotFoundError(f"{path} is missing (V6 builds its tree with its spread())")
-    if str(checks_dir) not in sys.path:
-        sys.path.insert(0, str(checks_dir))          # it imports lanl_check from the same folder
-    spec = importlib.util.spec_from_file_location("lanl_spread_check", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.spread
+def missing_inputs(root: Path, out: Path | None) -> list[str]:
+    """Inputs not found: the group and process tables under root (LANL_DATA), the tree's logon table under out
+    (LANL_OUT)."""
+    missing = [f"LANL_DATA/{rel}" for rel in REQUIRED.values() if not (Path(root) / rel).exists()]
+    if out is None or not remote_logon_path(out).exists():
+        missing.append(f"LANL_OUT/{TREE_TABLE}")
+    return missing
 
 
 def clock(seconds: int) -> str:
@@ -73,84 +68,83 @@ def clock(seconds: int) -> str:
 @dataclass
 class Spread:
     seed: str
-    t0: int                    # first logon time the tree may use (seed time minus look-back)
+    t0: int                    # where the tree starts: LOOK_BACK_H before the alert
     hosts: pd.DataFrame        # one row per reached host: host, t, hop, via_user, via_host, kind, column, group_size,
-                               # new_proc (True/False; NA = no proc data that day or host still in its proc warm-up)
+                               # new_proc (True/False; NA = no proc data that day, host still in its proc warm-up, or
+                               # the 10-min window after the logon not over at now)
     matrix: pd.DataFrame       # long: account, column, n_hosts, n_new_proc, first_t, hosts
     columns: list[str]         # group columns in order of first contact, then servers, then ungrouped
     accounts: list[str]        # accounts in order of first contact
+    seed_type: str = "host"    # "host" or "user" (an account)
 
 
 class GroupStore:
-    """Read-only access to the group map and the logon table. Every tree runs on its own DuckDB connection
-    (spread() creates a temp table), so concurrent Streamlit sessions do not share state."""
+    """Read-only access to the group map, the logon table with processes and the tree's remote logons. One DuckDB
+    connection; every query runs on its own cursor, so concurrent Streamlit sessions do not share state."""
 
-    def __init__(self, root: Path, checks_dir: Path | None = None):
-        self.root = Path(root)
-        missing = missing_inputs(self.root)
+    def __init__(self, root: Path, out: Path):
+        self.root, self.out = Path(root), Path(out)
+        missing = missing_inputs(self.root, self.out)
         if missing:
-            raise FileNotFoundError(f"missing under {self.root}: {', '.join(missing)}")
-        self.spread_fn = load_spread_fn(checks_dir or default_checks_dir())
+            raise FileNotFoundError(f"missing: {', '.join(missing)}")
         self.host_group = pd.read_parquet(self.root / REQUIRED["host_group"])
         self.group_summary = pd.read_parquet(self.root / REQUIRED["group_summary"])
         self.summary = json.loads((self.root / REQUIRED["summary"]).read_text())
         self._logons = _sql_path(self.root / REQUIRED["logon_proc"] / "day=*" / "*.parquet")
         self._flags = _sql_path(self.root / REQUIRED["proc_new_flags"])
+        self.con = duckdb.connect()
+        open_remote_logon(self.con, remote_logon_path(self.out))
 
-    def _con(self, t_lo: int | None = None, t_hi: int | None = None):
-        con = duckdb.connect()
-        where = []
-        if t_lo is not None:
-            where.append(f"time >= {int(t_lo)}")
-        if t_hi is not None:
-            where.append(f"time <= {int(t_hi)}")
-        cond = ("WHERE " + " AND ".join(where)) if where else ""
-        con.execute(f"""CREATE VIEW logons AS SELECT * FROM read_parquet('{self._logons}', hive_partitioning = true) {cond}""")
-        # column names spread() expects; is_new is only read by its new-edges-only variants, which V6 does not offer
-        con.execute("CREATE VIEW rl AS SELECT time, src_user AS u, src_comp AS s, dst_comp AS d, "
-                    "CAST(NULL AS BOOLEAN) AS is_new FROM logons")
-        return con
+    def events(self, seed_type: str, seed: str, start: int) -> list:
+        """The logons that can carry the spread from this seed, from start on (analysis.spread.tree_events)."""
+        return spread_events(self.con, seed_type, seed, int(start))
 
-    def seed_for_user(self, user: str, time_seconds: int) -> str | None:
-        """A V3 user alert carries an account, not a host: seed from the host it logged on from most in that
-        relative hour (primary_src_comp in the alert table is chosen the same way)."""
-        hour_lo = (int(time_seconds) - 1) // 3600 * 3600 + 1
-        con = self._con(hour_lo, hour_lo + 3599)
+    def spread(self, seed_type: str, seed: str, t_alert: int, now: int, evts: list | None = None) -> Spread:
+        """The tree for an alert on seed (a host or an account) at t_alert, as known at now: every hop, each host at
+        its earliest time. evts: self.events(seed_type, seed, start_of(t_alert)), when the caller has them cached."""
+        start = start_of(t_alert)
+        if evts is None:
+            evts = self.events(seed_type, seed, start)
+        nodes = tree_at(evts, seed_type, seed, start, int(now))
+        reached = pd.DataFrame({
+            "host": nodes["host"].astype(str), "t": nodes["t_reached"].astype("int64"),
+            "hop": nodes["hop"].astype("int64"), "via_user": nodes["src_user"].astype(str),
+            "via_host": nodes["src_comp"].astype(str)})
+        return assemble(seed, start, self._with_proc(reached), self.host_group, seed_type, now=int(now))
+
+    def _with_proc(self, reached: pd.DataFrame) -> pd.DataFrame:
+        """Per reached host: proc data that day (proc_day), new processes within 10 min after the logon that reached
+        it (n_new, from logon_proc) and the host's first proc day (host_first_day)."""
+        if reached.empty:
+            return reached
+        days = ", ".join(str(d) for d in sorted({(int(t) - 1) // 86400 + 1 for t in reached["t"]}))
+        cur = self.con.cursor()
         try:
-            rows = con.execute("""SELECT src_comp, count(*) AS n FROM logons WHERE src_user = ?
-                                  GROUP BY src_comp ORDER BY n DESC, length(src_comp), src_comp LIMIT 1""",
-                               [user]).fetchall()
-        finally:
-            con.close()
-        return rows[0][0] if rows else None
-
-    def spread(self, seed: str, seed_time: int, depth: int = DEPTH, window_h: float = WINDOW_H,
-               lookback_s: int = LOOKBACK_S, horizon_s: int | None = None) -> Spread:
-        t0 = max(1, int(seed_time) - int(lookback_s))
-        con = self._con(t0, None if horizon_s is None else t0 + int(horizon_s))
-        try:
-            self.spread_fn(con, seed, t0, depth, window_h, False)
-            reached = con.execute(f"""
+            cur.register("reached", reached)
+            return cur.execute(f"""
+                WITH l AS (SELECT time, src_user, src_comp, dst_comp, dst_proc_day, n_new_mature_10m
+                           FROM read_parquet('{self._logons}', hive_partitioning = true) WHERE day IN ({days})),
+                     hf AS (SELECT comp, min(host_first_day) AS host_first_day FROM read_parquet('{self._flags}')
+                            WHERE comp IN (SELECT host FROM reached) GROUP BY comp)
                 SELECT r.host, r.t, r.hop, r.via_user, r.via_host,
                        max(l.dst_proc_day) AS proc_day, max(l.n_new_mature_10m) AS n_new,
                        min(hf.host_first_day) AS host_first_day
-                FROM reach r
-                LEFT JOIN logons l ON l.time = r.t AND l.src_user = r.via_user AND l.src_comp = r.via_host
-                                  AND l.dst_comp = r.host
-                LEFT JOIN (SELECT comp, min(host_first_day) AS host_first_day
-                           FROM read_parquet('{self._flags}') GROUP BY comp) hf ON hf.comp = r.host
-                WHERE r.hop > 0
+                FROM reached r
+                LEFT JOIN l ON l.time = r.t AND l.src_user = r.via_user AND l.src_comp = r.via_host
+                           AND l.dst_comp = r.host
+                LEFT JOIN hf ON hf.comp = r.host
                 GROUP BY ALL ORDER BY r.t, r.host""").df()
         finally:
-            con.close()
-        return assemble(seed, t0, reached, self.host_group)
+            cur.close()
 
     def group_table(self, sp: Spread) -> pd.DataFrame:
         return group_table(sp, self.group_summary)
 
 
-def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame) -> Spread:
-    """Reached hosts -> long account x column matrix. Pure pandas, so it is unit-tested without data."""
+def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame,
+             seed_type: str = "host", now: int | None = None) -> Spread:
+    """Reached hosts -> long account x column matrix. Pure pandas, so it is unit-tested without data. now: the clock;
+    a host reached less than WINDOW_S before it has no new-process flag yet."""
     hg = host_group.set_index("host")
     h = reached.copy()
     h["kind"] = h["host"].map(hg["kind"]).fillna("no_logons")
@@ -160,13 +154,17 @@ def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame
     na = pd.Series(pd.NA, index=h.index)
     proc_day, n_new, hfd = (h[c] if c in h else na for c in ("proc_day", "n_new", "host_first_day"))
     day = (h["t"].astype("int64") - 1) // 86400 + 1 if len(h) else na
-    # unknown, not "no": no proc data that day, or the host is still in its proc warm-up (n_new_mature is 0 there)
-    h["new_proc"] = [pd.NA if pd.isna(p) or int(p) == 0 or pd.isna(n) or pd.isna(f) or int(d) - int(f) < WARMUP_DAYS
-                     else bool(int(n) > 0) for p, n, f, d in zip(proc_day, n_new, hfd, day)]
+    # unknown, not "no": no proc data that day, the host is still in its proc warm-up (n_new_mature is 0 there), or
+    # the window after the logon is not over at now (what starts in it is not known yet)
+    still_open = (h["t"].astype("int64") + WINDOW_S > now if now is not None and len(h)
+                  else pd.Series(False, index=h.index))
+    h["new_proc"] = [pd.NA if o or pd.isna(p) or int(p) == 0 or pd.isna(n) or pd.isna(f)
+                     or int(d) - int(f) < WARMUP_DAYS else bool(int(n) > 0)
+                     for o, p, n, f, d in zip(still_open, proc_day, n_new, hfd, day)]
     h = h.drop(columns=[c for c in ("proc_day", "n_new", "host_first_day") if c in h])
     if h.empty:
         empty = pd.DataFrame(columns=["account", "column", "n_hosts", "n_new_proc", "first_t", "hosts"])
-        return Spread(seed, t0, h, empty, [], [])
+        return Spread(seed, t0, h, empty, [], [], seed_type)
     m = (h.assign(new=h["new_proc"].fillna(False).astype(bool))
          .groupby(["via_user", "column"], as_index=False)
          .agg(n_hosts=("host", "size"), n_new_proc=("new", "sum"), first_t=("t", "min"),
@@ -176,7 +174,7 @@ def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame
     groups = [c for c in first_col.sort_values(kind="stable").index if c not in (SERVERS, UNGROUPED)]
     columns = groups + [c for c in (SERVERS, UNGROUPED) if c in first_col.index]
     accounts = h.groupby("via_user")["t"].min().sort_values(kind="stable").index.tolist()
-    return Spread(seed, t0, h, m, columns, accounts)
+    return Spread(seed, t0, h, m, columns, accounts, seed_type)
 
 
 def group_table(sp: Spread, group_summary: pd.DataFrame) -> pd.DataFrame:

@@ -43,12 +43,15 @@ Tầng clean và curated của TV3 phải có sẵn trong `$LANL_OUT` (chạy `p
 
 | File | Việc |
 |---|---|
-| `dashboard/process_data.py`, `dashboard/views/process_tab.py` | Tab tiến trình trong V4 |
-| `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: ma trận tài khoản × nhóm máy; dùng `spread()` của TV1 trong `checks/` |
+| `dashboard/process_data.py`, `dashboard/views/process_tab.py` | Tab tiến trình trong V4; chỉ hiện những gì đã biết tới mốc "now" của đồng hồ chung `dashboard/clock.py` (trên main) |
+| `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: ma trận tài khoản × nhóm máy; cây lan chung `analysis/spread.py` (như V5), cắt ở đồng hồ chung `dashboard/clock.py`; cả hai nằm trên main |
+| `dashboard/page_text.py` | Tiêu đề (kết luận) và phụ đề của biểu đồ, cùng kiểu với V5; dùng cho V6 và tab tiến trình |
 | `dashboard/ml_overlay.py` | Đường Isolation Forest gắn vào V7 của TV4 (`render(extra_curves=load_ml_curves())`) |
 | `tests/test_*.py` (5 file của TV6) | Test trên dữ liệu giả; cần khung dashboard của TV5 (`dashboard/style.py`) |
 
-Các view đọc `$LANL_DATA`. Cách TV5 gắn view vào app: `docs/tv6-dashboard-for-tv5.md`.
+Các view đọc `$LANL_DATA`; V6 đọc thêm `$LANL_OUT/analysis/spread/remote_logon.parquet` (dựng một lần bằng
+`python analysis/spread.py --out "$LANL_OUT"`, ~10 s). Test của V6 và của view tab tiến trình tự bỏ qua khi chưa có
+`analysis/spread.py`, `dashboard/spread_data.py`, `dashboard/clock.py` của main. Cách TV5 gắn view vào app: `docs/tv6-dashboard-for-tv5.md`.
 
 ## Tài liệu
 

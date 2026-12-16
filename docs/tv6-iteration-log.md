@@ -144,7 +144,7 @@ Nothing in §1 was changed after the results.
 - TV3's curated layer (`edge_day`, `dim_host` with `role`, commit `0abb087`), run locally on 10/12.
 - TV1's spread tree: `spread()` in `checks/lanl_spread_check.py` (main). V6 imports it instead of copying it, so
   V5 and V6 build the same tree. On b2's `logon_proc` it reproduces TV1's report exactly (2 hops, 24 h, 9 h
-  look-back from C17693: 395 + 122 = 517 hosts).
+  look-back from C17693: 395 + 122 = 517 hosts). Replaced on 16/12 by the team's tree `analysis/spread.py` (§8).
 - TV5's shell (`minhvh-dev`): `style_figure`, `InvestigationContext`; V6 slot "V6 · Host clusters (optional)".
 
 ## 1. Decided before any red team number was looked at
@@ -188,7 +188,7 @@ Nothing in §1 was changed after the results.
   10 min (b2's `n_new_mature_10m`), cumulative hosts if isolated in this order.
 - Default horizon 24 h after the seed, the setting the evidence above covers. From a V3 alert: a host alert
   seeds at that host; a user alert seeds at the host the account logged on from most in that hour (TV4's
-  `primary_src_comp` rule).
+  `primary_src_comp` rule). Replaced on 16/12 by the dashboard clock and an account start (§8).
 - Fixed after the first look at the page: on days 1-3 every host is in b2's proc warm-up, where
   `n_new_mature_10m` is 0, not NULL. V6 first showed "0 hosts with a new process"; it now treats warm-up hosts as
   unknown and shows "0 of 0 known".
@@ -252,3 +252,109 @@ TV6's work moved from the local `tv6/` folder into the repo layout (`pipeline/`,
   log. `pipeline/run_clean_proc.py` now writes paths relative to the data root (its manifest and report held
   absolute local paths) and records `params` (threads, memory) instead of every argument. Rerun of every step:
   all 128 data files identical to the run above; check ids, statuses and values unchanged.
+
+## 8. V6 after the dashboard review of 15/12 (16/12)
+
+The team's review (`README_1512.md`, issues 1-3) named four things in V6. Fixed as follows; nothing else changed.
+
+| Review point | Before | Now | Why |
+|---|---|---|---|
+| Issue 1: investigation views see only up to "now" | horizon 24 h / 3 days / 7 days / until day 58 after the seed | the dashboard clock (`dashboard/clock.py`): no spread before the alert is raised (end of its scored hour); then "Live" (up to the clock) or "When the alert was raised", as in V5 | an analyst on shift has only what happened so far |
+| Issue 1: groups built from all 58 days | not stated | stated in V6 (caption), `analysis/machine_groups.py` (comment at `MAIN_DAYS`) and `dashboard/group_data.py`: the map is a fixed host inventory, like a SOC's asset list; only the spread follows the clock. The days 31-58 map (§1) checks it does not hinge on the attacker | the review accepts it if written down |
+| Issue 2: look-back from the labels | 9 h (C17693 moved 8 h 45 before its first label) | 24 h, `analysis.spread.LOOK_BACK_H` = the spread window: if the alerted host was itself reached in a spread, it was reached at most one window before the flagged step | parameters from reasoning, labels only to measure |
+| Issue 3: one spread tree | TV1's prototype `spread()` ("2 hops, 24 h": every logon at hop 2), seed = the account's busiest source host in that hour for a user alert | the team's tree, `analysis/spread.py` via `dashboard/spread_data.py` (V5's): hop 1 every remote logon from the host or by the account; hop 2+ only new edges within 24 h; each host at its earliest time; all hops. A user alert starts from the account itself | same hosts and times as V5 |
+
+- V6 now also reads `$LANL_OUT/analysis/spread/remote_logon.parquet` (`python analysis/spread.py --out $LANL_OUT`,
+  ~10 s; built locally on 16/12 with main's script: 100,879,723 remote logons, the same count as `logon_proc`,
+  138,909 new edges). The process columns still come from `logon_proc` (joined on the logon that reached the host).
+- `analysis/spread.py`, `dashboard/spread_data.py` and `dashboard/clock.py` are on main, not on this branch: the V6
+  tests skip themselves until the branch is merged.
+- Check on the review's example (alert on C17693, day 2 hour 17): 3 hosts when the alert is raised (18:00), 19 by the
+  end of day 2 through 3 relay hosts, as the review states; 34 by the end of day 3. An alert on account U620@DOM1
+  starts from the account (2 hosts by the end of day 2).
+- The red team evidence V6 quotes (§2) is unchanged: it is computed from the labels in `machine_groups.py`, not from
+  V6's tree.
+
+Change ledger
+- `dashboard/group_data.py`: tree from `analysis/spread.py` instead of `checks/lanl_spread_check.py`; `LOOKBACK_S`
+  (9 h), `DEPTH` (2), own `WINDOW_H` and `seed_for_user` removed; cut at `now`; needs `LANL_OUT` too.
+- `dashboard/views/host_groups.py`: clock instead of the horizon choice; account or host start; text updated.
+- `analysis/machine_groups.py`: comment only (the manifest hashes SQL and outputs, not the script; b4 not rerun).
+- `tests/test_group_data.py` rewritten on a synthetic `remote_logon` (includes a check that V6's hosts, hops and
+  times equal `analysis.spread.spread_tree`'s); `tests/test_host_groups.py` skip guard.
+- Not changed: every data output of b1-b6, the machine groups, the process tab, the ML evaluation.
+- Verified by running, in a scratch copy of main plus these files: 93 tests pass (29 of them TV6's); V6 rendered with
+  Streamlit AppTest before the alert, live, at the alert, and from a V3 account alert: no exception.
+
+## 9. The process tab and the rest of V6 under the review's rules (16/12)
+
+§8 fixed what the review named. The same four rules were then applied to the rest of TV6's investigation views: the
+V4 process tab (not named in the review, but V4 is one of the views that must stop at "now") and the parts of V6 that
+§8 left as they were.
+
+| Rule | Where | Before | Now | Why |
+|---|---|---|---|---|
+| 1: only up to "now" | process tab from a V3 alert | the alert's whole day, hours after the alert included | nothing before the alert is raised; then from 24 h before the alert (`analysis.spread.LOOK_BACK_H`, where V5's and V6's spread starts) to the clock, "Live" or "When the alert was raised", as in V5 and V6 | an analyst on shift has only what happened so far; the three views cover the same time |
+| 1 | process tab inside V4 | V4's days, all of them | V4's days cut at the clock; a day that has not started shows a message | same |
+| 1 | process tab, "hosts that ever ran it" | `proc_rarity.n_hosts`, counted over all 58 days | hosts that ran it up to the clock, from `proc_new_flags` (one row per host's first start; at the end of day 58 it equals `n_hosts` for all 62,938 processes) | for C1215 (alert day 9 12:00) every one of its 5 new processes showed more hosts than were known at the alert |
+| 1 | process tab: logons followed by a new process, and the host order for a user alert | `n_new_mature_10m` read as soon as the logon is known, so up to 10 min ahead of the clock | a logon counts once its 10-min window has ended by the clock (for the host order: by the end of the alert's hour, when the alert is raised) | a count is known once its window is over, as the review says of the hourly score |
+| 1 | V6, a reached host's "new process" flag | the same 10-min look-ahead | unknown until that window has ended by the clock | same |
+| 1, 2 | V6, red team evidence | an info box under the matrix | its own expander, marked as an evaluation with the labels of the whole period | labels only measure; they are not something the analyst has at the clock |
+| 2: parameters from reasoning | process tab | sources written only in the reports | `dashboard/process_data.py` names the source of each: 10 min = question 8 of the team's alert review checklist; 3-day warm-up = the label-free warm-up curve (b1: 100% / 19% / 11% / 6% of pairs new on a host's days 1-4); 100 hosts = the rollout cut-off set when cleaning proc, which reads no labels (b1 K30) | the labels compared 10/50/100/500 only later (b2) and did not move it; the tab still calls it a display default |
+| 3: one definition | V6 and the process tab | each had its own `WARMUP_DAYS` | V6 imports `WINDOW_S` and `WARMUP_DAYS` from `dashboard/process_data.py` | one definition in one place |
+| 3, 4 | process tab | | no change: its logons are remote logons only (`src_comp <> dst_comp`), the population the review's "new edge" uses; it uses neither new edges nor the tree; it reports no evaluation | |
+
+- Not in scope here: rule 4 for the V7 ML line. `analysis/evaluate_ml.py` uses TV4's `evaluate_q6` helpers, so it
+  has the latency and catch rules the review names for TV4; it will be rerun once TV4 changes them.
+- Example after the change (alert on host C1215, day 9 12:00, shown at 13:00): from day 8 12:00 to day 9 13:00, 391
+  process starts, 5 processes new to the host (1 not widespread), no logon followed by a new process.
+
+Change ledger
+- `dashboard/process_data.py`: periods in seconds (`t_lo`, `t_hi` <= `now`) instead of whole days;
+  `hosts_by_now` from `proc_new_flags` replaces `hosts_ever` from `proc_rarity` (no longer read by the tab); logons
+  count once their window has ended; `HostActivity` gains `t_lo`, `t_hi`, `now`, `n_logons_done`; parameter sources.
+- `dashboard/views/process_tab.py`: clock (`dashboard.clock.ensure()`), alert timing (`dashboard.spread_data.raised_at`,
+  `start_of`), Live / When raised; `render_process_tab` keeps its arguments and adds `now=`; texts.
+- `dashboard/group_data.py`, `dashboard/views/host_groups.py`: shared `WINDOW_S` / `WARMUP_DAYS`; flag waits for its
+  window; evidence moved to an expander.
+- Tests: the process tab view's tests skip until main's modules are there, like V6's; new tests that nothing after the
+  clock shows (period, host counts, logon windows, axis, V6 flag).
+- Docs: `docs/tv6-dashboard-for-tv5.md`, `docs/tv6.md`, `docs/tv6-data-dictionary.md`.
+- Not changed: every data output of b1-b6, the machine groups, the ML evaluation.
+- Verified: on main plus TV6's files, 97 tests pass (33 of them TV6's); on TV5's branch plus TV6's files (the preview),
+  42 pass; on this branch alone, 15 pass and 3 files skip. On the full data, no process start, logon or host count after
+  the clock for three alerts. Both views rendered with Streamlit AppTest before the alert, when raised, for a user
+  alert, and inside V4 with days before and after the clock: no exception.
+
+## 10. V6 and the process tab against the visualization lectures (16/12)
+
+The leader asked everyone to review their AI-written charts against the lecture slides (6, 7, 8, 10, 11, 14, 17):
+whether the analyst can answer the plan's question at once, and whether an audience sees the point of each plot on a
+slide. Review, principle by principle, with before/after screenshots and advice for the slides:
+`docs/tv6-viz-review.md`, `reports/tv6/dashboard/`.
+
+| Lecture point | View | Before | Now |
+|---|---|---|---|
+| Title states the message (17, 11) | both | the chart's topic or a question | the finding as known at the clock, and a subtitle that says what to do |
+| Visual hierarchy, eliminate clutter (17) | both | controls, long captions and number tiles before the chart | question, controls on one row, finding, chart; details in expanders (V6) or tabs (process tab, which V4 shows inside an expander) |
+| Effective encoding (7, 14) | V6 | cells stretched to ~170×19 px bars, rotated labels, clipped axis title, continuous colourbar for 4 bins | fixed matrix cells with the count in each, horizontal labels with group sizes, the bins written out |
+| Colour by job (7, 11, 17) | V6 | one blue ramp for groups and for servers and ungrouped hosts | blue for groups, gray for context (validated ordinal ramps), amber dot for a new process (the same amber as in the process tab) |
+| Signal detection, balance data and context (8, 11) | process tab | a 6-minute burst squeezed into one column of a 26 h axis | zoomed to the new processes by default, whole period one click away |
+| Direct labelling, enclosure (11, 8) | process tab | legend over the toolbar, alert line with a colliding label | keys in the subtitle; flagged hour as a band, or a note when it would fill the chart |
+| Table rules (11) | V6 | "None" in cells, all-zero columns | "–", right-aligned numbers, "k of n" for new processes, share reached as a 0–100% bar |
+
+- Not changed: data, tree, groups, parameters, what is known at the clock (§8-§9); TV5's and the leader's files.
+- New: `dashboard/page_text.py` (title and subtitle in V5's look, keys in sentences); `tv6/local/preview_tv6.sh`
+  copies it too.
+
+Change ledger
+- `dashboard/views/host_groups.py`: `finding()`, `matrix_cells()`, `legend_html()`, `groups_table()`; new
+  `build_figure()` (numeric axes, two heatmaps, number and mark overlays); page order; `MAX_GROUPS` 20 → 11 for the
+  matrix only (the table keeps every group).
+- `dashboard/views/process_tab.py`: `finding()`, `focus_range()`; `build_figure()` without legend, with band or
+  note and day-aware ticks; tiles removed; tabs for table and definitions.
+- Tests: `tests/test_host_groups.py` rewritten for the new matrix and text; `tests/test_process_tab.py` gains title,
+  zoom and band tests.
+- Verified: on main plus TV6's files 102 tests pass (38 TV6); preview on TV5's branch 47; branch alone 15 pass and
+  3 files skip. Rendered in headless Chrome (screenshots above) and with Streamlit AppTest in 10 states, the process
+  tab inside an expander as V4 shows it: no exception.

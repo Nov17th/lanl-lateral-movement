@@ -67,6 +67,10 @@ Dùng cho b2: một Start là "tiến trình mới trên máy" khi `time = first
 
 Phân bố: 39.590 tiến trình (63%) chỉ chạy trên 1 máy nhưng chỉ chiếm 0,37% số Start; 373 tiến trình chạy trên hơn 500 máy chiếm 84,7% số Start.
 
+Bảng này đếm trên cả 58 ngày, nên từ 16/12 tab tiến trình của V4 không đọc nó nữa: số máy đã chạy một tiến trình được
+đếm tới mốc "now" từ `proc_new_flags` (mỗi dòng là lần Start đầu tiên của một tiến trình trên một máy; tới cuối
+ngày 58 thì đúng bằng `n_hosts` ở đây, đã kiểm cả 62.938 tiến trình).
+
 ## 4. Giới hạn đã biết
 
 1. **Không có thời lượng tiến trình** (thiếu End).
@@ -229,7 +233,9 @@ the lines stay comparable.
 - **Đầu vào:** `curated/edge_day` và `curated/dim_host` của TV3 (`<LANL_OUT>/curated`, commit `0abb087`).
 - **Ý nghĩa:** nhóm máy được **đoán từ hành vi**: hai máy cùng nhóm khi cùng những tài khoản làm việc trên cả
   hai. LANL không có tên máy, subnet hay danh mục tài sản, nên đây là gợi ý để đọc đường lan, không phải sự thật.
-  Giống `dim_host.role` của TV3: dùng cả 58 ngày, nên **không dùng làm đặc trưng cho mô hình**.
+  Giống `dim_host.role` của TV3: dùng cả 58 ngày, nên **không dùng làm đặc trưng cho mô hình**. V6 coi bản đồ này
+  là danh mục máy có sẵn (như danh sách tài sản của SOC), không phải thứ biết được ở mốc "now"; chỉ cây lan của V6
+  đi theo đồng hồ chung.
 - **Nhãn:** không bảng nào có nhãn. Phần đánh giá với red team chỉ chạy sau khi bản đồ đã ghi xong, và chỉ nằm
   trong báo cáo.
 
@@ -270,8 +276,11 @@ Gồm tham số, thống kê của bản đồ, số máy đích red team theo `
 
 ## V6 đọc thêm
 
-- `curated/tv6/logon_proc` (b2): cây lan dựng bằng hàm `spread()` của TV1 (`checks/lanl_spread_check.py`,
-  biến thể "2 bước, 24 giờ", nhìn ngược 9 giờ) chạy trên bảng này. Bảng có đúng 100.879.723 đăng nhập từ xa của
-  người, bằng `remote_logons.parquet` của TV1.
+- `$LANL_OUT/analysis/spread/remote_logon.parquet` (`analysis/spread.py` của nhóm, cùng cây với V5): bước 1 là mọi
+  đăng nhập từ xa từ máy bị báo (hoặc bằng tài khoản bị báo), từ 24 giờ trước cảnh báo; từ bước 2 chỉ theo cạnh mới
+  trong 24 giờ sau khi máy nguồn bị chạm; mỗi máy lấy lần bị chạm sớm nhất; cắt ở mốc "now" của đồng hồ chung.
+- `curated/tv6/logon_proc` (b2): cột tiến trình mới của lần đăng nhập đã chạm tới mỗi máy. Bảng có đúng
+  100.879.723 đăng nhập từ xa của người, bằng số dòng của `remote_logon.parquet`.
 - `curated/tv6/proc_new_flags.parquet` (b2): ngày đầu có dữ liệu proc của mỗi máy. Máy còn trong 3 ngày
-  warm-up, hoặc không có proc hôm đó, thì cột "tiến trình mới" là *không biết*, không phải *không*.
+  warm-up, hoặc không có proc hôm đó, hoặc lần đăng nhập chạm tới máy chưa qua đủ 10 phút tính tới mốc "now", thì
+  cột "tiến trình mới" là *không biết*, không phải *không*.
