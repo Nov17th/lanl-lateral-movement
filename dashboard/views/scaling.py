@@ -1,4 +1,4 @@
-"""V9: measured three-engine size scaling with visible resource-limit outcomes."""
+"""V9: engine choice from real data, concurrency and labelled load tests."""
 import plotly.express as px
 import pandas as pd
 import streamlit as st
@@ -24,15 +24,60 @@ def comparison(data, column="wall_seconds"):
     return style_figure(fig)
 
 
+def capacity_chart(data):
+    batches = data.groupby(["fanout", "repeat"], as_index=False).agg(
+        seconds=("batch_seconds", "max"), peak_rss_gib=("peak_batch_rss_gib", "max"),
+        completed=("status", lambda values: (values == "ok").sum()))
+    batches = batches[batches.completed == batches.fanout]
+    summary = batches.groupby("fanout", as_index=False).agg(
+        seconds=("seconds", "median"), minimum=("seconds", "min"),
+        maximum=("seconds", "max"), peak_rss_gib=("peak_rss_gib", "max"),
+        repeats=("repeat", "count"))
+    summary["error_plus"] = summary.maximum - summary.seconds
+    summary["error_minus"] = summary.seconds - summary.minimum
+    figure = px.line(summary, x="fanout", y="seconds", markers=True,
+                     error_y="error_plus", error_y_minus="error_minus",
+                     hover_data=["peak_rss_gib", "repeats"],
+                     title="Same 58-day snapshot · concurrent DuckDB refreshes",
+                     labels={"fanout": "Concurrent refreshes", "seconds": "Batch completion time (seconds)"})
+    figure.update_xaxes(tickvals=summary.fanout.tolist())
+    return style_figure(figure), summary
+
+
+def load_chart(data):
+    ok = data[data.status == "ok"]
+    summary = ok.groupby("copies", as_index=False).agg(
+        seconds=("wall_seconds", "median"), minimum=("wall_seconds", "min"),
+        maximum=("wall_seconds", "max"), input_rows=("input_rows", "first"),
+        input_bytes=("input_bytes", "first"), peak_rss_gib=("peak_process_tree_rss_gib", "max"),
+        completed=("status", "count"))
+    summary["error_plus"] = summary.maximum - summary.seconds
+    summary["error_minus"] = summary.seconds - summary.minimum
+    figure = px.line(summary, x="copies", y="seconds", markers=True,
+                     error_y="error_plus", error_y_minus="error_minus",
+                     hover_data=["input_rows", "input_bytes", "peak_rss_gib", "completed"],
+                     title="DuckDB on materialized, time-shifted load-test copies",
+                     labels={"copies": "Copies of the 58-day snapshot", "seconds": "Total runtime (seconds)"})
+    figure.update_xaxes(tickvals=summary.copies.tolist())
+    return style_figure(figure), summary
+
+
 def render():
-    st.header("V9 · Data-size scaling")
-    st.markdown("**User:** data/SIEM engineer · **Question:** Which engine handles growing log volume? · **Decision:** Choose an engine for the runtime and memory budget.")
+    st.header("V9 · Engine capacity")
+    st.markdown("**User:** data/SIEM engineer · **Question:** Can one machine still refresh the hourly log aggregate as input and concurrent demand grow? · **Decision:** Keep DuckDB on one machine or evaluate a physical Spark cluster.")
     try:
         data = tv2_data.load("scaling_results.parquet")
         meta = tv2_data.metadata("scaling_metadata.json")
     except FileNotFoundError:
         st.info("Measured benchmark results are missing. This view will be available after the experiment completes.")
         return
+    real_duck = data[(data.engine == "duckdb") & (data.days == 58) & (data.status == "ok")]
+    if len(real_duck) == meta["repeats"]:
+        st.success(f"Decision for the measured hourly workload: keep DuckDB on one machine. "
+                   f"The real 58-day input completed {len(real_duck)}/{meta['repeats']} runs; "
+                   f"median total runtime was {real_duck.wall_seconds.median():.1f} seconds. "
+                   "A need for a physical Spark cluster has not been observed.")
+    st.subheader("Real LANL day prefixes · engine comparison")
     st.caption(f"Same real inputs and workload · {meta['repeats']} runs per configuration · process-tree RSS stop threshold: {meta['rss_limit_gib']:g} GiB.")
     outcomes = data.assign(completed=data.status.eq("ok")).groupby(["engine", "days"], as_index=False).agg(
         completed=("completed", "sum"), attempted=("repeat", "count"))
@@ -50,7 +95,38 @@ def render():
     if not failed.empty:
         st.warning("Some runs reached a memory/time limit or failed. They are listed separately; their stop times are not query completion times.")
         st.dataframe(failed[["engine", "days", "repeat", "status", "wall_seconds", "peak_process_tree_rss_gib"]], hide_index=True)
-    st.dataframe(data[["engine", "days", "repeat", "status", "wall_seconds", "query_seconds", "peak_process_tree_rss_gib", "input_rows", "input_bytes"]], hide_index=True)
-    st.info("Measured on one laptop with Spark local[2]. Results support engine choice for this configuration; they do not measure the benefit of adding physical cluster hosts.")
+    with st.expander("All original engine runs"):
+        st.dataframe(data[["engine", "days", "repeat", "status", "wall_seconds", "query_seconds", "peak_process_tree_rss_gib", "input_rows", "input_bytes"]], hide_index=True)
+    try:
+        concurrent = tv2_data.load("capacity_results.parquet")
+        capacity_meta = tv2_data.metadata("capacity_metadata.json")
+    except FileNotFoundError:
+        concurrent = None
+    if concurrent is not None:
+        st.subheader("Concurrent demand · real 58-day input")
+        st.caption("Each refresh reads the same snapshot in a fresh process. The x-axis is simultaneous jobs, not more data.")
+        chart, summary = capacity_chart(concurrent)
+        st.plotly_chart(chart, width="stretch")
+        st.dataframe(summary[["fanout", "seconds", "minimum", "maximum", "peak_rss_gib", "repeats"]], hide_index=True)
+        st.caption(f"{capacity_meta['repeats']} batches per setting; every worker result was checked against the original hourly aggregate. "
+                   f"Batch stop threshold: {capacity_meta['rss_limit_gib']:g} GiB sampled process-tree RSS.")
+    try:
+        scaled = tv2_data.load("scale_results.parquet")
+        scale_meta = tv2_data.metadata("scale_metadata.json")
+    except FileNotFoundError:
+        scaled = None
+    if scaled is not None:
+        st.subheader("Growing input · labelled load test")
+        st.warning("The 2×–8× inputs repeat and time-shift the same LANL observations. They are materialized load-test copies, not new independent days or future-log forecasts. Only the query columns were copied.")
+        chart, summary = load_chart(scaled)
+        st.plotly_chart(chart, width="stretch")
+        st.dataframe(summary[["copies", "input_rows", "input_bytes", "seconds", "minimum", "maximum", "peak_rss_gib", "completed"]], hide_index=True)
+        st.caption(f"{scale_meta['repeats']} fresh-process runs per load level; full result hash checked for every run. "
+                   f"Stop threshold: {scale_meta['rss_limit_gib']:g} GiB sampled process-tree RSS.")
+    st.info("Spark was measured only in local[2] mode on one laptop. No physical cluster benefit or crossover point has been measured. Reconsider a cluster when this workload exceeds an agreed refresh deadline or one-machine resource budget, then test it on separate hosts.")
     with st.expander("Measurement conditions and versions"):
         st.write({k: meta[k] for k in ["versions", "cache", "storage", "memory", "query"]})
+        if concurrent is not None:
+            st.write({k: capacity_meta[k] for k in ["scope", "cache", "memory"]})
+        if scaled is not None:
+            st.write({k: scale_meta[k] for k in ["scope", "method", "caveat", "projected_columns", "cache", "memory"]})

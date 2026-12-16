@@ -65,8 +65,9 @@ are joined for evaluation and are not inputs to these six curated tables.
 
 ### TV2 analysis products
 
-These three tables were built and checked on TV2's laptop on 14 Dec 2026 from
-checksum-verified HDFS exports. Paths are relative to `<LANL_CURATED>`; they
+The first three tables were built and checked on TV2's laptop on 14 Dec 2026
+from checksum-verified HDFS exports. Two V9 recheck tables were added on 16 Dec.
+Paths are relative to `<LANL_CURATED>`; they
 remain outside Git and HDFS, alongside the existing TV3 curated tables.
 
 | Table | Unique key | Rows | Parquet path | Built from |
@@ -74,8 +75,12 @@ remain outside Git and HDFS, alongside the existing TV3 curated tables.
 | tv2_network_hourly | `hour_bin` | 1,392 | `tv2/network_hourly.parquet` | Clean auth LogOn + raw flows |
 | tv2_network_acf | `metric, regime, lag_hours` | 701 | `tv2/network_acf.parquet` | Hourly series, separated by collection regime |
 | tv2_scaling_runs | `engine, days, repeat` | 45 | `tv2/scaling_results.parquet` | Equal-input pandas/DuckDB/local Spark experiment |
+| tv2_capacity_runs | `fanout, repeat, worker` | 45 | `tv2/capacity_results.parquet` | Concurrent DuckDB runs on the real 58-day snapshot |
+| tv2_scale_runs | `engine, copies, repeat` | 12 | `tv2/scale_results.parquet` | DuckDB on labelled, time-shifted load-test copies |
 
 The [TV2 B5/B6 report](../reports/tv2/b5-b6.md) records actual results and limits.
+The [V9 capacity recheck](../reports/tv2/v9-capacity-recheck.md) separates real
+concurrency from synthetic input growth and records the one-machine decision.
 The [analysis runbook](tv2-analysis.md) defines the columns, causal reference
 bands and reproducible benchmark. These are descriptive rhythm and performance
 results, rather than attack detections.
