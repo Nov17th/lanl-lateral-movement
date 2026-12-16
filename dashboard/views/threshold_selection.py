@@ -57,6 +57,8 @@ METHOD_ORDER = ("full", "no_ntlm", "no_offhours", "no_srchost")
 MAIN_TAG, BASELINE_TAG = "post_review", "pre_review"
 EXPORT_CONFIG = {"toImageButtonOptions": {"format": "png", "scale": 3, "filename": "v7_threshold"}, "displaylogo": False}
 FOOTNOTE = (
+    "Budget B sets each day's threshold X_d from the 7 previous days only; a red team user-day counts as caught "
+    "only if an hour at or after its first red team event crosses X_d. "
     "Evaluated on days 4–30 (days 1–3 are warm-up); quiet period days 31–58. "
     "Red team labels are incomplete, so precision is a lower bound."
 )
@@ -111,10 +113,10 @@ def build_v7_figure(
 
     hover = (
         "<b>%{fullData.name}</b><br>Alerts/day (days 4–30): %{x:.1f}<br>Caught: %{y:.1f}%<br>"
-        "Threshold: %{customdata[0]:.2f}<br>Quiet days 31–58: %{customdata[1]:.2f}/day<br>"
-        "Median latency: %{customdata[2]:.1f} h<extra></extra>"
+        "Median X_d: %{customdata[0]:.2f}<br>Quiet days 31–58: %{customdata[1]:.2f}/day<br>"
+        "Median latency: %{customdata[2]:.0f} min<extra></extra>"
     )
-    cd_cols = ["threshold", "alerts_per_day_quiet", "median_latency_hours"]
+    cd_cols = ["threshold", "alerts_per_day_quiet", "median_latency_min"]
     ends: list[tuple[float, float, str]] = []  # direct labels at line ends
 
     if baseline_df is not None and not baseline_df.empty:
@@ -275,7 +277,8 @@ def load_eval_data(tv4_dir_str: str) -> tuple[pd.DataFrame, dict[str, dict]]:
 def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
     st.header("V7 · Threshold selection")
     st.markdown(
-        "**User:** SOC lead  ·  **Question:** At threshold X, how many alerts/day are raised, "
+        "**User:** SOC lead  ·  **Question:** At alert budget B (which fixes each day's threshold X_d from the "
+        "7 previous days), how many alerts/day are raised, "
         "what % of red team activity is caught, and with what latency? (Q6)  ·  "
         "**Decision:** Set the operational alert threshold and analyst staffing level."
     )
@@ -323,13 +326,18 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
     sel_full = _row_at(curves_df, "full", int(selected_budget))
     sel_nontlm = _row_at(curves_df, "no_ntlm", int(selected_budget))
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Alerts/day (days 4–30)", f"{sel_full['alerts_per_day_eval']:.1f}", f"Threshold X = {sel_full['threshold']:.2f}", delta_color="off")
+    k1.metric("Alerts/day (days 4–30)", f"{sel_full['alerts_per_day_eval']:.1f}",
+              f"X_d median {sel_full['threshold']:.2f} (range {sel_full['threshold_min']:.2f}–{sel_full['threshold_max']:.2f})",
+              delta_color="off")
     k2.metric("Red team caught (Full)",
               f"{sel_full['recall_user_day'] * 100.0:.1f}% user-days | {sel_full['recall_event'] * 100.0:.1f}% events",
-              f"No-NTLM: {sel_nontlm[metric] * 100.0:.1f}%" if sel_nontlm is not None else "", delta_color="off")
-    lat_val, iqr_val = sel_full["median_latency_hours"], sel_full["iqr_latency_hours"]
-    k3.metric("Median detection latency", f"{lat_val:.1f} h" if pd.notna(lat_val) else "N/A",
-              f"IQR: {iqr_val:.1f} h" if pd.notna(iqr_val) else "", delta_color="off")
+              f"No-NTLM: {sel_nontlm[metric] * 100.0:.1f}% · alerted only before the attack: "
+              f"{int(sel_full['n_early_only'])} user-days (not counted)" if sel_nontlm is not None else "",
+              delta_color="off")
+    lat_val, iqr_val = sel_full["median_latency_min"], sel_full["iqr_latency_min"]
+    k3.metric("Median detection latency", f"{lat_val:.0f} min" if pd.notna(lat_val) else "N/A",
+              f"IQR: {iqr_val:.0f} min (first red team event → end of alert hour)" if pd.notna(iqr_val) else "",
+              delta_color="off")
     k4.metric("Quiet days 31–58 FP/day", f"{sel_full['alerts_per_day_quiet']:.2f}",
               f"R1 floor: {float(r1['alerts_per_day_quiet']):.1f}/day" if r1 else "", delta_color="off")
 
@@ -358,8 +366,9 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
         st.info(text)
 
     with st.expander("Table view"):
-        cols = ["method", "target_budget", "threshold", "alerts_per_day_eval", "alerts_per_day_quiet",
-                "recall_user_day", "recall_event", "median_latency_hours", "iqr_latency_hours"]
+        cols = ["method", "target_budget", "threshold", "threshold_min", "threshold_max", "alerts_per_day_eval",
+                "alerts_per_day_quiet", "recall_user_day", "recall_event", "n_early_only",
+                "median_latency_min", "iqr_latency_min"]
         st.dataframe(curves_df[cols], use_container_width=True, hide_index=True)
 
     st.caption(

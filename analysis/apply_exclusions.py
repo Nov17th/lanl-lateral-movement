@@ -34,7 +34,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from analysis.evaluate_q6 import N_EVAL_DAYS, N_QUIET_DAYS, load_redteam, threshold_at_budget  # noqa: E402
+from analysis.alerting import causal_thresholds  # noqa: E402
+from analysis.evaluate_q6 import N_EVAL_DAYS, N_QUIET_DAYS, load_redteam  # noqa: E402
 from analysis.feature_spec import EVAL_DAYS, QUIET_DAYS  # noqa: E402
 
 SCORE_COLS = ("score_full", "score_no_ntlm", "score_no_offhours", "score_no_srchost")
@@ -120,25 +121,32 @@ def apply_review_rules(ud: pd.DataFrame, uh: pd.DataFrame, rule_names: list[str]
 
 
 def before_after(ud: pd.DataFrame, post: pd.DataFrame, rt_eval: pd.DataFrame) -> pd.DataFrame:
-    """Checklist step 5: at the SAME threshold X (pre-review X for budget b) and at the same budget b."""
+    """Checklist step 5 with the causal per-day threshold X_d: at the SAME X_d (pre-review) and at the same budget b.
+
+    Quick user-day view (daily max >= X_d). The hour-exact numbers (early-only, latency) come from evaluate_q6.py.
+    X = median of X_d over days 4-30.
+    """
     n_ud = rt_eval[["user_id", "day"]].drop_duplicates().shape[0]
     n_ev = len(rt_eval)
+    budgets = (10, 20, 50)
+    pre_e, post_e = (f[f["day"].between(*EVAL_DAYS)] for f in (ud, post))
+    pre_q, post_q = (f[f["day"].between(*QUIET_DAYS)] for f in (ud, post))
     rows = []
     for col in ("score_full", "score_no_ntlm"):
-        pre_e, post_e = (f[f["day"].between(*EVAL_DAYS)] for f in (ud, post))
-        pre_q, post_q = (f[f["day"].between(*QUIET_DAYS)] for f in (ud, post))
-        for b in (10, 20, 50):
-            x = threshold_at_budget(pre_e[col].to_numpy(), b)
-            x_post = threshold_at_budget(post_e[col].to_numpy(), b)
-            pre_hit, post_hit_x, post_hit_b = pre_e[pre_e[col] >= x], post_e[post_e[col] >= x], post_e[post_e[col] >= x_post]
+        x_pre = causal_thresholds(ud[["day", col]], col, budgets)
+        x_post = causal_thresholds(post[["day", col]], col, budgets)
+        for b in budgets:
+            def over(f: pd.DataFrame, x: pd.DataFrame) -> pd.Series:
+                return f[col] >= f["day"].map(x[b])
+            pre_hit, post_hit_x, post_hit_b = pre_e[over(pre_e, x_pre)], post_e[over(post_e, x_pre)], post_e[over(post_e, x_post)]
             rows.append({
                 "score": col,
                 "budget": b,
-                "X": round(x, 2),
+                "X": round(float(x_pre[b].reindex(range(EVAL_DAYS[0], EVAL_DAYS[1] + 1)).median()), 2),
                 "alerts/d pre": round(len(pre_hit) / N_EVAL_DAYS, 1),
                 "alerts/d post@X": round(len(post_hit_x) / N_EVAL_DAYS, 1),
-                "quiet/d pre": round((pre_q[col] >= x).sum() / N_QUIET_DAYS, 2),
-                "quiet/d post@X": round((post_q[col] >= x).sum() / N_QUIET_DAYS, 2),
+                "quiet/d pre": round(over(pre_q, x_pre).sum() / N_QUIET_DAYS, 2),
+                "quiet/d post@X": round(over(post_q, x_pre).sum() / N_QUIET_DAYS, 2),
                 "RT ud kept@X": f"{post_hit_x['is_redteam'].sum()}/{pre_hit['is_redteam'].sum()}",
                 "ud pre": f"{pre_hit['is_redteam'].sum() / n_ud:.1%}",
                 "ud post@b": f"{post_hit_b['is_redteam'].sum() / n_ud:.1%}",

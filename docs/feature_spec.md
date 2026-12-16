@@ -47,7 +47,7 @@ Primary key: `(user_id, day, hour_of_day)` (with monotonic `hour_bin`). Consumed
 | `ntlm_ratio` | `DOUBLE` | auth_type | `ntlm` | Share of successful `LogOn` rows with `auth_type = 'NTLM'` |
 | `n_ntlm_new_edges` | `INTEGER` | auth_type | `ntlm` | Distinct new `(user_id, dst_comp)` edges authenticated via `NTLM` |
 | `is_off_hours` | `TINYINT` | timing | `offhours` | `1` if `hour_of_day < 8 OR hour_of_day >= 18`, else `0` |
-| `max_src_distinct_users` | `INTEGER` | source_host | `srchost` | Max daily distinct human users logging out of the user's `src_comp` on that `day` |
+| `max_src_distinct_users` | `INTEGER` | source_host | `srchost` | Max distinct human users seen logging out of the user's `src_comp` so far today, up to and including this hour (never later hours) |
 | `primary_src_comp` | `VARCHAR` | context | — | Dominant `src_comp` in the hour (for V3, TV3 Q5 join, and explanations; never scored) |
 | `top_dst_comp` | `VARCHAR` | context | — | Rarest / new `dst_comp` in the hour (for V3 explanations and TV6 `proc` join; never scored) |
 
@@ -83,3 +83,41 @@ Primary key: `(dst_comp, day, hour_of_day)` (with `hour_bin`). Consumed by TV4 b
 - **From TV3 (`pipeline/`, clean & curated):** TV4 reads through a single SQL source view (`v_auth_human_remote`). As long as TV3 preserves `time, day, src_user, src_comp, dst_comp, auth_type, logon_type, auth_orient, outcome` (and keeps `U<N>@C<N>`), switching from raw to clean/curated is a one-line path change.
 - **To TV6 (`features_user_hour.parquet`):** Exported to `$LANL_OUT/tv4/features_user_hour.parquet` with exact column names above so TV6 b3 can join `proc` new-process features on `(top_dst_comp, day, hour_of_day)` and run Isolation Forest on `analysis.feature_spec.get_feature_names("user_hour", ablation="no_ntlm")` or `"full"`.
 - **Programmatic registry:** Maintained in [`analysis/feature_spec.py`](../analysis/feature_spec.py).
+
+## 7. Scoring, threshold and evaluation (b3, b6, V3, V7)
+
+**Score (b3, `analysis/score_anomalies.py`).** Each hour is scored only against the past:
+
+- robust z-scores against the entity's own `[d-7, d-1]`;
+- `S_peer`, the share of all entity-hours of `[d-7, d-1]` with a lower rarity signal. The same day is never used: ranking within the day needs hours that have not happened yet.
+
+**Threshold (`analysis/alerting.py`).** The analyst fixes a budget B (alerts per day) in advance. On day d the threshold `X_d` is the `(B·n)`-th highest daily-max score over the `n` reference days `[d-7, d-1]`, never below `MIN_SCORE = 1.0`. Two details:
+
+- Warm-up days 1–3 are left out of the reference because they have little or no history and their scores are inflated. Day 4 uses day 3.
+- `X_d` is fixed at 00:00 of day d.
+
+An entity raises an alert at the end of its first hour with score ≥ `X_d`. V3 shows that hour's score and reason once the dashboard clock reaches it, and hands V4/V5 the first second of that hour. The realized alerts per day vary around B: weekdays get more and weekends fewer, because a 7-day reference mixes both. V7 plots the realized rate on its x-axis.
+
+**Evaluation (b6, `analysis/evaluate_q6.py`).**
+
+- A red team user-day (or host-day) is caught only if an hour at or after its first red team event crosses `X_d`.
+- An entity-day alerted only in earlier hours is counted apart as `n_early_only` and is not caught.
+- Latency is in minutes, from the first red team second to the end of the alert hour, so the minimum is the rest of that hour.
+- Event recall sums the red team events of the caught user-days.
+
+**Where the parameters come from.**
+
+| Parameter | Value | Source |
+|---|---|---|
+| Baseline window | 7 days | Covers one weekly cycle; reasoning, not labels |
+| `SIGMA_MIN`, `Z_CAP` | 0.35, 10 | Stops z from blowing up when MAD = 0 (95% of hours have no new edge); reasoning |
+| Warm-up | days 1–3 | No history yet; reasoning, then checked against the score distribution |
+| `MIN_SCORE` | 1.0 | Below it an hour shows nothing beyond the peer floor; reasoning |
+| Feature weights (b3) | see code | **Hand-tuned while looking at days 4–30 recall** (labels). There is no held-out set, so the recall on days 4–30 is optimistic. Days 31–58 only measure false alarms. |
+| `cold_start_account` weight | 0.5 | From the manual review labels (a) (docs/review_checklist.md), not from red team labels |
+
+**Known limits.**
+
+- Hours with only failed logons and no success are dropped by the fail LEFT JOIN, so `fail_ratio` never sees them.
+- The baseline counts active hours only: an account idle for 7 days has no baseline. This is the `cold_start_account` review rule.
+- The review checklist counts "No data" as No. `review_evidence.py` prints how many (a) labels would turn (c) otherwise.

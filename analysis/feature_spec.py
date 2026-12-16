@@ -206,7 +206,7 @@ USER_HOUR_FEATURES: tuple[FeatureDef, ...] = (
         group="source_host",
         ablation_tag="srchost",
         question="Q2/Q6",
-        formula="MAX(distinct human users originating from src_comp on day)",
+        formula="MAX(distinct human users originating from src_comp on day, up to this hour)",
         rationale="Behavioural proxy for compromised jump hosts without using host ID; isolated under 'srchost'",
     ),
 )

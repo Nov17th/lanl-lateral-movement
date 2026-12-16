@@ -173,6 +173,13 @@ def main() -> None:
     ev.to_csv(dst, index=False, encoding="utf-8-sig")
     print(f"[b5] Wrote {dst}")
     print(ev[["alert_id"] + [f"q{i}" for i in range(1, 9)] + ["label", "note"]].to_string(index=False))
+
+    # Checklist rule: No data counts as No. Cold-start accounts lack history, so Q6/Q7 are often No data:
+    # report how many (a) labels would turn (c) if No data counted as Yes instead.
+    q = ev[[f"q{i}" for i in range(5, 9)]]
+    flip = (ev["label"] == "a") & ((q == YES) | (q == ND)).sum(axis=1).ge(2)
+    print(f"[b5] Sensitivity: {int(flip.sum())} of {int((ev['label'] == 'a').sum())} (a) labels become (c) "
+          f"if No data counted as Yes: {', '.join(ev.loc[flip, 'alert_id'].astype(str)) or '-'}")
     print("\nLabels:", ev["label"].value_counts().to_dict())
 
 

@@ -4,10 +4,14 @@
 Scoring design (no clean baseline period in LANL):
   1. Strictly causal 7-day rolling window [d-7, d-1] per entity (never uses future days 31-58).
   2. Robust Z-score on log1p(x) using median/MAD with floor SIGMA_MIN=0.35 and cap 10.0.
-  3. Cross-sectional daily peer rank S_peer to prevent baseline self-contamination (e.g. C17693).
+  3. Peer rank S_peer: where this hour's signal falls among ALL entity-hours of the past 7 days
+     (not the same day, which would need hours that have not happened yet). It still guards against
+     an entity whose own baseline is already noisy (e.g. C17693).
   4. Warm-up flag is_eval_day = (day >= 4) excluding days 1-3 from Q6 evaluation.
   5. Streaming day-by-day window keeps peak RAM under ~500 MB on 6.38M user-hour rows.
   6. Outputs 4 user ablation scores + Q3 host scores + Vietnamese reason_text + TV5 InvestigationContext fields.
+  7. Hour tables keep hours with score >= alerting.MIN_SCORE (or a new edge), so the alert hour under any
+     threshold can be found later (analysis/alerting.py).
 
 Usage:
     python analysis/score_anomalies.py --out "$LANL_OUT"
@@ -28,11 +32,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from analysis.alerting import MIN_SCORE  # noqa: E402
 from analysis.feature_spec import (  # noqa: E402
     DAY_SECONDS,
-    EVAL_DAYS,
     HOUR_SECONDS,
-    QUIET_DAYS,
     WARMUP_DAYS,
     validate_columns,
 )
@@ -52,7 +55,7 @@ def _score_single_day_robust_z(
     log_cols: tuple[str, ...],
     peer_signal_col: str,
 ) -> pd.DataFrame:
-    """Compute causal 7-day rolling median/MAD robust z-scores and daily peer rank for one day."""
+    """Compute causal 7-day rolling median/MAD robust z-scores and the past-7-day peer rank for one day."""
     log_names = [f"_log_{c}" for c in log_cols]
     out = cur.copy()
 
@@ -80,9 +83,14 @@ def _score_single_day_robust_z(
         if c == log_cols[0]:
             out["_base_med_raw"] = np.expm1(m)
 
-    # Cross-sectional daily peer rank (method='min' + explicit zero floor so 0-signal rows get 0.0)
+    # Peer rank against every entity-hour of [d-7, d-1]: share of past hours with a strictly lower signal.
+    # No history (day 1) -> 0. Zero signal always -> 0.
     sig = out[peer_signal_col].to_numpy(dtype=np.float64)
-    pct = pd.Series(sig).rank(pct=True, method="min").to_numpy(dtype=np.float64)
+    if hist_frames:
+        ref = np.sort(hist[peer_signal_col].to_numpy(dtype=np.float64))
+        pct = np.searchsorted(ref, sig, side="left") / ref.size
+    else:
+        pct = np.zeros_like(sig)
     s_peer = np.where(sig > 0.0, -np.log10(np.maximum(1.0 - pct, 1e-4)), 0.0)
     out["peer_pct"] = np.where(sig > 0.0, pct, 0.0).astype(np.float32)
     out["s_peer"] = np.clip(s_peer, 0.0, 4.0).astype(np.float32)
@@ -106,7 +114,7 @@ def _build_user_reason(row: pd.Series) -> str:
 
     if float(row["peer_pct"]) >= 0.99:
         top_pct = max(0.05, (1.0 - float(row["peer_pct"])) * 100.0)
-        reasons.append(f"Top {top_pct:.1f}% bất thường toàn mạng trong ngày")
+        reasons.append(f"Top {top_pct:.1f}% bất thường toàn mạng so với 7 ngày trước")
 
     if int(row["n_new_user_src"]) >= 1 and len(reasons) < 3:
         reasons.append(f"Đăng nhập từ máy nguồn mới {row['primary_src_comp']}")
@@ -137,7 +145,7 @@ def _build_host_reason(row: pd.Series) -> str:
         reasons.append(f"Tài khoản lạ đại diện: {row['sample_new_user']}")
     if float(row["peer_pct"]) >= 0.99:
         top_pct = max(0.05, (1.0 - float(row["peer_pct"])) * 100.0)
-        reasons.append(f"Top {top_pct:.1f}% máy bất thường trong ngày")
+        reasons.append(f"Top {top_pct:.1f}% máy bất thường so với 7 ngày trước")
     if not reasons:
         reasons.append(f"Đột biến {int(row['n_distinct_users_to_host'])} tài khoản đăng nhập vào máy trong 1 giờ")
     return "; ".join(reasons[:3])
@@ -161,7 +169,7 @@ def score_user_features(df_user: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
         "user_id", "day", "hour_of_day", "hour_bin",
         "primary_src_comp", "top_dst_comp", "n_new_user_dst",
         "score_full", "score_no_ntlm", "score_no_offhours", "score_no_srchost",
-        "is_eval_day",
+        "reason_text", "is_eval_day",
     ]
     out_cols = [
         "entity_type", "entity_id", "user_id", "day", "peak_hour", "peak_time_seconds",
@@ -183,7 +191,7 @@ def score_user_features(df_user: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
             peer_signal_col="sum_new_dst_rarity",
         )
         # Keep only tiny history slice for rolling window, evict old days > 7d ago
-        hist_ring[d] = cur_raw[["user_id"] + log_names]
+        hist_ring[d] = cur_raw[["user_id", "sum_new_dst_rarity"] + log_names]
         evict_d = d - ROLLING_DAYS
         if evict_d in hist_ring:
             del hist_ring[evict_d]
@@ -215,9 +223,12 @@ def score_user_features(df_user: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
         scored["score_no_srchost"] = (score_base + feat_offhours + feat_ntlm).astype(np.float32)
         scored["is_eval_day"] = bool(d > WARMUP_DAYS)
 
-        # Keep compact hourly alerts for latency computation in b6
-        keep_mask = (scored["score_full"] > 1.0) | (scored["n_new_user_dst"] > 0)
-        hour_parts.append(scored.loc[keep_mask, hour_cols].copy())
+        # Keep hours that can cross any threshold (>= MIN_SCORE; the ablation scores are <= score_full)
+        # reason_text per hour so V3 can explain the alert hour itself, not the day's peak (maybe still ahead)
+        keep_mask = (scored["score_full"] >= MIN_SCORE) | (scored["n_new_user_dst"] > 0)
+        kept = scored.loc[keep_mask].copy()
+        kept["reason_text"] = kept.apply(_build_user_reason, axis=1) if len(kept) else ""
+        hour_parts.append(kept[hour_cols])
 
         # Aggregate day d to user-day immediately
         idx_peak = scored.groupby("user_id", sort=False)["score_full"].idxmax()
@@ -252,8 +263,8 @@ def score_user_features(df_user: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
     return alerts_hour, alerts_day
 
 
-def score_host_features(df_host: pd.DataFrame) -> pd.DataFrame:
-    """Stream day-by-day scoring of host-hour table (Q3) and aggregate to host-day alerts."""
+def score_host_features(df_host: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Stream day-by-day scoring of host-hour table (Q3); return (host-hour, host-day) alerts."""
     df_h = df_host.copy()
     df_h["_host_new_rarity"] = df_h["n_new_users_to_host"].to_numpy(dtype=np.float32) / (
         1.0 + df_h["prev_users_on_host"].to_numpy(dtype=np.float32)
@@ -266,6 +277,9 @@ def score_host_features(df_host: pd.DataFrame) -> pd.DataFrame:
     by_day = {d: grp for d, grp in df_h.groupby("day", sort=True)}
     hist_ring: dict[int, pd.DataFrame] = {}
     day_parts: list[pd.DataFrame] = []
+    hour_parts: list[pd.DataFrame] = []
+    hour_cols = ["dst_comp", "day", "hour_of_day", "n_new_users_to_host", "new_user_ratio", "prev_users_on_host",
+                 "sample_new_user", "score_host_q3", "score_host_q3_no_ntlm", "reason_text", "is_eval_day"]
 
     out_cols = [
         "entity_type", "entity_id", "dst_comp", "day", "peak_hour", "peak_time_seconds",
@@ -285,7 +299,7 @@ def score_host_features(df_host: pd.DataFrame) -> pd.DataFrame:
             log_cols=HOST_LOG_COLS,
             peer_signal_col="_host_new_rarity",
         )
-        hist_ring[d] = cur_raw[["dst_comp"] + log_names]
+        hist_ring[d] = cur_raw[["dst_comp", "_host_new_rarity"] + log_names]
         evict_d = d - ROLLING_DAYS
         if evict_d in hist_ring:
             del hist_ring[evict_d]
@@ -305,6 +319,10 @@ def score_host_features(df_host: pd.DataFrame) -> pd.DataFrame:
             + 1.8 * scored["host_ntlm_ratio"].to_numpy(dtype=np.float32) * has_new
         ).astype(np.float32)
         scored["is_eval_day"] = bool(d > WARMUP_DAYS)
+        keep_mask = (scored["score_host_q3"] >= MIN_SCORE) | (scored["n_new_users_to_host"] > 0)
+        kept = scored.loc[keep_mask].copy()
+        kept["reason_text"] = kept.apply(_build_host_reason, axis=1) if len(kept) else ""
+        hour_parts.append(kept[hour_cols])
 
         idx_peak = scored.groupby("dst_comp", sort=False)["score_host_q3"].idxmax()
         peak = scored.loc[idx_peak].copy()
@@ -323,7 +341,8 @@ def score_host_features(df_host: pd.DataFrame) -> pd.DataFrame:
         day_parts.append(ah[out_cols])
 
     alerts_host = pd.concat(day_parts, ignore_index=True)
-    return alerts_host.sort_values(["day", "score_host_q3"], ascending=[True, False]).reset_index(drop=True)
+    alerts_host = alerts_host.sort_values(["day", "score_host_q3"], ascending=[True, False]).reset_index(drop=True)
+    return pd.concat(hour_parts, ignore_index=True), alerts_host
 
 
 def resolve_curated_dir(out_dir: Path, curated_dir: str | None) -> Path | None:
@@ -409,14 +428,14 @@ def attach_redteam_labels(
     out_dir: Path,
     alerts_user_day: pd.DataFrame,
     alerts_host_day: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, int]]:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Attach ground-truth red team flags strictly AFTER scoring for internal Q6/Q3 verification."""
     rt_dir = out_dir / "redteam"
     if not rt_dir.is_dir():
         alerts_user_day["is_redteam"] = False
         alerts_user_day["rt_event_count"] = 0
         alerts_host_day["is_redteam_target"] = False
-        return alerts_user_day, alerts_host_day, {}
+        return alerts_user_day, alerts_host_day
 
     rt_glob = str(rt_dir / "day=*" / "*.parquet").replace("\\", "/")
     con = duckdb.connect()
@@ -437,21 +456,11 @@ def attach_redteam_labels(
     alerts_host_day = alerts_host_day.merge(rt_hd, on=["dst_comp", "day"], how="left")
     alerts_host_day["is_redteam_target"] = alerts_host_day["is_redteam_target"].eq(True)
 
-    rt_eval = rt[rt["day"].between(EVAL_DAYS[0], EVAL_DAYS[1])]
-    meta = {
-        "rt_eval_events": int(len(rt_eval)),
-        "rt_eval_user_days": int(rt_eval[["user_id", "day"]].drop_duplicates().shape[0]),
-        "rt_eval_host_days": int(rt_eval[["dst_comp", "day"]].drop_duplicates().shape[0]),
-    }
-    return alerts_user_day, alerts_host_day, meta
+    return alerts_user_day, alerts_host_day
 
 
-def print_audit_metrics(
-    alerts_user_day: pd.DataFrame,
-    alerts_host_day: pd.DataFrame,
-    meta: dict[str, int],
-) -> None:
-    """Print quick recall and quiet-day FP audit at standard SOC alert budgets."""
+def check_finite(alerts_user_day: pd.DataFrame, alerts_host_day: pd.DataFrame) -> None:
+    """Fail on NaN/Inf scores. Recall and latency come from evaluate_q6.py (causal per-day threshold)."""
     for name, df, cols in (
         ("alerts_user_day", alerts_user_day, ["score_full", "score_no_ntlm", "score_no_offhours", "score_no_srchost"]),
         ("alerts_host_day", alerts_host_day, ["score_host_q3", "score_host_q3_no_ntlm"]),
@@ -460,43 +469,6 @@ def print_audit_metrics(
             if not np.isfinite(df[c].to_numpy()).all():
                 raise AssertionError(f"Non-finite values detected in {name}.{c}")
     print("[b3] PASS finite-score check (0 NaN / 0 Inf across all score columns)")
-
-    if not meta:
-        return
-
-    eval_u = alerts_user_day[alerts_user_day["day"].between(EVAL_DAYS[0], EVAL_DAYS[1])]
-    quiet_u = alerts_user_day[alerts_user_day["day"].between(QUIET_DAYS[0], QUIET_DAYS[1])]
-    n_eval_days = EVAL_DAYS[1] - EVAL_DAYS[0] + 1
-    n_quiet_days = QUIET_DAYS[1] - QUIET_DAYS[0] + 1
-
-    print(f"\n[b3] Quick Audit on Eval Days {EVAL_DAYS[0]}..{EVAL_DAYS[1]} "
-          f"(denominators: {meta['rt_eval_user_days']} user-days, {meta['rt_eval_events']} events):")
-    for col in ("score_full", "score_no_ntlm", "score_no_offhours", "score_no_srchost"):
-        s_sorted = np.sort(eval_u[col].to_numpy())[::-1]
-        parts = []
-        for budget in (10, 20, 50, 100):
-            k = min(len(s_sorted) - 1, budget * n_eval_days - 1)
-            thr = float(s_sorted[k])
-            hit = eval_u[eval_u[col] >= thr]
-            rec_ud = hit["is_redteam"].sum() / meta["rt_eval_user_days"]
-            rec_ev = hit["rt_event_count"].sum() / meta["rt_eval_events"]
-            quiet_per_day = (quiet_u[col] >= thr).sum() / n_quiet_days
-            parts.append(f"@{budget}/d: ud={rec_ud:.1%}, ev={rec_ev:.1%}, quiet={quiet_per_day:.1f}/d")
-        print(f"  {col:<18} | " + " | ".join(parts))
-
-    eval_h = alerts_host_day[alerts_host_day["day"].between(EVAL_DAYS[0], EVAL_DAYS[1])]
-    print(f"\n[b3] Quick Q3 Host Audit on Eval Days {EVAL_DAYS[0]}..{EVAL_DAYS[1]} "
-          f"(denominator: {meta['rt_eval_host_days']} host-days):")
-    for col in ("score_host_q3", "score_host_q3_no_ntlm"):
-        s_sorted = np.sort(eval_h[col].to_numpy())[::-1]
-        parts = []
-        for budget in (10, 20, 50):
-            k = min(len(s_sorted) - 1, budget * n_eval_days - 1)
-            thr = float(s_sorted[k])
-            hit = eval_h[eval_h[col] >= thr]
-            rec_hd = hit["is_redteam_target"].sum() / meta["rt_eval_host_days"]
-            parts.append(f"@{budget}/d: hd={rec_hd:.1%}")
-        print(f"  {col:<22} | " + " | ".join(parts))
 
 
 def main() -> None:
@@ -532,23 +504,26 @@ def main() -> None:
     print(f"[b3] Scored user alerts: hour={len(alerts_user_hour):,}, day={len(alerts_user_day):,} ({time.time() - t1:.1f}s)")
 
     t2 = time.time()
-    alerts_host_day = score_host_features(df_host)
-    print(f"[b3] Scored host Q3 alerts: day={len(alerts_host_day):,} ({time.time() - t2:.1f}s)")
+    alerts_host_hour, alerts_host_day = score_host_features(df_host)
+    print(f"[b3] Scored host Q3 alerts: hour={len(alerts_host_hour):,}, day={len(alerts_host_day):,} ({time.time() - t2:.1f}s)")
 
     alerts_user_day, alerts_host_day = enrich_with_curated(curated_dir, alerts_user_day, alerts_host_day)
-    alerts_user_day, alerts_host_day, meta = attach_redteam_labels(out_dir, alerts_user_day, alerts_host_day)
+    alerts_user_day, alerts_host_day = attach_redteam_labels(out_dir, alerts_user_day, alerts_host_day)
 
     p_uh = tv4_dir / "alerts_user_hour.parquet"
     p_ud = tv4_dir / "alerts_user_day.parquet"
     p_hd = tv4_dir / "alerts_host_day.parquet"
+    p_hh = tv4_dir / "alerts_host_hour.parquet"
+    alerts_host_hour.to_parquet(p_hh, index=False, compression="zstd")
     alerts_user_hour.to_parquet(p_uh, index=False, compression="zstd")
     alerts_user_day.to_parquet(p_ud, index=False, compression="zstd")
     alerts_host_day.to_parquet(p_hd, index=False, compression="zstd")
     print(f"[b3] Wrote {p_uh.name} ({p_uh.stat().st_size / 1e6:.1f} MB), "
           f"{p_ud.name} ({p_ud.stat().st_size / 1e6:.1f} MB), "
-          f"{p_hd.name} ({p_hd.stat().st_size / 1e6:.1f} MB)")
+          f"{p_hd.name} ({p_hd.stat().st_size / 1e6:.1f} MB), {p_hh.name} ({p_hh.stat().st_size / 1e6:.1f} MB)")
 
-    print_audit_metrics(alerts_user_day, alerts_host_day, meta)
+    check_finite(alerts_user_day, alerts_host_day)
+    print("[b3] Next: python analysis/apply_exclusions.py --apply-rules, then analysis/evaluate_q6.py")
 
 
 if __name__ == "__main__":

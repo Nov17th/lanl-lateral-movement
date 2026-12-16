@@ -63,13 +63,37 @@ host_hist_pop AS (
         ) AS prev_users_on_dst
     FROM host_daily_counts
 ),
+-- Distinct users seen on a source so far today, up to and including the
+-- current hour. A whole-day count would let an hour see later logons.
+src_user_first AS (
+    SELECT src_comp, day, user_id, MIN(hour_of_day) AS h0
+    FROM hourly_edges
+    WHERE day BETWEEN {DAY_LO} AND {DAY_HI}
+    GROUP BY src_comp, day, user_id
+),
+src_new_by_hour AS (
+    SELECT src_comp, day, h0 AS hour_of_day, COUNT(*) AS n_new
+    FROM src_user_first
+    GROUP BY src_comp, day, h0
+),
+src_hours AS (
+    SELECT DISTINCT src_comp, day, hour_of_day
+    FROM hourly_edges
+    WHERE day BETWEEN {DAY_LO} AND {DAY_HI}
+),
 src_daily_users AS (
     SELECT
-        src_comp,
-        day,
-        COUNT(DISTINCT user_id) AS src_distinct_users_day
-    FROM hourly_edges
-    GROUP BY src_comp, day
+        sh.src_comp,
+        sh.day,
+        sh.hour_of_day,
+        SUM(COALESCE(n.n_new, 0)) OVER (
+            PARTITION BY sh.src_comp, sh.day
+            ORDER BY sh.hour_of_day
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) AS src_distinct_users_day
+    FROM src_hours sh
+    LEFT JOIN src_new_by_hour n
+        ON sh.src_comp = n.src_comp AND sh.day = n.day AND sh.hour_of_day = n.hour_of_day
 ),
 fail_user_hour AS (
     SELECT
@@ -103,6 +127,7 @@ enriched AS (
     LEFT JOIN first_user_src fus  ON e.user_id = fus.user_id AND e.src_comp = fus.src_comp
     LEFT JOIN host_hist_pop hp    ON e.dst_comp = hp.dst_comp AND e.day = hp.day
     LEFT JOIN src_daily_users sdu ON e.src_comp = sdu.src_comp AND e.day = sdu.day
+                                  AND e.hour_of_day = sdu.hour_of_day
     WHERE e.day BETWEEN {DAY_LO} AND {DAY_HI}
 ),
 -- Distinct (user_id, hour_bin, dst_comp) so sum_new_dst_rarity counts each new target host once per hour
