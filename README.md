@@ -26,7 +26,7 @@ from the repository root. V2 and V4 read Parquet from `LANL_OUT`, or `data/` if 
 (see Spread tree below). The example and integration rehearsal use synthetic data, and a view not integrated yet
 shows a placeholder.
 
-The sidebar clock starts at day 1 00:00, before any events. Set a day and hour to explore V2, V4 and V5 as of
+The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
 that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
 V4 marks first observed remote visits using the curated edge table; local logons are shown separately.
 
