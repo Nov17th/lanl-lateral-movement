@@ -83,6 +83,17 @@ actual counts plus the reference band. The hour-of-day profile uses the median
 over selected days. Peaks refer to anonymized relative hours, not a reconstructed
 calendar, timezone or verified office schedule.
 
+For dashboard review, V1 puts its metric and day controls in the sidebar and
+opens on a shorter auth window (days 8–21); the day slider can still show all
+58 days. Flow count and bytes have separate higher-
+coverage (days 1–15) and partial-coverage (days 16–23) selections, so one plot
+and its hour-of-day profile never mix the two collection regimes. The chart
+marks one hour from each of up to five days with the largest absolute departure
+outside its past reference range and lists the observed value, past median and
+gap. These are descriptive periods for closer review, not attack alerts or a
+score. The ACF chart sits in an evidence expander and uses its full named
+collection segment; it does not respond to the dashboard's day slider.
+
 `network_acf.parquet` contains metric/regime/lag/ACF/sample-size rows, keyed by
 `metric, regime, lag_hours`. Auth uses all 58 days. Flows are split into full
 days 1–15 and partial days 16–23, preventing the collection change from being

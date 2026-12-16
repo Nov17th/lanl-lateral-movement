@@ -12,7 +12,7 @@ import pandas as pd
 from analysis.network_rhythm import add_band, acf_rows
 from analysis.scaling_worker import compute
 from analysis.tv2_common import result_hash
-from dashboard.views.network_rhythm import timeline
+from dashboard.views.network_rhythm import review_hours, timeline
 
 
 class RhythmChecks(unittest.TestCase):
@@ -53,6 +53,18 @@ class RhythmChecks(unittest.TestCase):
         self.assertEqual(len(fills), 2)
         self.assertLess(max(fills[0].x), 5)
         self.assertGreaterEqual(min(fills[1].x), 8)
+
+    def test_review_hours_excludes_missing_ranges_and_shows_distinct_days(self):
+        data = pd.DataFrame({
+            "hour_bin": [0, 1, 24, 48], "day": [1, 1, 2, 3], "hour": [0, 1, 0, 0],
+            "auth_logons": [15., 20., 2., 100.],
+            "auth_logons_lower": [5., 5., 5., np.nan],
+            "auth_logons_upper": [10., 10., 10., np.nan],
+        })
+        result = review_hours(data, "auth_logons")
+        self.assertEqual(result.hour_bin.tolist(), [1, 24])
+        self.assertEqual(result.direction.tolist(), ["Above", "Below"])
+        self.assertEqual(result.gap.tolist(), [10., 3.])
 
 
 class WorkloadChecks(unittest.TestCase):
