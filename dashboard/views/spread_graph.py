@@ -428,9 +428,16 @@ def _store(root):
     return sd.connect(root)
 
 
+def _con(root):
+    """A connection of its own to the shared database, for this run's queries. A DuckDB connection runs one call at
+    a time and refuses a second (another session, or a rerun while the last run's query still goes); its cursor is
+    a separate connection to the same database, views included."""
+    return _store(root).cursor()
+
+
 @st.cache_resource(show_spinner="Fetching the logons…", max_entries=32)  # shared, never changed: no copy per run
 def _events(root, seed_type, seed, start):
-    return sd.events(_store(root), seed_type, seed, start)
+    return sd.events(_con(root), seed_type, seed, start)
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
@@ -444,7 +451,7 @@ def _drawn(root, seed_type, seed, start, hops, now):
 
 @st.cache_data
 def _targets(root, seed_type, seed, start, now):
-    return sd.red_team_targets(_store(root), seed_type, seed, start, now)
+    return sd.red_team_targets(_con(root), seed_type, seed, start, now)
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
@@ -564,7 +571,7 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step"):
                          "the alert was raised, as a fixed time range in a log search.")
     now = clock_now if show == LIVE else raised
     hops = c1.radio("Hops", HOPS, horizontal=True, key=f"{key}_hops")
-    modes = [PRIORITY, EVALUATION] if sd.has_labels(_store(root)) else [PRIORITY]
+    modes = [PRIORITY, EVALUATION] if sd.has_labels(_con(root)) else [PRIORITY]
     mode = c2.radio("Color by", modes, horizontal=True, key=f"{key}_color")
     nodes, beyond, reached_all = _drawn(root, seed_type, seed, start, hops, now)
     if nodes.empty:
@@ -644,7 +651,7 @@ def render():
                    f"**{ctx.entity_id}**: it flags {_flagged(int(ctx.time_seconds), 'hour')}.")
         render_from_context(ctx)
         return
-    con = _store(root)
+    con = _con(root)
     examples = {}
     if sd.has_labels(con):
         for s in red_team_seeds(con).itertuples():
