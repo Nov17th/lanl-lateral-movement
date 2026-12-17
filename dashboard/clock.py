@@ -2,7 +2,7 @@
 chosen speed (Play), can be paused, set to a day and hour, or stepped by an hour or a day. Every view shows only what
 was known at the clock's time, as an analyst on shift would see it. Pausing is a feature of the simulation only; the
 views offer what real tools offer instead (a live view that follows the clock, or a fixed moment). The shell draws the
-clock once in the sidebar with sidebar(); views read it with ensure(), which draws it if the shell has not.
+clock once in the header with header(); views read it with ensure(), which draws it if the shell has not.
 
 The clock reads "day N hh:00": every logon up to that moment is known, nothing after it. Hour 24 is the end of the
 day, so the last hour of the data can be reached too.
@@ -49,7 +49,7 @@ def set_to(t):
 def _from_inputs():
     """Set the clock to the day and hour typed. Streamlit can call this when the inputs have no state: Clear caches
     in the app's menu clears session state too, and on the next run the inputs' values from the browser count as
-    changes before the inputs exist again. Then there is nothing to read, and sidebar() starts the clock afresh."""
+    changes before the inputs exist again. Then there is nothing to read, and header() starts the clock afresh."""
     day, hour = st.session_state.get(DAY_KEY), st.session_state.get(HOUR_KEY)
     if day is None or hour is None:
         return
@@ -87,9 +87,8 @@ def now():
     return st.session_state.get(VALUE_KEY)
 
 
-def sidebar(owner="shell"):
-    """Draw the clock in the sidebar, starting at day 1 00:00. The shell calls this before any view; a view calls it
-    only if the shell does not (see ensure), so the clock is drawn once."""
+def header(owner="shell"):
+    """Draw the clock and controls in the current container, starting at day 1 00:00."""
     if owner == "shell":
         st.session_state[SHELL_KEY] = True
     st.session_state.setdefault(VALUE_KEY, value(1, 0))
@@ -101,27 +100,34 @@ def sidebar(owner="shell"):
     st.session_state.setdefault(PLAY_KEY, False)
     st.session_state.setdefault(SPEED_KEY, "1 h")
     playing = st.session_state[PLAY_KEY]
-    side = st.sidebar
-    side.markdown(f"**Time** (simulated, {'running' if playing else 'paused'})")
-    c1, c2 = side.columns(2)
-    c1.number_input("Day", 1, LAST_DAY, key=DAY_KEY, disabled=playing, on_change=_from_inputs)
-    c2.number_input("Hour", 0, 24, key=HOUR_KEY, disabled=playing, on_change=_from_inputs,
-                    help="24 is the end of the day.")
-    # The step's label is shown, so its help is too; the button sits level with the box, not with the label.
-    p1, p2 = side.columns(2, vertical_alignment="bottom")
-    p1.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle)
-    p2.selectbox("Step", list(SPEEDS), key=SPEED_KEY,
-                 help=f"Simulated time per step; one step every {TICK_S} s while playing.")
-    b1, b2 = side.columns(2)
-    b1.button("+1 h", on_click=_step, args=(HOUR,), disabled=playing)
-    b2.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)
-    side.caption(f"Known: every logon up to {moment(now())}.")
+    time_col, play_col, settings_col = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
+    day, hour = day_hour(now())
+    time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
+    play_col.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle, key="clock_toggle")
+    with settings_col.popover("⚙ Time settings"):
+        st.caption("LANL uses relative days; there is no calendar date.")
+        st.selectbox("Day", range(1, LAST_DAY + 1), key=DAY_KEY, disabled=playing,
+                     format_func=lambda d: f"Day {d}", on_change=_from_inputs)
+        st.number_input("Hour", 0, 24, key=HOUR_KEY, disabled=playing, on_change=_from_inputs,
+                        help="24 is the end of the day.")
+        st.selectbox("Step", list(SPEEDS), key=SPEED_KEY,
+                     help=f"Simulated time per step; one step every {TICK_S} s while playing.")
+        b1, b2 = st.columns(2)
+        b1.button("+1 h", on_click=_step, args=(HOUR,), disabled=playing)
+        b2.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)
+        st.caption(f"Known: every logon up to {moment(now())}.")
     st.fragment(run_every=TICK_S if playing else None)(_tick)()
     return now()
 
 
 def ensure():
-    """The clock value; draws the clock in the sidebar if the shell does not."""
+    """The clock value; draws the controls in the current container if the shell does not."""
     if not st.session_state.get(SHELL_KEY):
-        return sidebar(owner="view")
+        return header(owner="view")
     return now()
+
+
+def sidebar(owner="shell"):
+    """Compatibility entry point for existing standalone views."""
+    with st.sidebar:
+        return header(owner=owner)
