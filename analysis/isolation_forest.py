@@ -7,7 +7,7 @@ days d-7..d-1 only. Feature sets come from analysis/feature_spec.py (no_ntlm, fu
 source-host group), each with and without the proc features of analysis/sql/if_01_user_hour_proc_features.sql.
 No labels are read here; analysis/evaluate_ml.py evaluates the scores.
 
-    python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "$LANL_DATA" --overwrite [--src <checkout>]
+    python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite [--src <checkout>]
 
 Reads   <LANL_OUT>/tv4/features_user_hour.parquet, <data>/curated/tv6/logon_proc/
 Writes  <data>/curated/tv6/b3/if_user_hour.parquet       one row per user-hour on days 4-58, one score per model

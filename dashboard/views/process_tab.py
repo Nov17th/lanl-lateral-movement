@@ -4,11 +4,11 @@ Shows only what is known at the dashboard's clock (dashboard/clock.py), like the
 reads top-down: its question, a title that states the finding (which logon was followed by processes never run on the
 host before) and a subtitle with the keys written into it, the timeline (zoomed to the new processes by default), then
 the table and the definitions in tabs (V4 may show the tab inside an expander, where expanders cannot nest).
-Inside V4:   render_process_tab(host=..., start_day=..., end_day=..., focus_time=None, host_options=None):
-             the days V4 shows, cut at the clock
+Inside V4:   render_for_entity(entity_type, entity_id, start_day, end_day): V4's entity ('host' or 'user', as in
+             InvestigationContext) over the days V4 shows, cut at the clock
 From V3:     render_from_context(st.session_state["investigation_context"]): from LOOK_BACK_H before the alert
              (where V5's and V6's spread starts) to the clock, "Live" or "When the alert was raised"
-Standalone:  render(), with its own host and day pickers. Data root: LANL_DATA (dashboard/process_data.py).
+Standalone:  render(), a preview with V4's choices. Data: the team's data folder (process_data.tv6_root).
 """
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from dashboard import clock as sim_clock
 from dashboard.clock import moment
 from dashboard.page_text import MUTED, heading, mark, n_of
 from dashboard.process_data import (CATEGORY_LABELS, DAY, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
-                                    ProcessStore, at, data_root_from_env, day_of, missing_inputs, relative_clock,
-                                    resolve_context)
+                                    ProcessStore, at, day_of, missing_inputs, relative_clock, resolve_context,
+                                    tv6_root)
 from dashboard.spread_data import raised_at, start_of
 from dashboard.style import AMBER, BLUE, style_figure
 
@@ -45,6 +45,11 @@ def _store(root: str) -> ProcessStore:
 @st.cache_data(show_spinner=False, max_entries=64)
 def _activity(root: str, host: str, t_lo: int, t_hi: int, now: int) -> HostActivity:
     return _store(root).host_activity(host, t_lo, t_hi, now)
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def _account_hosts(root: str, user: str, t_lo: int, t_hi: int) -> pd.DataFrame:
+    return _store(root).user_destinations(user, t_lo, t_hi)
 
 
 def _x(seconds: pd.Series) -> pd.Series:
@@ -208,13 +213,12 @@ def _how_to_read(now: int) -> str:
 
 
 def _root_or_message() -> str | None:
-    root = data_root_from_env()
-    if root is None:
-        st.info("Process data is not connected: set LANL_DATA to the folder that holds clean/proc and curated/tv6.")
-        return None
+    root = tv6_root()
     missing = missing_inputs(root)
     if missing:
-        st.warning(f"Process data is incomplete under LANL_DATA: missing {', '.join(missing)}.")
+        st.info(f"Process data is not available: {', '.join(missing)} not found under {root}. Build it with "
+                "pipeline/run_clean_proc.py and pipeline/run_logon_proc.py (docs/tv6.md), into LANL_OUT, the folder V4 "
+                "reads; LANL_DATA can point to a separate copy instead.")
         return None
     return str(root)
 
@@ -224,10 +228,26 @@ def _purpose() -> None:
                 "of it new to the host? · **Decision:** isolate the host and check the account, or close.")
 
 
+def render_for_entity(entity_type: str, entity_id: str, start_day: int, end_day: int, key: str = "v4proc",
+                      now: int | None = None) -> None:
+    """Inside V4: the profile's entity over V4's days (inclusive relative days), cut at the clock. entity_type and
+    entity_id as in InvestigationContext. A host shows that host. A user is an account, not a host: the tab shows the
+    hosts it logged on to remotely in those days, the one where most of its logons were followed by a new process
+    first, the others in a host picker."""
+    if entity_type == "host":
+        render_process_tab(entity_id, start_day, end_day, key=key, now=now)
+    elif entity_type == "user":
+        render_process_tab(None, start_day, end_day, key=key, now=now, account=entity_id)
+    else:
+        raise ValueError("entity_type must be 'user' or 'host'")
+
+
 def render_process_tab(host: str | None, start_day: int, end_day: int, focus_time: int | None = None,
-                       host_options: list[str] | None = None, key: str = "v4proc", now: int | None = None) -> None:
+                       host_options: list[str] | None = None, key: str = "v4proc", now: int | None = None,
+                       account: str | None = None) -> None:
     """The tab for days start_day..end_day (inclusive relative days), cut at the clock. now: the clock value to use;
-    default the dashboard clock (dashboard.clock.ensure())."""
+    default the dashboard clock (dashboard.clock.ensure()). account: show the hosts this account logged on to
+    remotely in the period (host and host_options are then ignored)."""
     root = _root_or_message()
     if root is None:
         return
@@ -239,19 +259,34 @@ def render_process_tab(host: str | None, start_day: int, end_day: int, focus_tim
         st.button(f"Set the clock to the end of day {end_day}", on_click=sim_clock.set_to,
                   args=(int(end_day) * DAY,), key=f"{key}_goto")
         return
-    _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, st.container())
+    scope = ""
+    if account is not None:
+        hosts = _account_hosts(root, account, t_lo, t_hi)
+        if hosts.empty:
+            st.info(f"{account} made no remote logon from {at(t_lo)} to {moment(t_hi)}, so there is no destination "
+                    "host to show.")
+            return
+        host, host_options, scope = None, hosts["dst_comp"].tolist(), account
+        st.caption(f"Account {account} logged on remotely to {n_of(len(host_options), 'host')} from {at(t_lo)} to "
+                   f"{moment(t_hi)}; the host where most of its logons were followed by a new process is listed "
+                   "first.")
+    _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, None, scope)
 
 
 def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, focus_time: int | None,
-                   host_options: list[str] | None, key: str, controls) -> None:
-    """The tab's body for one period. controls: where the time-range choice goes (next to the caller's controls)."""
+                   host_options: list[str] | None, key: str, controls=None, scope: str = "") -> None:
+    """The tab's body for one period. controls: where the time-range choice goes (next to the caller's controls;
+    default under the host picker). scope: the account or alert the host options belong to; another one starts again
+    from its first host."""
     store = _store(root)
     if host is None:
         options = host_options if host_options else store.hosts()
         if not options:
             st.info("No destination hosts to show for this selection.")
             return
-        host = st.selectbox("Host", options, key=f"{key}_host")
+        host = st.selectbox("Host", options, key=f"{key}_host_{scope}" if scope else f"{key}_host",
+                            help="Most logons followed by a new process first." if host_options else None)
+    controls = controls if controls is not None else st.container()   # host first, then the time range
     a = _activity(root, host, int(t_lo), int(t_hi), int(now))
     if not a.days_with_proc:
         st.info(f"No process data for {host} from {at(t_lo)} to {moment(t_hi)}. This means unknown, not quiet: "
@@ -332,18 +367,28 @@ def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
             "process first. " if ctx.entity_type == "user" else "")
     st.caption(f"{lead}From {at(t_lo)} ({LOOK_BACK_H:g} h before the alert, where the spread in V5 and V6 starts) "
                f"to {moment(now)}.")
-    _render_period(root, host if len(options) == 1 else None, t_lo, now, now, t_alert, options, key, c2)
+    _render_period(root, host if len(options) == 1 else None, t_lo, now, now, t_alert, options, key, c2,
+                   scope=f"{ctx.entity_type}_{ctx.entity_id}_{t_alert}")
 
 
 def render() -> None:
-    """Standalone preview of the process tab, until it is wired into V4."""
+    """Standalone preview of the process tab with V4's choices (render_for_entity), until it is wired into V4."""
     st.header("V4 · Process tab")
     root = _root_or_message()
     if root is None:
         return
     store = _store(root)
-    hosts = store.hosts()
     lo, hi = store.day_range()
-    host = st.selectbox("Host", hosts, index=hosts.index("C1215") if "C1215" in hosts else 0, key="v4proc_prev_host")
-    days = st.slider("Relative day range", lo, hi, (9, 9), key="v4proc_prev_days")
-    render_process_tab(host, days[0], days[1], key="v4proc_prev")
+    row = st.container(horizontal=True, gap="medium")
+    kind = row.radio("Profile type", ["Host", "User"], horizontal=True, key="v4proc_prev_kind")
+    if kind == "Host":
+        hosts = store.hosts()
+        entity = row.selectbox("Host", hosts, index=hosts.index("C1215") if "C1215" in hosts else 0,
+                               key="v4proc_prev_host", width=200)
+    else:
+        entity = row.text_input("Account", value="U8946@DOM1", key="v4proc_prev_user", width=200).strip()
+    days = row.slider("Relative day range", lo, hi, (9, 9), key="v4proc_prev_days", width=320)
+    if not entity:
+        st.info("Enter an account.")
+        return
+    render_for_entity(kind.lower(), entity, days[0], days[1], key="v4proc_prev")

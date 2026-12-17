@@ -19,11 +19,10 @@ import streamlit as st
 from analysis.spread import LOOK_BACK_H, WINDOW_H
 from dashboard import clock as sim_clock
 from dashboard.clock import moment
-from dashboard.group_data import (SERVERS, UNGROUPED, GroupStore, Spread, clock, data_root_from_env, evidence,
-                                  missing_inputs, out_root_from_env)
+from dashboard.group_data import SERVERS, UNGROUPED, GroupStore, Spread, clock, evidence, missing_inputs
 from dashboard.page_text import MUTED, heading, mark, n_of
-from dashboard.process_data import WARMUP_DAYS, WINDOW_S
-from dashboard.spread_data import raised_at, start_of
+from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
+from dashboard.spread_data import LAST_DAY, data_root, raised_at, start_of
 from dashboard.style import AMBER, style_figure
 
 # Hosts reached per cell, in 4 ordered bins. Ordinal ramps (dataviz reference palette, validated with --ordinal; the
@@ -331,25 +330,31 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
             st.markdown(txt)
 
 
+def flagged(t_alert: int) -> str:
+    """What an alert from the queue points at, in V5's words: the hour that holds t_alert."""
+    return f"the hour from {clock(t_alert)} to {clock(int(t_alert) + 3600)}"
+
+
 def render_from_context(ctx, key: str = "v6_ctx", note: str | None = None) -> None:
-    """From a V3 alert: InvestigationContext(entity_type 'user' | 'host', entity_id, time_seconds). The spread starts
-    at the alerted host or account itself, as in V5."""
+    """From a V3 alert: InvestigationContext(entity_type 'user' | 'host', entity_id, time_seconds), time_seconds being
+    the first second of the flagged hour (as V5 reads it). The spread starts at the alerted host or account itself."""
     roots = _roots_or_stop()
     if roots is not None:
         render_spread(*roots, ctx.entity_type, ctx.entity_id, int(ctx.time_seconds), key=key, note=note)
 
 
 def _roots_or_stop() -> tuple[str, str] | None:
-    root, out = data_root_from_env(), out_root_from_env()
-    if root is None or out is None:
-        st.error("Set LANL_DATA (the folder holding curated/tv6/b4 and curated/tv6/logon_proc) and LANL_OUT (the "
-                 "team's data, holding analysis/spread/).")
+    """(TV6's data folder, LANL_OUT), or None after saying what is missing."""
+    out = data_root()
+    if out is None:
+        st.error("Set LANL_OUT to the data folder (the one holding clean/ and analysis/), as for V5.")
         return None
+    root = tv6_root()
     missing = missing_inputs(root, out)
     if missing:
-        st.error("Missing inputs: " + ", ".join(missing) + ". Run pipeline/run_logon_proc.py and "
-                 "analysis/machine_groups.py for LANL_DATA, and `python analysis/spread.py --out $LANL_OUT` once for "
-                 "the tree's logon table.")
+        st.error("Missing inputs: " + ", ".join(missing) + ". Build them with pipeline/run_logon_proc.py and "
+                 "analysis/machine_groups.py (docs/tv6.md), and with `python analysis/spread.py --out $LANL_OUT` for "
+                 "the tree's logon table, as for V5.")
         return None
     return str(root), str(out)
 
@@ -362,20 +367,23 @@ def render() -> None:
     if roots is None:
         return
     ctx = st.session_state.get("investigation_context")
-    if ctx is not None and st.toggle("Use the alert selected in V3", value=True, key="v6_use_ctx"):
-        render_from_context(ctx, note=f"From V3: {'host' if ctx.entity_type == 'host' else 'account'} "
-                                      f"**{ctx.entity_id}**, alert on the hour from {clock(int(ctx.time_seconds))}")
+    if ctx is not None and st.toggle("Start from the alert selected in the alert queue", value=True, key="v6_use_ctx"):
+        kind = "host" if ctx.entity_type == "host" else "account"
+        render_from_context(ctx, note=f"Alert from the alert queue on {kind} **{ctx.entity_id}**: it flags "
+                                      f"{flagged(int(ctx.time_seconds))}")
         return
-    c1, c2, c3, c4 = st.columns([1, 2, 1, 1])
-    seed_type = c1.selectbox("Start type", ["host", "user"], key="v6_type",
-                             format_func={"host": "Host", "user": "Account"}.get)
-    seed = c2.text_input("Host or account", value="C17693", key="v6_seed",
-                         help="Default: the red team's main source host, as an example. In use, the alert comes "
-                              "from V3.")
-    day = c3.number_input("Alert day", 1, 58, value=2, key="v6_day")
-    hour = c4.number_input("Alert hour", 0, 23, value=17, key="v6_hour")
-    if not seed.strip():
+    # V5's custom start, on one row that wraps when the page is narrow
+    row = st.container(horizontal=True, gap="medium", key="v6_controls")
+    seed_type = row.selectbox("Start type", ["host", "user"], key="v6_type", width=130,
+                              format_func={"host": "Host", "user": "Account"}.get)
+    seed = row.text_input("Host or account", value="C17693", key="v6_seed", width=200,
+                          help="Default: the red team's main source host, as an example. In use, the alert comes "
+                               "from the alert queue (V3).").strip()
+    day = row.number_input("Alert day", 1, LAST_DAY, value=2, key="v6_day", width=130)
+    hour = row.number_input("Alert hour", 0, 23, value=17, key="v6_hour", width=130)
+    if not seed:
         st.info("Enter a host or account.")
         return
     t_alert = (int(day) - 1) * 86400 + int(hour) * 3600 + 1
-    render_spread(*roots, seed_type, seed.strip(), t_alert, key="v6_manual")
+    render_spread(*roots, seed_type, seed, t_alert, key="v6_manual",
+                  note=f"Alert set by hand: it flags {flagged(t_alert)}")

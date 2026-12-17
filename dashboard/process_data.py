@@ -4,7 +4,7 @@ Every query stops at the dashboard's clock (`now`): a period runs from t_lo to t
 followed by a new process only once its 10-minute window has ended by now, and the number of hosts that ran a process
 counts hosts up to now. Nothing after now is read.
 
-Reads from a data root (environment variable LANL_DATA):
+Reads from the team's data folder, as V2 and V4 do (tv6_root: LANL_OUT, or data/ when unset; LANL_DATA overrides it):
   <root>/clean/proc/day=N/data_0.parquet          one row per process Start
   <root>/curated/tv6/proc_new_flags.parquet       first start, host age, 24 h spread per (host, process)
   <root>/curated/tv6/logon_proc/day=N/...         logons with what started after them
@@ -45,9 +45,12 @@ REQUIRED = {
 }
 
 
-def data_root_from_env(var: str = "LANL_DATA") -> Path | None:
-    value = os.environ.get(var)
-    return Path(value) if value else None
+def tv6_root() -> Path:
+    """The folder holding clean/proc and curated/tv6: the team's data folder, found as V2 and V4 find it
+    (dashboard/lanl_data.py: LANL_OUT, or data/ when unset), so TV6's tables sit next to TV3's clean/ and curated/.
+    LANL_DATA, when set, points to a separate copy of TV6's tables instead."""
+    value = os.environ.get("LANL_DATA") or os.environ.get("LANL_OUT") or "data"
+    return Path(value).expanduser().resolve()
 
 
 def missing_inputs(root: Path) -> list[str]:
@@ -214,21 +217,23 @@ class ProcessStore:
             n_logons_in=int(n_logons_in), n_logons_done=int(n_logons_done),
             new_starts=new, logons_new=logons)
 
-    def user_destinations(self, user: str, time_seconds: int) -> pd.DataFrame:
-        """Hosts the account logged on to remotely in the relative hour holding time_seconds (V3 user alerts carry an
-        account, not a host), as known when that hour ends and the alert is raised: most logons followed by a new
-        process first, counting only logons whose 10-min window ended within the hour."""
-        hour_lo = (int(time_seconds) - 1) // 3600 * 3600 + 1
-        hour_end = hour_lo + 3599
+    def user_destinations(self, user: str, t_lo: int, t_hi: int, now: int | None = None) -> pd.DataFrame:
+        """Hosts the account logged on to remotely from t_lo to t_hi (LANL seconds, both included), as known at now
+        (default t_hi): most logons followed by a new process first, counting only logons whose 10-min window has
+        ended by now. A user profile (V4) or a user alert (V3) names an account, not a host: these are its hosts."""
+        t_lo, t_hi = int(t_lo), int(t_hi)
+        now = t_hi if now is None else int(now)
+        if t_hi > now:
+            raise ValueError("the period ends after now: nothing after the clock is known")
         return self._cur().execute(f"""
             SELECT dst_comp, count(*) AS n_logons,
-                   count(*) FILTER (WHERE n_new_mature_10m > 0 AND time + {WINDOW_S} <= {hour_end}) AS n_logons_new,
+                   count(*) FILTER (WHERE n_new_mature_10m > 0 AND time + {WINDOW_S} <= {now}) AS n_logons_new,
                    min(time) AS first_time
             FROM logon_proc
-            WHERE day = ? AND src_user = ? AND time BETWEEN ? AND ?
+            WHERE day BETWEEN ? AND ? AND src_user = ? AND time BETWEEN ? AND ?
             GROUP BY dst_comp
             ORDER BY n_logons_new DESC, n_logons DESC, length(dst_comp), dst_comp""",
-            [day_of(hour_lo), user, hour_lo, hour_end]).df()
+            [day_of(t_lo), day_of(t_hi), user, t_lo, t_hi]).df()
 
 
 def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_seconds: int):
@@ -239,8 +244,9 @@ def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_
     day = day_of(time_seconds)
     if entity_type == "host":
         return entity_id, [entity_id], day
-    if entity_type == "user":
-        hosts = store.user_destinations(entity_id, time_seconds)["dst_comp"].tolist()
+    if entity_type == "user":   # the alert's hour, as known when it ends and the alert is raised
+        hour_lo = (int(time_seconds) - 1) // 3600 * 3600 + 1
+        hosts = store.user_destinations(entity_id, hour_lo, hour_lo + 3599)["dst_comp"].tolist()
         return (hosts[0] if hosts else None), hosts, day
     raise ValueError("entity_type must be 'user' or 'host'")
 

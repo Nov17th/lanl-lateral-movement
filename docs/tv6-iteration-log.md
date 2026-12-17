@@ -358,3 +358,43 @@ Change ledger
 - Verified: on main plus TV6's files 102 tests pass (38 TV6); preview on TV5's branch 47; branch alone 15 pass and
   3 files skip. Rendered in headless Chrome (screenshots above) and with Streamlit AppTest in 10 states, the process
   tab inside an expander as V4 shows it: no exception.
+
+## 11. The process tab and V6 on TV5's integration rules (18/12)
+
+On 17/12 the leader merged TV5's PR #4 into main. That PR moved the clock into the page header
+(`clock.header()`, `ensure()` unchanged) and added `docs/migrations.md`, which asks TV6 to agree the V4 process-tab
+interface and V6's selection, time cutoff and spread contract. The user agreed to TV5's rules; both views now follow
+them. The rule-by-rule table and the two lines TV5 adds are in `docs/tv6-dashboard-for-tv5.md`.
+
+| TV5's rule | Before | Now |
+|---|---|---|
+| One data folder, the one V4 reads (`LANL_OUT`, or `data/`) | TV6's views needed a second variable, `LANL_DATA` | `process_data.tv6_root()`: `LANL_OUT` (or `data/`); `LANL_DATA` only overrides it for a separate copy |
+| V4 passes its entity (user or host) and days | V4 had to find a user's hosts itself (`host_options` from its own 5,000-row table) | `render_for_entity(entity_type, entity_id, start_day, end_day)`: one call; a user's hosts come from `logon_proc` over V4's days, cut at the clock |
+| Another selection starts afresh | the host picker kept the last host when it was among the new options | the picker's key belongs to the account or alert |
+| V6 selection as V5 | its own labels and layout | V5's toggle "Start from the alert selected in the alert queue", V5's row of custom inputs and `LAST_DAY`, the flagged hour in V5's words |
+| Tests in the team's runner (`python -m unittest discover -s tests`) | pytest only, and pytest is not in `requirements.txt`: the 5 TV6 files would fail to import there, or be skipped without a word | `unittest.TestCase` (pytest still runs them) |
+
+- Not changed: what either view shows, its parameters, or its rules on the clock (§8–§10). TV5's and the leader's files
+  are not changed; their two lines are in the doc above.
+- Data paths unchanged. Locally `LANL_DATA` still points to the TV6 copy; in the team's folder no variable is needed.
+
+Change ledger
+- `dashboard/process_data.py`: `tv6_root()` replaces `data_root_from_env()`. `user_destinations(user, t_lo, t_hi,
+  now=None)` takes any period, not one hour; `resolve_context` passes the alert's hour, so V3 hand-offs are unchanged.
+- `dashboard/views/process_tab.py`: `render_for_entity()`; `render_process_tab(..., account=)`; the host picker's key is
+  scoped to the account or alert; the "data not available" message gives the folder and the build commands; `render()`
+  previews V4's choices (Host / User).
+- `dashboard/group_data.py`, `dashboard/views/host_groups.py`: `tv6_root()` and V5's `spread_data.data_root()`
+  replace the two env helpers; missing inputs are listed with their paths; V5's labels and layout for the alert choice.
+- `dashboard/ml_overlay.py`: same folder rule (`tv6_root()`), so the V7 line needs no variable either.
+- Usage lines in the 6 TV6 scripts, `docs/tv6.md`, `docs/tv6-data-dictionary.md`: `--data "${LANL_DATA:-$LANL_OUT}"`.
+- Tests: the 5 TV6 files rewritten as `unittest`. New: `user_destinations` over V4's days and its clock check; the
+  folder rule; the tab run as V4 runs it (AppTest: host, user, another account, unknown kind); V6 opened from an
+  `InvestigationContext` (AppTest: before the alert, Live forward and back, "When the alert was raised", an account
+  alert, no `LANL_OUT`).
+- Verified: on main plus TV6's files, `python -m unittest discover -s tests` runs 187 tests and all pass (49 TV6); pytest
+  runs the same 187. On the branch alone, 20 pass and 3 files skip. On the real data, the shell (`dashboard/app.py`)
+  ran with TV5's two lines added in a scratch copy, through AppTest: V4 user U8946@DOM1 day 9 (23 hosts, C9945 first:
+  "8 processes never run on C9945 before started within 3 min after U8946@DOM1 logged on from C17693 (day 9 10:11)"), V4
+  host C9945, the clock moved back to day 9 12:00, V6 for C17693 at day 2 17:00 and day 9 11:00 (21 hosts, 9 groups),
+  and both views without TV6's tables. There were no exceptions.

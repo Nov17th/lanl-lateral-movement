@@ -8,14 +8,15 @@ flag stays unknown until the 10-min window after the logon that reached it has e
 The machine groups are a fixed map, built once from all 58 days (analysis/machine_groups.py) and used like the asset
 list a SOC already has; only the spread follows the clock.
 
-Reads   <LANL_OUT>/analysis/spread/remote_logon.parquet                              from analysis/spread.py
-        <LANL_DATA>/curated/tv6/b4/{host_group,group_summary}.parquet, b4_summary.json  from analysis/machine_groups.py
-        <LANL_DATA>/curated/tv6/logon_proc/, proc_new_flags.parquet                  from pipeline/run_logon_proc.py
+Reads   <out>/analysis/spread/remote_logon.parquet                              from analysis/spread.py
+        <data>/curated/tv6/b4/{host_group,group_summary}.parquet, b4_summary.json  from analysis/machine_groups.py
+        <data>/curated/tv6/logon_proc/, proc_new_flags.parquet                  from pipeline/run_logon_proc.py
+<out> is LANL_OUT, as for V5 (dashboard/spread_data.data_root); <data> is the same folder unless LANL_DATA points to a
+separate copy of TV6's tables (dashboard/process_data.tv6_root).
 """
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,21 +42,11 @@ REQUIRED = {
 TREE_TABLE = Path("analysis/spread/remote_logon.parquet")   # under LANL_OUT, built by analysis/spread.py
 
 
-def data_root_from_env(var: str = "LANL_DATA") -> Path | None:
-    value = os.environ.get(var)
-    return Path(value) if value else None
-
-
-def out_root_from_env(var: str = "LANL_OUT") -> Path | None:
-    return data_root_from_env(var)
-
-
 def missing_inputs(root: Path, out: Path | None) -> list[str]:
-    """Inputs not found: the group and process tables under root (LANL_DATA), the tree's logon table under out
-    (LANL_OUT)."""
-    missing = [f"LANL_DATA/{rel}" for rel in REQUIRED.values() if not (Path(root) / rel).exists()]
+    """Inputs not found, as paths: the group and process tables under root, the tree's logon table under out."""
+    missing = [str(Path(root) / rel) for rel in REQUIRED.values() if not (Path(root) / rel).exists()]
     if out is None or not remote_logon_path(out).exists():
-        missing.append(f"LANL_OUT/{TREE_TABLE}")
+        missing.append(str(remote_logon_path(out)) if out is not None else f"<LANL_OUT>/{TREE_TABLE}")
     return missing
 
 

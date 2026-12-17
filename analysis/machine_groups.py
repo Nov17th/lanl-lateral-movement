@@ -11,7 +11,7 @@ for reading a spread, not a fact.
   5. only after both maps are written, the labels: does the attacker's next new target fall in a group it has
      already touched more often than the size of those groups predicts?
 
-    python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "$LANL_DATA" --overwrite
+    python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite
 
 Reads   <LANL_OUT>/curated/edge_day, <LANL_OUT>/curated/dim_host.parquet, <LANL_OUT>/redteam
 Writes  <data>/curated/tv6/b4/host_group.parquet     one row per host: role, kind, group, days 31-58 map

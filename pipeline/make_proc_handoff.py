@@ -5,7 +5,7 @@ Writes clean-proc-manifest.json (per day: path relative to the clean root, size,
 clean_proc_by_day.csv (day, rows, hosts). Every sha256 must match reports/tv6/clean_proc/manifest.json, so the
 files handed over are the ones pipeline/run_clean_proc.py reported.
 
-    python -I pipeline/make_proc_handoff.py --data "$LANL_DATA"        # writes reports/tv6/handoff/
+    python -I pipeline/make_proc_handoff.py --data "${LANL_DATA:-$LANL_OUT}"        # writes reports/tv6/handoff/
 """
 from __future__ import annotations
 

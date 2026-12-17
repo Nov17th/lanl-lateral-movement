@@ -4,7 +4,7 @@
 The curves are computed with the z-score's own evaluation code (analysis/evaluate_q6.py), so both scores share
 one budget grid, threshold rule and set of red team denominators. Labels are joined here, after scoring.
 
-    python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "$LANL_DATA" [--src <checkout>]
+    python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" [--src <checkout>]
 
 Reads   <data>/curated/tv6/b3/*.parquet (analysis/isolation_forest.py)
         <LANL_OUT>/tv4/alerts_user_day[_post_review].parquet, eval_q6_curves.parquet, eval_q6_summary.json

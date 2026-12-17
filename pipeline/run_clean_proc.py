@@ -4,7 +4,7 @@
 The logic is in pipeline/clean/proc_01_start_only.sql and pipeline/curated/proc_0*.sql; this file feeds the
 input views, writes the files in a fixed layout and runs the checks. The raw input is read only.
 
-    python -I pipeline/run_clean_proc.py --raw "$LANL_OUT/proc" --ref "$LANL_OUT" --out "$LANL_DATA" --overwrite
+    python -I pipeline/run_clean_proc.py --raw "$LANL_OUT/proc" --ref "$LANL_OUT" --out "${LANL_DATA:-$LANL_OUT}" --overwrite
 
 Writes  <out>/clean/proc/day=N/data_0.parquet   proc_clean, one file per day sorted by (comp, time)
         <out>/curated/tv6/host_proc.parquet     one row per (host, process)

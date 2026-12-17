@@ -4,7 +4,7 @@
 Logons come from the clean auth layer (<LANL_OUT>/clean/auth, pipeline/run_clean_auth.py). The logic is in
 pipeline/curated/logon_proc_0*.sql; this file feeds the input views, runs the checks and writes the report.
 
-    python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "$LANL_DATA" --overwrite
+    python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite
 
 Reads   <LANL_OUT>/{auth,redteam,proc,clean/auth}, <data>/clean/proc, <data>/curated/tv6/host_proc.parquet
 Writes  <data>/curated/tv6/ (replaced only when no check FAILs):

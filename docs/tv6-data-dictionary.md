@@ -150,8 +150,8 @@ ngày 58 thì đúng bằng `n_hosts` ở đây, đã kiểm cả 62.938 tiến 
 
 ## Data dictionary: TV6 b3 (Isolation Forest) and b6 (V7 ML line)
 
-Produced by `analysis/isolation_forest.py` and `analysis/evaluate_ml.py`. Paths are relative to the TV6 data root (`--data`,
-proposed env var `LANL_DATA`); team layers are under `LANL_OUT`. Time is LANL relative seconds;
+Produced by `analysis/isolation_forest.py` and `analysis/evaluate_ml.py`. Paths are relative to the TV6 data root (`--data`):
+the team's `LANL_OUT`, next to the team layers, unless `LANL_DATA` points to a separate copy. Time is LANL relative seconds;
 `day = (time - 1) div 86400 + 1`, `hour_bin = (time - 1) div 3600`, `hour_of_day = hour_bin mod 24`.
 
 Inputs: TV4's `<LANL_OUT>/tv4/features_user_hour.parquet` (branch `hung-dev`, commit `2cd9c7e`,

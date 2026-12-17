@@ -2,7 +2,8 @@
 
     render(extra_curves=load_ml_curves())   or   build_v7_figure(..., extra_curves=load_ml_curves())
 
-The curves (<LANL_DATA>/curated/tv6/b6/eval_if_curves.parquet, from analysis/evaluate_ml.py) have V7's columns
+The curves (<data>/curated/tv6/b6/eval_if_curves.parquet, from analysis/evaluate_ml.py; <data> as in
+dashboard/process_data.tv6_root) have V7's columns
 and budget grid, so they share its axes.
 """
 from __future__ import annotations
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from dashboard.process_data import data_root_from_env
+from dashboard.process_data import tv6_root
 
 CURVES = Path("curated") / "tv6" / "b6" / "eval_if_curves.parquet"
 # Default lines: the no-NTLM pair, which shows what the new-process features add. NTLM alone separates the red
@@ -28,15 +29,14 @@ LABELS = {  # short enough for V7's end-of-line labels; "IF" is introduced by th
 REQUIRED_COLS = ("method", "target_budget", "alerts_per_day_eval", "recall_user_day", "recall_event")
 
 
-def curves_path(root: Path | str | None = None) -> Path | None:
-    base = Path(root) if root is not None else data_root_from_env()
-    return None if base is None else base / CURVES
+def curves_path(root: Path | str | None = None) -> Path:
+    return (Path(root) if root is not None else tv6_root()) / CURVES
 
 
 def load_ml_curves(root: Path | str | None = None, models: tuple[str, ...] = DEFAULT_MODELS) -> dict[str, pd.DataFrame]:
     """{line label: curve DataFrame} for V7's extra_curves; {} when the curves file is missing."""
     path = curves_path(root)
-    if path is None or not path.is_file():
+    if not path.is_file():
         return {}
     df = pd.read_parquet(path)
     missing = [c for c in REQUIRED_COLS if c not in df.columns]
