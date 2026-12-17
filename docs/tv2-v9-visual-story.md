@@ -34,6 +34,14 @@ make the same hourly refresh faster than tuned DuckDB on one Mac?
   DuckDB 17.1 versus Spark 83.8 seconds at 16×; DuckDB 33.4 versus Spark 122.1
   seconds at 32×. Spark ran correctly on both hosts but did not win.
 
+For the “how many times slower” question, Spark/DuckDB runtime is 4.9× at 16×
+and 3.7× at 32×. The ratio narrows, while the absolute time gap grows from
+66.7 to 88.7 seconds. Grouped bars are the primary encoding because their
+common zero baseline makes the time magnitudes easy to compare. The detailed
+line chart is available for inspecting measured load levels, but connecting
+two comparable larger-load points does not justify extrapolating a future
+crossover.
+
 The chart excludes the 1× comparison because the matching eight-thread DuckDB
 setting was not measured there. Do not draw a line through the two bar groups
 or infer where an unmeasured crossover might occur. Spark timing excludes

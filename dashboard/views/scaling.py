@@ -169,6 +169,8 @@ def render():
     chart, direct = (decision_chart(tuned, cluster)
                      if tuned is not None and cluster is not None else (None, None))
     if chart is not None:
+        duck_16 = direct["One Mac · DuckDB, 8 threads"].loc[16, "median"]
+        spark_16 = direct["Two hosts · Spark, 8 executor cores"].loc[16, "median"]
         duck_32 = direct["One Mac · DuckDB, 8 threads"].loc[32, "median"]
         spark_32 = direct["Two hosts · Spark, 8 executor cores"].loc[32, "median"]
         st.success("Decision for the measured V9 hourly query: keep DuckDB on one Mac. "
@@ -176,12 +178,16 @@ def render():
         c1, c2 = st.columns(2)
         c1.metric("32× · one Mac, DuckDB", f"{duck_32:.1f} s")
         c2.metric("32× · Mac + Windows, Spark", f"{spark_32:.1f} s")
-        st.caption(f"Spark took {spark_32 / duck_32:.1f}× as long at 32×, after input staging. "
-                   "Each displayed configuration completed three correct runs.")
+        st.caption(f"Spark / DuckDB runtime: {spark_16 / duck_16:.1f}× at 16× and "
+                   f"{spark_32 / duck_32:.1f}× at 32×. Each configuration completed three correct runs.")
         st.subheader("The direct engine comparison")
         st.plotly_chart(chart, width="stretch")
         st.caption("Bar height = median total refresh time; whiskers = min–max across three runs. "
                    "The dotted 60 s line is a proposed comparison target, not a team-approved deadline.")
+        st.caption(f"From 16× to 32×, DuckDB rose {duck_16:.1f} → {duck_32:.1f} s and Spark "
+                   f"{spark_16:.1f} → {spark_32:.1f} s. The ratio narrowed, but the absolute gap "
+                   f"grew {spark_16 - duck_16:.1f} → {spark_32 - duck_32:.1f} s. "
+                   "Two measured larger load levels cannot predict a crossover beyond 32×.")
         st.warning("16× and 32× repeat and time-shift the same 58-day observations. "
                    "They test input volume, not additional independent LANL days. "
                    "The Spark times exclude staging byte-identical files on both hosts.")
