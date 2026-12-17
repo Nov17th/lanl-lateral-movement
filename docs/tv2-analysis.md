@@ -176,14 +176,31 @@ Git. See [the measurements and decision](../reports/tv2/v9-capacity-recheck.md).
   --hourly ../lanl-data/curated/tv2/network_hourly.parquet \
   --out ../lanl-data/curated/tv2/v9-scale-mac-16-32-20261217 \
   --copies 16 32 --engines duckdb --repeats 3
+.venv/bin/python analysis/run_v9_scale.py \
+  --inputs ../lanl-data/v9-scale-inputs-32 \
+  --hourly ../lanl-data/curated/tv2/network_hourly.parquet \
+  --out ../lanl-data/curated/tv2/v9-tune-mac-t4-20261217 \
+  --copies 16 32 --engines duckdb --repeats 3 \
+  --duckdb-threads 4 --duckdb-memory-gib 4 --duckdb-temp-gib 4 \
+  --rss-limit-gib 10
+.venv/bin/python analysis/run_v9_scale.py \
+  --inputs ../lanl-data/v9-scale-inputs-32 \
+  --hourly ../lanl-data/curated/tv2/network_hourly.parquet \
+  --out ../lanl-data/curated/tv2/v9-tune-mac-t8-20261217 \
+  --copies 16 32 --engines duckdb --repeats 3 \
+  --duckdb-threads 8 --duckdb-memory-gib 4 --duckdb-temp-gib 4 \
+  --rss-limit-gib 10
 ```
 
 Copy the two results Parquet files and their metadata JSON files from the
 dated output folders into `<LANL_CURATED>/tv2/` to show the new sections in V9.
 The optional new view products are `capacity_results.parquet`,
-`capacity_metadata.json`, `scale_results.parquet` and `scale_metadata.json`.
-No physical Spark cluster or crossover threshold was measured; the second
-machine should first be tested with DuckDB at the same load levels. The
+`capacity_metadata.json`, `scale_results.parquet`, `scale_metadata.json`,
+`tuned_scale_results.parquet`, `tuned_scale_metadata.json`,
+`windows_scale_summary.parquet`, and `windows_scale_metadata.json`.
+No physical Spark cluster or crossover threshold has been measured. The
+Windows host was tested separately with DuckDB at 1×/8×/16×/32×; the Mac
+4/8-thread tuning results are also in the V9 capacity report. The
 60-second reference in V9 is an illustrative proposed target; the team has
 not yet agreed on an operational refresh deadline. The
 [Windows single-host runbook](tv2-windows-v9-benchmark.md) lists the portable

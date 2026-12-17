@@ -10,7 +10,8 @@ sys.path.insert(0, str(ROOT))
 from analysis.tv2_common import input_files, canonical, result_hash, AUTH_SQL, FLOW_SQL
 
 
-def compute(engine, auth, flows):
+def compute(engine, auth, flows, duckdb_threads=2, duckdb_memory_gib=1,
+            duckdb_temp_gib=1):
     started = time.perf_counter()
     session = None
     if engine == "pandas":
@@ -35,9 +36,9 @@ def compute(engine, auth, flows):
     elif engine == "duckdb":
         import duckdb
         session = duckdb.connect()
-        session.execute("SET threads=2")
-        session.execute("SET memory_limit='1GB'")
-        session.execute("SET max_temp_directory_size='1GB'")
+        session.execute(f"SET threads={int(duckdb_threads)}")
+        session.execute(f"SET memory_limit='{int(duckdb_memory_gib)}GB'")
+        session.execute(f"SET max_temp_directory_size='{int(duckdb_temp_gib)}GB'")
         session.execute("SET preserve_insertion_order=false")
         init = time.perf_counter() - started
         tick = time.perf_counter()
@@ -45,7 +46,8 @@ def compute(engine, auth, flows):
         session.read_parquet(flows, hive_partitioning=False).create_view("flows")
         rows = canonical(session.execute(AUTH_SQL).fetchall(), session.execute(FLOW_SQL).fetchall())
         elapsed = time.perf_counter() - tick
-        details = {"memory_limit": "1GB", "threads": 2}
+        details = {"memory_limit": f"{duckdb_memory_gib}GB", "threads": duckdb_threads,
+                   "max_temp_directory_size": f"{duckdb_temp_gib}GB"}
         session.close()
     else:
         from pyspark.sql import SparkSession
@@ -77,7 +79,13 @@ if __name__ == "__main__":
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--days", type=int, required=True)
     parser.add_argument("--result", type=Path, required=True)
+    parser.add_argument("--duckdb-threads", type=int, default=2)
+    parser.add_argument("--duckdb-memory-gib", type=int, default=1)
+    parser.add_argument("--duckdb-temp-gib", type=int, default=1)
     args = parser.parse_args()
+    if min(args.duckdb_threads, args.duckdb_memory_gib, args.duckdb_temp_gib) < 1:
+        parser.error("DuckDB threads and memory limits must be positive")
     auth, flows, _ = input_files(args.inputs, args.days)
-    result = compute(args.engine, auth, flows)
+    result = compute(args.engine, auth, flows, args.duckdb_threads,
+                     args.duckdb_memory_gib, args.duckdb_temp_gib)
     args.result.write_text(json.dumps(result, indent=2) + "\n")

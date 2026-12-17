@@ -7,10 +7,12 @@ Keep DuckDB on one machine for the measured hourly auth/flow aggregate. The real
 and 8 simultaneous DuckDB refreshes completed in a median 9.3 seconds. A
 materialized load test repeating the snapshot 32 times (14.78 billion logical
 input rows) completed in a median 88.6 seconds with DuckDB. Every completed
-result matched the expected complete output hash. An **illustrative** 60-second
-target is met at 16× (41.9 seconds) and missed at 32× on this Mac. The Windows
-16 GB host met the same proposed target at 8× (37.0 seconds) but missed it at
-16× (75.5 seconds). The team has not agreed on an operational deadline, and no
+result matched the expected complete output hash. At 32× the original Mac
+2-thread setting took a median 88.6 seconds, but 4 threads took 48.3 seconds
+and 8 threads took 33.4 seconds on the same input. Thus the Mac meets the
+**illustrative** 60-second target at 32× after tuning. The Windows 2-thread
+setting met that target at 8× (37.0 seconds) but missed it at 16× (75.5 seconds).
+The team has not agreed on an operational deadline, and no
 physical Spark cluster was tested. These measurements do not
 establish a universal "need Spark at N days" rule or a cluster crossover.
 
@@ -91,9 +93,9 @@ timeout. All 12/12 runs completed with `status=ok` and matched the V1 output has
 | 16× | 7,389,413,024 | 9,836,770,910 | 75.45 [75.34–75.94] | 1.53 | 41.94 |
 | 32× | 14,778,826,048 | 19,673,593,111 | 168.35 [167.37–169.71] | 2.98 | 88.64 |
 
-The Windows medians were 1.72–1.90 times the Mac medians for these measured
-settings. Both hosts completed 32× within the experiment's memory and time
-limits; missing the illustrative 60-second target does not mean DuckDB failed.
+The Windows medians were 1.72–1.90 times the Mac **2-thread** medians for these
+measured settings. Both hosts completed 32× within the experiment's memory and
+time limits; missing the illustrative 60-second target does not mean DuckDB failed.
 The Windows projected Parquet bytes differ slightly from the Mac's; OS cache
 was not controlled. The 8×–32× inputs remain repeated, time-shifted copies of
 the same 58 days. These results were reported by the Windows benchmark session
@@ -102,6 +104,31 @@ the Mac dashboard currently uses the reported four-row summary.
 The [Windows summary package](https://drive.google.com/file/d/11yd2IBakVFLjVjT9D-dUYp7IPQSHxSsd/view?usp=drivesdk)
 contains its four-row Parquet table and measurement metadata; it is not a
 replacement for the Windows per-run CSV and logs.
+
+## D. Mac single-host tuning before a cluster decision
+
+The original DuckDB runs held the engine to two threads, 1 GiB internal memory,
+and 1 GiB temporary-file budget. The same Mac, materialized inputs, query,
+result-hash check, and fresh-process runner were used again with four and eight
+threads. Internal memory and temporary-file limits were each 4 GiB, with a
+10 GiB sampled process-tree RSS stop rule and the same 300-second timeout.
+All 12/12 runs completed correctly. The results below are whole-process times;
+OS cache was not controlled.
+
+| Mac DuckDB threads | Copies | Correct runs | Median seconds [min–max] | Max sampled RSS GiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 16× | 3/3 | 25.07 [24.91–25.39] | 0.46 |
+| 4 | 32× | 3/3 | 48.30 [44.97–50.18] | 0.57 |
+| 8 | 16× | 3/3 | 17.10 [16.82–17.19] | 0.70 |
+| 8 | 32× | 3/3 | 33.45 [32.09–34.74] | 1.24 |
+
+The speedup may reflect both more threads and different cache/background
+conditions; it is not a controlled thread-scaling law. The operational conclusion
+is narrower and direct: this one Mac completed the 32× V9 query repeatedly in
+under 60 seconds with either tested tuned configuration. The earlier 2-thread
+miss must not be presented as evidence that a cluster is needed at 32×.
+The [Mac tuning package](https://drive.google.com/file/d/1bCkkwJawY6geR9y1ZpdGkJUb4HyhiK6W/view?usp=drivesdk)
+contains all 12 run rows, metadata, and per-run logs.
 
 ## When to test a physical cluster
 
@@ -113,8 +140,8 @@ or requires availability beyond one host, compare DuckDB on one host with Spark
 on two **physical** worker hosts. Keep the query, input snapshot and result
 validation identical; report end-to-end time, memory, disk and network costs.
 The Windows result confirms that a second single host can complete this query
-at 32×, though neither available host meets the proposed 60-second target at
-that level. The existing three HDFS DataNodes are containers on one laptop, so they do not
+at 32×, while the tuned Mac meets the proposed 60-second target at that level.
+The existing three HDFS DataNodes are containers on one laptop, so they do not
 measure physical scale-out. Two machines may still show no speedup: that is a
 valid result, not a reason to invent a crossover point.
 
@@ -124,10 +151,11 @@ Code: `analysis/run_v9_capacity.py`, `analysis/make_v9_scale_inputs.py`,
 `analysis/run_v9_scale.py`. Run commands and data layout are documented in
 `docs/tv2-analysis.md`. The compact view products are
 `<LANL_CURATED>/tv2/capacity_results.parquet`, `capacity_metadata.json`,
-`scale_results.parquet`, `scale_metadata.json`, `windows_scale_summary.parquet`,
-and `windows_scale_metadata.json`; the Windows files encode its reported summary
+`scale_results.parquet`, `scale_metadata.json`, `tuned_scale_results.parquet`,
+`tuned_scale_metadata.json`, `windows_scale_summary.parquet`, and
+`windows_scale_metadata.json`; the Windows files encode its reported summary
 rather than individual runs. Mac CSV files and per-run logs
 remain in their dated measurement directories outside Git. The input snapshot
 manifest SHA-256 is recorded in the metadata. V9 displays the two new
 experiments separately from the original three-engine comparison and compares
-the Mac and Windows load-test summaries.
+the Mac 2/4/8-thread and Windows 2-thread load-test summaries.

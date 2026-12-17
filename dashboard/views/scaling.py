@@ -44,7 +44,7 @@ def capacity_chart(data):
     return style_figure(figure), summary
 
 
-def load_chart(data, windows=None):
+def load_chart(data, windows=None, tuned=None):
     ok = data[data.status == "ok"]
     summary = ok.groupby("copies", as_index=False).agg(
         seconds=("wall_seconds", "median"), minimum=("wall_seconds", "min"),
@@ -53,14 +53,26 @@ def load_chart(data, windows=None):
         completed=("status", "count"))
     summary["error_plus"] = summary.maximum - summary.seconds
     summary["error_minus"] = summary.seconds - summary.minimum
-    summary["host"] = "Mac · 16 GiB"
+    summary["host"] = "Mac · 2 threads"
     if windows is not None:
         windows = windows.rename(columns={"median_seconds": "seconds", "min_seconds": "minimum",
                                           "max_seconds": "maximum", "max_rss_gib": "peak_rss_gib"}).copy()
         windows["error_plus"] = windows.maximum - windows.seconds
         windows["error_minus"] = windows.seconds - windows.minimum
-        windows["host"] = "Windows · 15.11 GiB"
+        windows["host"] = "Windows · 2 threads"
         summary = pd.concat([summary, windows[summary.columns]], ignore_index=True)
+    if tuned is not None:
+        ok_tuned = tuned[tuned.status == "ok"]
+        tuned_summary = ok_tuned.groupby(["duckdb_threads", "copies"], as_index=False).agg(
+            seconds=("wall_seconds", "median"), minimum=("wall_seconds", "min"),
+            maximum=("wall_seconds", "max"), input_rows=("input_rows", "first"),
+            input_bytes=("input_bytes", "first"),
+            peak_rss_gib=("peak_process_tree_rss_gib", "max"),
+            completed=("status", "count"))
+        tuned_summary["error_plus"] = tuned_summary.maximum - tuned_summary.seconds
+        tuned_summary["error_minus"] = tuned_summary.seconds - tuned_summary.minimum
+        tuned_summary["host"] = tuned_summary.duckdb_threads.map(lambda n: f"Mac · {n} threads")
+        summary = pd.concat([summary, tuned_summary[summary.columns]], ignore_index=True)
     figure = px.line(summary, x="copies", y="seconds", markers=True,
                      color="host",
                      error_y="error_plus", error_y_minus="error_minus",
@@ -134,13 +146,19 @@ def render():
             windows = tv2_data.load("windows_scale_summary.parquet")
         except FileNotFoundError:
             windows = None
-        chart, summary = load_chart(scaled, windows)
+        try:
+            tuned = tv2_data.load("tuned_scale_results.parquet")
+        except FileNotFoundError:
+            tuned = None
+        chart, summary = load_chart(scaled, windows, tuned)
         st.plotly_chart(chart, width="stretch")
         st.dataframe(summary[["host", "copies", "input_rows", "input_bytes", "seconds", "minimum", "maximum", "peak_rss_gib", "completed"]], hide_index=True)
         st.caption(f"Mac: {scale_meta['repeats']} fresh-process runs per load level; full result hash checked for every run. "
                    f"Stop threshold: {scale_meta['rss_limit_gib']:g} GiB sampled process-tree RSS.")
         if windows is not None:
             st.caption("Windows: 3/3 successful runs at each displayed level, with matching output hashes, as reported by the Windows benchmark session on 17 Dec 2026. Windows per-run files remain on that host; this view uses its reported summary. OS cache was not controlled on either machine.")
+        if tuned is not None:
+            st.caption("Mac tuning: 3/3 correct fresh-process runs at both 16× and 32× for each of 4 and 8 DuckDB threads, with a 4 GiB DuckDB memory limit. Other workload and validation settings match the Mac 2-thread test.")
     st.info("Spark was measured only in local[2] mode on one laptop. No physical cluster benefit or crossover point has been measured. Reconsider a cluster when this workload exceeds an agreed refresh deadline or one-machine resource budget, then test it on separate hosts.")
     with st.expander("Measurement conditions and versions"):
         st.write({k: meta[k] for k in ["versions", "cache", "storage", "memory", "query"]})

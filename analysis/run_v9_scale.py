@@ -39,7 +39,8 @@ def expected_hash(hourly, copies):
                         for hour, auth, flow, size in base])
 
 
-def one_run(inputs, logs, engine, copies, repeat, expected, inventory, timeout, rss_limit):
+def one_run(inputs, logs, engine, copies, repeat, expected, inventory, timeout, rss_limit,
+            duckdb_threads, duckdb_memory_gib, duckdb_temp_gib):
     name = f"{engine}-x{copies}-r{repeat}"
     result_path = logs / f"{name}.json"
     result_path.unlink(missing_ok=True)
@@ -52,7 +53,9 @@ def one_run(inputs, logs, engine, copies, repeat, expected, inventory, timeout, 
         process = subprocess.Popen(
             [sys.executable, str(ROOT / "analysis/scaling_worker.py"),
              "--engine", engine, "--inputs", str(inputs), "--days", str(58 * copies),
-             "--result", str(result_path)],
+             "--result", str(result_path), "--duckdb-threads", str(duckdb_threads),
+             "--duckdb-memory-gib", str(duckdb_memory_gib),
+             "--duckdb-temp-gib", str(duckdb_temp_gib)],
             stdout=log, stderr=log, env=env, start_new_session=(os.name == "posix"))
         try:
             while process.poll() is None:
@@ -95,11 +98,15 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--rss-limit-gib", type=float, default=4.0)
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--duckdb-threads", type=int, default=2)
+    parser.add_argument("--duckdb-memory-gib", type=int, default=1)
+    parser.add_argument("--duckdb-temp-gib", type=int, default=1)
     args = parser.parse_args()
     if args.out.resolve() == ROOT or ROOT in args.out.resolve().parents:
         parser.error("Keep generated results outside Git")
-    if any(n < 1 for n in args.copies) or args.repeats < 1 or args.rss_limit_gib < 1:
-        parser.error("Copies, repeats and memory limit must be positive")
+    if any(n < 1 for n in args.copies) or min(args.repeats, args.rss_limit_gib,
+            args.duckdb_threads, args.duckdb_memory_gib, args.duckdb_temp_gib) < 1:
+        parser.error("Copies, repeats and memory limits must be positive")
     inputs = args.inputs.resolve()
     manifest = json.loads((inputs / "inputs.json").read_text())
     if not manifest.get("synthetic") or manifest.get("cycle_days") != 58:
@@ -123,7 +130,8 @@ def main():
     rows = []
     for number, (engine, copies, repeat) in enumerate(jobs, 1):
         row = one_run(inputs, logs, engine, copies, repeat, expectations[copies],
-                      inventories[copies], args.timeout, args.rss_limit_gib)
+                      inventories[copies], args.timeout, args.rss_limit_gib,
+                      args.duckdb_threads, args.duckdb_memory_gib, args.duckdb_temp_gib)
         rows.append(row)
         pd.DataFrame(rows).to_csv(args.out / "scale_results.csv", index=False)
         pd.DataFrame(rows).to_parquet(args.out / "scale_results.parquet", index=False)
@@ -139,6 +147,9 @@ def main():
                 "method": manifest["method"], "caveat": manifest["caveat"],
                 "projected_columns": "auth: time, auth_orient; flows: time, bytes",
                 "rss_limit_gib": args.rss_limit_gib, "timeout_seconds": args.timeout,
+                "duckdb_settings": {"threads": args.duckdb_threads,
+                                    "memory_limit_gib": args.duckdb_memory_gib,
+                                    "temp_limit_gib": args.duckdb_temp_gib},
                 "cache": "OS cache uncontrolled; randomized job order; fresh process per run",
                 "memory": "100ms sampled process-tree RSS; shared pages may be counted more than once",
                 "inputs_sha256": hashlib.sha256((inputs / "inputs.json").read_bytes()).hexdigest(),
