@@ -44,7 +44,7 @@ def capacity_chart(data):
     return style_figure(figure), summary
 
 
-def load_chart(data, windows=None, tuned=None):
+def load_chart(data, windows=None, tuned=None, cluster=None):
     ok = data[data.status == "ok"]
     summary = ok.groupby("copies", as_index=False).agg(
         seconds=("wall_seconds", "median"), minimum=("wall_seconds", "min"),
@@ -73,11 +73,24 @@ def load_chart(data, windows=None, tuned=None):
         tuned_summary["error_minus"] = tuned_summary.seconds - tuned_summary.minimum
         tuned_summary["host"] = tuned_summary.duckdb_threads.map(lambda n: f"Mac · {n} threads")
         summary = pd.concat([summary, tuned_summary[summary.columns]], ignore_index=True)
+    if cluster is not None:
+        valid = cluster[cluster.status == "ok"]
+        if not valid.empty:
+            cluster_summary = valid.groupby("copies", as_index=False).agg(
+                seconds=("wall_seconds", "median"), minimum=("wall_seconds", "min"),
+                maximum=("wall_seconds", "max"), input_rows=("input_rows", "first"),
+                input_bytes=("input_bytes", "first"),
+                peak_rss_gib=("peak_driver_tree_rss_gib", "max"),
+                completed=("status", "count"))
+            cluster_summary["error_plus"] = cluster_summary.maximum - cluster_summary.seconds
+            cluster_summary["error_minus"] = cluster_summary.seconds - cluster_summary.minimum
+            cluster_summary["host"] = "Mac + Windows · Spark cluster"
+            summary = pd.concat([summary, cluster_summary[summary.columns]], ignore_index=True)
     figure = px.line(summary, x="copies", y="seconds", markers=True,
                      color="host",
                      error_y="error_plus", error_y_minus="error_minus",
                      hover_data=["input_rows", "input_bytes", "peak_rss_gib", "completed"],
-                     title="DuckDB on materialized, time-shifted load-test copies",
+                     title="Engine time on materialized, time-shifted load-test copies",
                      labels={"copies": "Copies of the 58-day snapshot", "seconds": "Total runtime (seconds)", "host": "Machine"})
     figure.add_hline(y=60, line_dash="dot", line_color="#64748b",
                      annotation_text="Proposed 60 s target", annotation_position="top left")
@@ -150,7 +163,11 @@ def render():
             tuned = tv2_data.load("tuned_scale_results.parquet")
         except FileNotFoundError:
             tuned = None
-        chart, summary = load_chart(scaled, windows, tuned)
+        try:
+            cluster = tv2_data.load("spark_cluster_results.parquet")
+        except FileNotFoundError:
+            cluster = None
+        chart, summary = load_chart(scaled, windows, tuned, cluster)
         st.plotly_chart(chart, width="stretch")
         st.dataframe(summary[["host", "copies", "input_rows", "input_bytes", "seconds", "minimum", "maximum", "peak_rss_gib", "completed"]], hide_index=True)
         st.caption(f"Mac: {scale_meta['repeats']} fresh-process runs per load level; full result hash checked for every run. "
@@ -159,7 +176,22 @@ def render():
             st.caption("Windows: 3/3 successful runs at each displayed level, with matching output hashes, as reported by the Windows benchmark session on 17 Dec 2026. Windows per-run files remain on that host; this view uses its reported summary. OS cache was not controlled on either machine.")
         if tuned is not None:
             st.caption("Mac tuning: 3/3 correct fresh-process runs at both 16× and 32× for each of 4 and 8 DuckDB threads, with a 4 GiB DuckDB memory limit. Other workload and validation settings match the Mac 2-thread test.")
-    st.info("Spark was measured only in local[2] mode on one laptop. No physical cluster benefit or crossover point has been measured. Reconsider a cluster when this workload exceeds an agreed refresh deadline or one-machine resource budget, then test it on separate hosts.")
+        if cluster is not None:
+            valid = cluster[cluster.status == "ok"]
+            st.caption(f"Physical Spark cluster: {len(valid)}/{len(cluster)} correct runs with successful tasks on both the Mac and Windows workers and zero failed tasks. Identical projected Parquet was staged on both hosts before timing; staging and duplicate storage are excluded from runtime. Spark RSS shown above covers only the Mac driver process tree, not worker JVMs. OS cache was not cleared.")
+    if scaled is not None and cluster is not None:
+        cluster_32 = cluster[(cluster.copies == 32) & (cluster.status == "ok")]
+        duck_32 = tuned[(tuned.copies == 32) & (tuned.duckdb_threads == 8) &
+                        (tuned.status == "ok")] if tuned is not None else pd.DataFrame()
+        if len(cluster_32) == 3 and len(duck_32) == 3:
+            st.info(f"At 32×, the physical Spark cluster took a median {cluster_32.wall_seconds.median():.1f} s; "
+                    f"one Mac with 8-thread DuckDB took {duck_32.wall_seconds.median():.1f} s. "
+                    "No Spark crossover was observed through 32× for this hourly query. "
+                    "The 60-second line is an illustrative target, not an agreed requirement.")
+        else:
+            st.info("Compare the physical cluster with tuned single-host DuckDB at the same load. Choose a cluster only if it repeatedly meets an agreed deadline or resource limit that one host cannot meet, accounting for staging and operating cost. The 60-second line is illustrative.")
+    else:
+        st.info("Spark was measured only in local[2] mode on one laptop. No physical cluster benefit or crossover point has been measured. Reconsider a cluster when this workload exceeds an agreed refresh deadline or one-machine resource budget, then test it on separate hosts.")
     with st.expander("Measurement conditions and versions"):
         st.write({k: meta[k] for k in ["versions", "cache", "storage", "memory", "query"]})
         if concurrent is not None:

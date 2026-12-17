@@ -1,4 +1,4 @@
-# TV2 Q8 / V9: one-machine capacity recheck (16–17 Dec 2026)
+# TV2 Q8 / V9: single-host and physical-cluster capacity (16–17 Dec 2026)
 
 ## Decision
 
@@ -12,9 +12,12 @@ result matched the expected complete output hash. At 32× the original Mac
 and 8 threads took 33.4 seconds on the same input. Thus the Mac meets the
 **illustrative** 60-second target at 32× after tuning. The Windows 2-thread
 setting met that target at 8× (37.0 seconds) but missed it at 16× (75.5 seconds).
-The team has not agreed on an operational deadline, and no
-physical Spark cluster was tested. These measurements do not
-establish a universal "need Spark at N days" rule or a cluster crossover.
+The physical Spark cluster with one Mac and one Windows worker also completed
+all nine measured runs correctly. Its median was 83.8 seconds at 16× and 122.1
+seconds at 32×, versus 17.1 and 33.4 seconds for tuned Mac DuckDB. There is no
+measured crossover through 32× for this query. The team has not agreed on an
+operational deadline; these measurements do not establish a universal "need
+Spark at N days" rule.
 
 The original real-data experiment compared pandas, DuckDB and Spark local[2] on
 1/7/15/30/58-day prefixes. Eager pandas was stopped by the experiment's 3 GiB
@@ -130,32 +133,76 @@ miss must not be presented as evidence that a cluster is needed at 32×.
 The [Mac tuning package](https://drive.google.com/file/d/1bCkkwJawY6geR9y1ZpdGkJUb4HyhiK6W/view?usp=drivesdk)
 contains all 12 run rows, metadata, and per-run logs.
 
-## When to test a physical cluster
+## E. Spark on two physical hosts
+
+A Spark 4.3.0 Standalone master and Python driver ran on the Mac, with one
+four-core, 4 GiB worker on the Mac and one on the Windows PC. Each application
+requested at most eight executor cores and 3 GiB per executor. Both hosts read
+byte-identical projected Parquet through a local `file:///tmp/v9-data` path.
+The 32× input had 2,784 files and 19,673,792,909 compressed bytes on each host;
+all files in the Windows mirror passed SHA-256 verification before testing.
+The V9 hourly aggregation, expected output hash, and load levels were the same
+as the single-host Mac test. Each of the nine measured runs used a fresh driver.
+
+| Copies | Spark correct runs | Spark median seconds [min–max] | Mac DuckDB 2 threads | Mac DuckDB 8 threads | Max sampled Mac driver-tree RSS GiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1× | 3/3 | 22.66 [14.90–23.07] | 2.71 | Not measured | 0.58 |
+| 16× | 3/3 | 83.78 [67.19–87.18] | 41.94 | 17.10 | 0.59 |
+| 32× | 3/3 | 122.10 [122.06–150.73] | 88.64 | 33.45 | 0.66 |
+
+All nine Spark result hashes matched the V1 hourly result at their respective
+load levels. Spark event logs showed successful tasks on **both physical
+workers** and zero failed tasks in every run. Windows handled fewer tasks than
+the Mac (8–10 of 79 at 1×; 105–202 of 1,515 at 16×; 338–478 of 3,026 at 32×),
+so the cluster was valid but the work was unevenly distributed. The sampled RSS
+column covers the Mac driver process tree only; it cannot be compared with the
+single-host DuckDB RSS as total cluster memory. OS cache was not cleared and
+the nine run orders were randomized.
+
+The mirrored 32× input occupied about 18.32 GiB **on each host**. Preparing the
+Windows mirror took about 1,925 seconds over the LAN, including reuse and
+download of verified files; that staging time and the duplicate storage are
+excluded from the Spark job times. The benchmark therefore compares refresh
+time *after* staging, not first-use end-to-end delivery or the project's HDFS
+deployment. The [reproduction runbook](../../docs/tv2-spark-cluster-benchmark.md)
+records the resource settings, paths, and validity checks.
+The [Spark cluster result package](https://drive.google.com/file/d/1-AI24C59-_eTDVAjPtdOZpOBTboJLBTl/view?usp=drivesdk)
+contains all nine run rows, metadata, per-run logs, Spark event logs, and the
+SHA-256 transfer manifest; it contains no source Parquet.
+
+For this specific hourly aggregate, even the physical cluster did not beat
+tuned DuckDB on one Mac at any measured level. It also missed the illustrative
+60-second line at 16× and 32×, whereas Mac DuckDB with eight threads met it.
+This is evidence against choosing Spark for the current V9 workload through
+32×. It does not prove that Spark can never help with a larger, different, or
+distributed workload.
+
+## Engine decision and next trigger
 
 First agree on a refresh deadline and host resource budget. A 60-second full
-refresh is proposed for comparing the two available machines, not claimed as a
-requirement of the original plan. If a real workload
-or a clearly labelled load test misses that deadline, exhausts memory or disk,
-or requires availability beyond one host, compare DuckDB on one host with Spark
-on two **physical** worker hosts. Keep the query, input snapshot and result
-validation identical; report end-to-end time, memory, disk and network costs.
-The Windows result confirms that a second single host can complete this query
-at 32×, while the tuned Mac meets the proposed 60-second target at that level.
-The existing three HDFS DataNodes are containers on one laptop, so they do not
-measure physical scale-out. Two machines may still show no speedup: that is a
-valid result, not a reason to invent a crossover point.
+refresh was proposed for comparing the two available machines; it is not a
+requirement of the original plan. If the actual workload later misses that
+deadline, exhausts one host's memory or disk, or needs availability beyond one
+host, repeat the comparison with the new workload and include staging,
+duplicate storage, network, and operations. The present two-host result
+provides no crossover point through 32× and should not be extrapolated into
+one. The existing three HDFS DataNodes are containers on one laptop; this Spark
+experiment is the separate physical scale-out test.
 
 ## Reproduction and artifacts
 
 Code: `analysis/run_v9_capacity.py`, `analysis/make_v9_scale_inputs.py`,
-`analysis/run_v9_scale.py`. Run commands and data layout are documented in
-`docs/tv2-analysis.md`. The compact view products are
+`analysis/run_v9_scale.py`, and `analysis/run_v9_spark_cluster.py`. Run commands
+and data layout are documented in `docs/tv2-analysis.md` and
+`docs/tv2-spark-cluster-benchmark.md`. The compact view products are
 `<LANL_CURATED>/tv2/capacity_results.parquet`, `capacity_metadata.json`,
 `scale_results.parquet`, `scale_metadata.json`, `tuned_scale_results.parquet`,
-`tuned_scale_metadata.json`, `windows_scale_summary.parquet`, and
-`windows_scale_metadata.json`; the Windows files encode its reported summary
-rather than individual runs. Mac CSV files and per-run logs
+`tuned_scale_metadata.json`, `windows_scale_summary.parquet`,
+`windows_scale_metadata.json`, `spark_cluster_results.parquet`, and
+`spark_cluster_metadata.json`; the Windows files encode its reported summary
+rather than individual runs. Mac CSV files, Spark event logs and per-run logs
 remain in their dated measurement directories outside Git. The input snapshot
-manifest SHA-256 is recorded in the metadata. V9 displays the two new
-experiments separately from the original three-engine comparison and compares
-the Mac 2/4/8-thread and Windows 2-thread load-test summaries.
+manifest SHA-256 is recorded in the metadata. V9 displays the concurrency and
+load tests separately from the original three-engine comparison, and compares
+the Mac 2/4/8-thread and Windows 2-thread DuckDB results with the two-host
+Spark cluster at the measured load levels.
