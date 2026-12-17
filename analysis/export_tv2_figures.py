@@ -10,7 +10,7 @@ import pandas as pd
 import plotly.express as px
 from dashboard.style import style_figure
 from dashboard.views.network_rhythm import timeline
-from dashboard.views.scaling import comparison
+from dashboard.views.scaling import capacity_chart, comparison, decision_chart
 
 
 def main():
@@ -33,10 +33,28 @@ def main():
         "v9-total-runtime": comparison(runs),
         "v9-query-runtime": comparison(runs, "query_seconds"),
     }
+    if (args.data / "capacity_results.parquet").is_file():
+        figures["v9-concurrent-refreshes"], _ = capacity_chart(
+            pd.read_parquet(args.data / "capacity_results.parquet"))
+    if (args.data / "tuned_scale_results.parquet").is_file() and (args.data / "spark_cluster_results.parquet").is_file():
+        figure, _ = decision_chart(pd.read_parquet(args.data / "tuned_scale_results.parquet"),
+                                   pd.read_parquet(args.data / "spark_cluster_results.parquet"))
+        if figure is not None:
+            figures["v9-engine-choice"] = figure
     notes = "LANL relative time; descriptive reference band, not an attack score. Flows: full days 1–15, partial 16–23."
     for name, figure in figures.items():
         detail = notes
-        if name.startswith("v9"):
+        if name == "v9-engine-choice":
+            detail = ("Decision: keep DuckDB on one Mac for the measured hourly query. "
+                      "Bars are median seconds over three correct runs; whiskers are the observed min–max, "
+                      "not confidence intervals. 16× and 32× repeat and time-shift the same 58-day data. "
+                      "The proposed 60-second line is not a team-approved deadline. Spark timings exclude "
+                      "staging byte-identical input on both hosts.")
+        elif name == "v9-concurrent-refreshes":
+            detail = ("Real 58-day input; x is the number of DuckDB refreshes started together and y is "
+                      "completion time for the entire batch. Each point is the median of three correct batches; "
+                      "whiskers show their min–max. This is one-host read demand, not a production user load.")
+        elif name.startswith("v9"):
             outcomes = [f"{engine} day {day}: {(group.status == 'ok').sum()}/{len(group)} completed"
                         for (engine, day), group in runs.groupby(["engine", "days"])]
             detail = ("Read machine, resource budget and cache conditions in scaling_metadata.json. "

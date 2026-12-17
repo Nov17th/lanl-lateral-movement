@@ -209,6 +209,10 @@ tuning results are in the V9 capacity report. The
 not yet agreed on an operational refresh deadline. The
 [Windows single-host runbook](tv2-windows-v9-benchmark.md) lists the portable
 1× projected input, checksums and commands for the separate 16 GB machine.
+The [V9 visual review and narration notes](tv2-v9-visual-story.md) explain
+what each chart shows and how to present its conclusion and limits in class.
+The [visual handoff package](https://drive.google.com/file/d/1e5KcKHS_4iYsyYTYHLTluaAvwtu6DweM/view?usp=drivesdk)
+contains two self-contained HTML figures and those notes.
 
 ## Tests and handoff
 
@@ -227,7 +231,9 @@ Data handoff: `network_hourly.parquet`, `network_acf.parquet`,
 `<LANL_OUT>/curated/tv2/` (or `<LANL_CURATED>/tv2/` with an override) for the two view modules. Generated data and complete worker
 logs stay outside Git; code and the compact report belong in the repo. The Drive
 package includes sanitized worker logs, per-run JSON, screenshot evidence and
-six self-contained HTML figures under `figures/` that open without a server.
+six initial self-contained HTML figures under `figures/` that open without a
+server. The exporter adds a V9 concurrency figure and a direct engine-choice
+figure when the later capacity and cluster products are present.
 
 ## Pre-merge compatibility update (15 Dec 2026)
 

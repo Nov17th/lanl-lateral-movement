@@ -1,9 +1,10 @@
 """V9: engine choice from real data, concurrency and labelled load tests."""
 import plotly.express as px
+import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
 
-from dashboard.style import style_figure
+from dashboard.style import AMBER, BLUE, style_figure
 from dashboard import tv2_data
 
 
@@ -38,10 +39,53 @@ def capacity_chart(data):
     figure = px.line(summary, x="fanout", y="seconds", markers=True,
                      error_y="error_plus", error_y_minus="error_minus",
                      hover_data=["peak_rss_gib", "repeats"],
-                     title="Same 58-day snapshot · concurrent DuckDB refreshes",
+                     title=f"Eight concurrent refreshes finish in {summary.loc[summary.fanout == 8, 'seconds'].iloc[0]:.1f} s" if 8 in summary.fanout.values else "DuckDB refresh time as concurrent demand grows",
                      labels={"fanout": "Concurrent refreshes", "seconds": "Batch completion time (seconds)"})
     figure.update_xaxes(tickvals=summary.fanout.tolist())
+    figure.update_yaxes(rangemode="tozero")
     return style_figure(figure), summary
+
+
+def decision_chart(tuned, cluster):
+    """Show the direct engine choice at the two shared, larger load levels."""
+    configs = (("One Mac · DuckDB, 8 threads", tuned[tuned.duckdb_threads == 8], BLUE),
+               ("Two hosts · Spark, 8 executor cores", cluster, AMBER))
+    figure = go.Figure()
+    summary = {}
+    for label, runs, color in configs:
+        valid = runs[(runs.copies.isin((16, 32))) & (runs.status == "ok")]
+        grouped = valid.groupby("copies").wall_seconds.agg(["median", "min", "max", "count"])
+        if not {16, 32}.issubset(grouped.index):
+            return None, None
+        grouped = grouped.loc[[16, 32]]
+        if (grouped["count"] != 3).any():
+            return None, None
+        summary[label] = grouped
+        figure.add_bar(
+            name=label, x=["16×", "32×"], y=grouped["median"],
+            marker_color=color, text=[f"{v:.1f} s" for v in grouped["median"]],
+            textposition="outside", cliponaxis=False,
+            error_y={"type": "data", "array": grouped["max"] - grouped["median"],
+                     "arrayminus": grouped["median"] - grouped["min"], "visible": True},
+            hovertext=[f"{copies}× · {label}<br>Median: {row['median']:.2f} s"
+                       f"<br>Range: {row['min']:.2f}–{row['max']:.2f} s"
+                       f"<br>Correct runs: {int(row['count'])}/3"
+                       for copies, row in grouped.iterrows()],
+            hovertemplate="%{hovertext}<extra></extra>",
+        )
+    duck = summary[configs[0][0]]["median"]
+    spark = summary[configs[1][0]]["median"]
+    title = ("One Mac finishes sooner at both measured large loads"
+             if (duck < spark).all() else "Single-host DuckDB versus two-host Spark")
+    style_figure(figure)
+    figure.update_layout(title=title, barmode="group", height=425,
+                         xaxis_title="Copies of the 58-day snapshot",
+                         yaxis_title="Median refresh time (seconds)",
+                         margin={"l": 25, "r": 25, "t": 65, "b": 75})
+    figure.update_yaxes(rangemode="tozero", range=[0, max(155, float(spark.max()) * 1.25)])
+    figure.add_hline(y=60, line_dash="dot", line_color="#64748b",
+                     annotation_text="Proposed 60 s", annotation_position="top left")
+    return figure, summary
 
 
 def load_chart(data, windows=None, tuned=None, cluster=None):
@@ -53,13 +97,13 @@ def load_chart(data, windows=None, tuned=None, cluster=None):
         completed=("status", "count"))
     summary["error_plus"] = summary.maximum - summary.seconds
     summary["error_minus"] = summary.seconds - summary.minimum
-    summary["host"] = "Mac · 2 threads"
+    summary["host"] = "Mac · DuckDB, 2 threads"
     if windows is not None:
         windows = windows.rename(columns={"median_seconds": "seconds", "min_seconds": "minimum",
                                           "max_seconds": "maximum", "max_rss_gib": "peak_rss_gib"}).copy()
         windows["error_plus"] = windows.maximum - windows.seconds
         windows["error_minus"] = windows.seconds - windows.minimum
-        windows["host"] = "Windows · 2 threads"
+        windows["host"] = "Windows · DuckDB, 2 threads"
         summary = pd.concat([summary, windows[summary.columns]], ignore_index=True)
     if tuned is not None:
         ok_tuned = tuned[tuned.status == "ok"]
@@ -71,7 +115,7 @@ def load_chart(data, windows=None, tuned=None, cluster=None):
             completed=("status", "count"))
         tuned_summary["error_plus"] = tuned_summary.maximum - tuned_summary.seconds
         tuned_summary["error_minus"] = tuned_summary.seconds - tuned_summary.minimum
-        tuned_summary["host"] = tuned_summary.duckdb_threads.map(lambda n: f"Mac · {n} threads")
+        tuned_summary["host"] = tuned_summary.duckdb_threads.map(lambda n: f"Mac · DuckDB, {n} threads")
         summary = pd.concat([summary, tuned_summary[summary.columns]], ignore_index=True)
     if cluster is not None:
         valid = cluster[cluster.status == "ok"]
@@ -89,117 +133,120 @@ def load_chart(data, windows=None, tuned=None, cluster=None):
     figure = px.line(summary, x="copies", y="seconds", markers=True,
                      color="host",
                      error_y="error_plus", error_y_minus="error_minus",
-                     hover_data=["input_rows", "input_bytes", "peak_rss_gib", "completed"],
+                     hover_data=["input_rows", "input_bytes", "completed"],
                      title="Engine time on materialized, time-shifted load-test copies",
                      labels={"copies": "Copies of the 58-day snapshot", "seconds": "Total runtime (seconds)", "host": "Machine"})
     figure.add_hline(y=60, line_dash="dot", line_color="#64748b",
                      annotation_text="Proposed 60 s target", annotation_position="top left")
     figure.update_xaxes(tickvals=sorted(summary.copies.unique()))
+    figure.update_yaxes(rangemode="tozero")
     return style_figure(figure), summary
 
 
 def render():
-    st.header("V9 · Engine capacity")
-    st.markdown("**User:** data/SIEM engineer · **Question:** Can one machine still refresh the hourly log aggregate as input and concurrent demand grow? · **Decision:** Keep DuckDB on one machine or evaluate a physical Spark cluster.")
+    st.header("V9 · Choose the engine for hourly log refreshes")
+    st.caption("For data and SIEM engineers · Decide whether one host still meets the refresh need or a physical Spark cluster is warranted.")
     try:
         data = tv2_data.load("scaling_results.parquet")
         meta = tv2_data.metadata("scaling_metadata.json")
     except FileNotFoundError:
-        st.info("Measured benchmark results are missing. This view will be available after the experiment completes.")
+        st.info("Measured V9 results are missing. Prepare the TV2 data package before opening this view.")
         return
+
+    def optional_table(name):
+        try:
+            return tv2_data.load(name)
+        except FileNotFoundError:
+            return None
+
+    scaled = optional_table("scale_results.parquet")
+    tuned = optional_table("tuned_scale_results.parquet")
+    cluster = optional_table("spark_cluster_results.parquet")
+    windows = optional_table("windows_scale_summary.parquet")
+    concurrent = optional_table("capacity_results.parquet")
     real_duck = data[(data.engine == "duckdb") & (data.days == 58) & (data.status == "ok")]
-    if len(real_duck) == meta["repeats"]:
-        st.success(f"Decision for the measured hourly workload: keep DuckDB on one machine. "
-                   f"The real 58-day input completed {len(real_duck)}/{meta['repeats']} runs; "
-                   f"median total runtime was {real_duck.wall_seconds.median():.1f} seconds. "
-                   "A need for a physical Spark cluster has not been observed.")
-    st.subheader("Real LANL day prefixes · engine comparison")
-    st.caption(f"Same real inputs and workload · {meta['repeats']} runs per configuration · process-tree RSS stop threshold: {meta['rss_limit_gib']:g} GiB.")
-    outcomes = data.assign(completed=data.status.eq("ok")).groupby(["engine", "days"], as_index=False).agg(
-        completed=("completed", "sum"), attempted=("repeat", "count"))
-    if (outcomes.completed < outcomes.attempted).any():
-        st.caption("Chart points use completed runs only. Read them alongside the completion counts below; one completed run does not establish repeatable operation.")
-    measures = {"Total process wall time": "wall_seconds",
-                "Read and aggregate after engine initialization": "query_seconds"}
-    measure = st.selectbox("Timing measure", list(measures))
-    column = measures[measure]
-    ok = data[data.status == "ok"]
-    if not ok.empty:
-        st.plotly_chart(comparison(data, column), width="stretch")
-    st.dataframe(outcomes, hide_index=True)
-    failed = data[data.status != "ok"]
-    if not failed.empty:
-        st.warning("Some runs reached a memory/time limit or failed. They are listed separately; their stop times are not query completion times.")
-        st.dataframe(failed[["engine", "days", "repeat", "status", "wall_seconds", "peak_process_tree_rss_gib"]], hide_index=True)
-    with st.expander("All original engine runs"):
-        st.dataframe(data[["engine", "days", "repeat", "status", "wall_seconds", "query_seconds", "peak_process_tree_rss_gib", "input_rows", "input_bytes"]], hide_index=True)
-    try:
-        concurrent = tv2_data.load("capacity_results.parquet")
-        capacity_meta = tv2_data.metadata("capacity_metadata.json")
-    except FileNotFoundError:
-        concurrent = None
-    if concurrent is not None:
-        st.subheader("Concurrent demand · real 58-day input")
-        st.caption("Each refresh reads the same snapshot in a fresh process. The x-axis is simultaneous jobs, not more data.")
-        chart, summary = capacity_chart(concurrent)
+
+    chart, direct = (decision_chart(tuned, cluster)
+                     if tuned is not None and cluster is not None else (None, None))
+    if chart is not None:
+        duck_32 = direct["One Mac · DuckDB, 8 threads"].loc[32, "median"]
+        spark_32 = direct["Two hosts · Spark, 8 executor cores"].loc[32, "median"]
+        st.success("Decision for the measured V9 hourly query: keep DuckDB on one Mac. "
+                   "The two-host Spark cluster was slower at the matched 16× and 32× loads.")
+        c1, c2 = st.columns(2)
+        c1.metric("32× · one Mac, DuckDB", f"{duck_32:.1f} s")
+        c2.metric("32× · Mac + Windows, Spark", f"{spark_32:.1f} s")
+        st.caption(f"Spark took {spark_32 / duck_32:.1f}× as long at 32×, after input staging. "
+                   "Each displayed configuration completed three correct runs.")
+        st.subheader("The direct engine comparison")
         st.plotly_chart(chart, width="stretch")
-        st.dataframe(summary[["fanout", "seconds", "minimum", "maximum", "peak_rss_gib", "repeats"]], hide_index=True)
-        st.caption(f"{capacity_meta['repeats']} batches per setting; every worker result was checked against the original hourly aggregate. "
-                   f"Batch stop threshold: {capacity_meta['rss_limit_gib']:g} GiB sampled process-tree RSS.")
-    try:
-        scaled = tv2_data.load("scale_results.parquet")
-        scale_meta = tv2_data.metadata("scale_metadata.json")
-    except FileNotFoundError:
-        scaled = None
-    if scaled is not None:
-        st.subheader("Growing input · labelled load test")
-        st.warning("The 2×–32× inputs repeat and time-shift the same LANL observations. They are materialized load-test copies, not new independent days or future-log forecasts. Only the query columns were copied.")
-        st.caption("The 60-second line is a proposed experiment target. The team has not yet agreed on an operational refresh deadline.")
-        try:
-            windows = tv2_data.load("windows_scale_summary.parquet")
-        except FileNotFoundError:
-            windows = None
-        try:
-            tuned = tv2_data.load("tuned_scale_results.parquet")
-        except FileNotFoundError:
-            tuned = None
-        try:
-            cluster = tv2_data.load("spark_cluster_results.parquet")
-        except FileNotFoundError:
-            cluster = None
-        chart, summary = load_chart(scaled, windows, tuned, cluster)
-        st.plotly_chart(chart, width="stretch")
-        st.dataframe(summary[["host", "copies", "input_rows", "input_bytes", "seconds", "minimum", "maximum", "peak_rss_gib", "completed"]], hide_index=True)
-        st.caption(f"Mac: {scale_meta['repeats']} fresh-process runs per load level; full result hash checked for every run. "
-                   f"Stop threshold: {scale_meta['rss_limit_gib']:g} GiB sampled process-tree RSS.")
-        if windows is not None:
-            st.caption("Windows: 3/3 successful runs at each displayed level, with matching output hashes, as reported by the Windows benchmark session on 17 Dec 2026. Windows per-run files remain on that host; this view uses its reported summary. OS cache was not controlled on either machine.")
-        if tuned is not None:
-            st.caption("Mac tuning: 3/3 correct fresh-process runs at both 16× and 32× for each of 4 and 8 DuckDB threads, with a 4 GiB DuckDB memory limit. Other workload and validation settings match the Mac 2-thread test.")
-        if cluster is not None:
-            valid = cluster[cluster.status == "ok"]
-            st.caption(f"Physical Spark cluster: {len(valid)}/{len(cluster)} correct runs with successful tasks on both the Mac and Windows workers and zero failed tasks. Identical projected Parquet was staged on both hosts before timing; staging and duplicate storage are excluded from runtime. Spark RSS shown above covers only the Mac driver process tree, not worker JVMs. OS cache was not cleared.")
-    if scaled is not None and cluster is not None:
-        cluster_32 = cluster[(cluster.copies == 32) & (cluster.status == "ok")]
-        duck_32 = tuned[(tuned.copies == 32) & (tuned.duckdb_threads == 8) &
-                        (tuned.status == "ok")] if tuned is not None else pd.DataFrame()
-        if len(cluster_32) == 3 and len(duck_32) == 3:
-            st.info(f"At 32×, the physical Spark cluster took a median {cluster_32.wall_seconds.median():.1f} s; "
-                    f"one Mac with 8-thread DuckDB took {duck_32.wall_seconds.median():.1f} s. "
-                    "No Spark crossover was observed through 32× for this hourly query. "
-                    "The 60-second line is an illustrative target, not an agreed requirement.")
-        else:
-            st.info("Compare the physical cluster with tuned single-host DuckDB at the same load. Choose a cluster only if it repeatedly meets an agreed deadline or resource limit that one host cannot meet, accounting for staging and operating cost. The 60-second line is illustrative.")
+        st.caption("Bar height = median total refresh time; whiskers = min–max across three runs. "
+                   "The dotted 60 s line is a proposed comparison target, not a team-approved deadline.")
+        st.warning("16× and 32× repeat and time-shift the same 58-day observations. "
+                   "They test input volume, not additional independent LANL days. "
+                   "The Spark times exclude staging byte-identical files on both hosts.")
+    elif len(real_duck) == meta["repeats"]:
+        st.success(f"On the real 58-day input, DuckDB completed {len(real_duck)}/{meta['repeats']} "
+                   f"refreshes in a median {real_duck.wall_seconds.median():.1f} s on one host. "
+                   "A physical-cluster crossover has not been measured.")
     else:
-        st.info("Spark was measured only in local[2] mode on one laptop. No physical cluster benefit or crossover point has been measured. Reconsider a cluster when this workload exceeds an agreed refresh deadline or one-machine resource budget, then test it on separate hosts.")
-    with st.expander("Measurement conditions and versions"):
+        st.warning("The measured real-data runs are incomplete; inspect their statuses below.")
+
+    if concurrent is not None:
+        chart, summary = capacity_chart(concurrent)
+        st.subheader("Concurrent demand on the real 58-day input")
+        st.caption("The x-axis counts refreshes started together against the same input. "
+                   "The y-axis is completion time for the whole batch.")
+        st.plotly_chart(chart, width="stretch")
+        if 8 in summary.fanout.values:
+            eight = summary.loc[summary.fanout == 8].iloc[0]
+            st.caption(f"Eight simultaneous DuckDB refreshes finished in a median {eight.seconds:.1f} s "
+                       f"across {int(eight.repeats)} correct batches.")
+
+    st.subheader("When to reconsider Spark")
+    st.info("No day-count threshold follows from these measurements. Agree on a refresh deadline "
+            "and one-host RAM/disk budget; if tuned DuckDB misses them on the actual workload, "
+            "remeasure both engines with the same input and include cluster staging and operating cost.")
+
+    with st.expander("Original engine comparison · real day prefixes"):
+        st.caption("Same real inputs and hourly query · pandas, DuckDB and Spark local[2] on one host. "
+                   "This is separate from the two-host Spark experiment above.")
+        outcomes = data.assign(completed=data.status.eq("ok")).groupby(
+            ["engine", "days"], as_index=False).agg(
+                completed=("completed", "sum"), attempted=("repeat", "count"))
+        measures = {"Total process wall time": "wall_seconds",
+                    "Read and aggregate after engine initialization": "query_seconds"}
+        measure = st.selectbox("Timing measure", list(measures))
+        st.plotly_chart(comparison(data, measures[measure]), width="stretch")
+        st.caption("Points and min–max whiskers use completed runs only; the table shows attempted runs too.")
+        st.dataframe(outcomes, hide_index=True)
+        failed = data[data.status != "ok"]
+        if not failed.empty:
+            st.caption("Stopped or failed runs have no query completion time.")
+            st.dataframe(failed[["engine", "days", "repeat", "status",
+                                 "wall_seconds", "peak_process_tree_rss_gib"]],
+                         hide_index=True)
+
+    if scaled is not None:
+        with st.expander("All load-test configurations · Mac, Windows and Spark"):
+            chart, summary = load_chart(scaled, windows, tuned, cluster)
+            st.plotly_chart(chart, width="stretch")
+            st.dataframe(summary[["host", "copies", "seconds", "minimum",
+                                  "maximum", "completed"]], hide_index=True)
+            st.caption("Lines join measured configurations for visual comparison; they are not "
+                       "interpolated performance forecasts. Windows DuckDB used slightly different "
+                       "Parquet bytes. Spark memory figures cover the Mac driver only, so total "
+                       "cluster RAM is not compared with single-host RSS.")
+
+    with st.expander("Measurement scope and validity"):
         st.write({k: meta[k] for k in ["versions", "cache", "storage", "memory", "query"]})
         if concurrent is not None:
-            st.write({k: capacity_meta[k] for k in ["scope", "cache", "memory"]})
+            st.caption("Concurrency: fresh DuckDB process per job; full output hash checked.")
+        if cluster is not None:
+            valid = cluster[cluster.status == "ok"]
+            st.caption(f"Physical Spark cluster: {len(valid)}/{len(cluster)} correct runs; "
+                       "successful tasks on both worker hosts and zero failed tasks in each valid run. "
+                       "OS cache was not cleared. Staging and duplicate storage are excluded from timings.")
         if scaled is not None:
-            st.write({k: scale_meta[k] for k in ["scope", "method", "caveat", "projected_columns", "cache", "memory"]})
-            if windows is not None:
-                try:
-                    st.write(tv2_data.metadata("windows_scale_metadata.json"))
-                except FileNotFoundError:
-                    pass
+            st.caption("Synthetic scale test: only the query columns were copied; "
+                       "58 days of source observations are repeated and shifted in time.")
