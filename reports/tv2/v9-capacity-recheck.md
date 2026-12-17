@@ -177,6 +177,16 @@ This is evidence against choosing Spark for the current V9 workload through
 32×. It does not prove that Spark can never help with a larger, different, or
 distributed workload.
 
+Against the **Windows two-thread** DuckDB baseline, the comparison differs:
+the cluster's 32× median of 122.10 seconds beat Windows DuckDB's 168.35
+seconds; all three cluster runs at that level finished before the fastest of
+the three Windows runs. At 16×, their medians were 83.78 and 75.45 seconds,
+respectively. The plotted lines therefore cross somewhere between two
+measured levels, but no exact crossing load was measured. This is not a
+like-for-like resource comparison: Spark used two hosts and eight executor
+cores, while Windows DuckDB used one host and two threads. The Windows
+standalone Parquet bytes also differed slightly from the Mac-mirrored input.
+
 ## Engine decision and next trigger
 
 First agree on a refresh deadline and host resource budget. A 60-second full

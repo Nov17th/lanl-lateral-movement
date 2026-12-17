@@ -69,6 +69,13 @@ DuckDB at 2 threads and the physical cluster. It is diagnostic evidence, not
 the first chart a decision-maker must decode. The cluster's sampled RSS covers
 only the Mac driver, so the dashboard does not use it to compare total cluster
 RAM with single-host RAM.
+At 32×, the physical cluster (122.1 s) beat the measured Windows DuckDB
+two-thread baseline (168.4 s), while the tuned Mac DuckDB eight-thread baseline
+(33.4 s) remained fastest. At 16×, Windows DuckDB's median was 75.5 s and the
+cluster's 83.8 s. The apparent crossing of the Windows and cluster lines is
+between measured load points, so its exact location is unknown. The comparison
+also changes both machine count and compute budget, and the Windows standalone
+input has slightly different compressed bytes.
 
 ## Link to course visualization principles
 

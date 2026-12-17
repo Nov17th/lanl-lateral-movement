@@ -180,6 +180,11 @@ def render():
         c2.metric("32× · Mac + Windows, Spark", f"{spark_32:.1f} s")
         st.caption(f"Spark / DuckDB runtime: {spark_16 / duck_16:.1f}× at 16× and "
                    f"{spark_32 / duck_32:.1f}× at 32×. Each configuration completed three correct runs.")
+        if windows is not None and 32 in windows.copies.values:
+            win_32 = windows.loc[windows.copies == 32, "median_seconds"].iloc[0]
+            st.caption(f"A different baseline gives a different answer: at 32× the cluster took "
+                       f"{spark_32:.1f} s versus {win_32:.1f} s for Windows DuckDB limited to 2 threads. "
+                       "The engine choice depends on the available host and resource budget.")
         st.subheader("The direct engine comparison")
         st.plotly_chart(chart, width="stretch")
         st.caption("Bar height = median total refresh time; whiskers = min–max across three runs. "
@@ -239,6 +244,16 @@ def render():
             st.plotly_chart(chart, width="stretch")
             st.dataframe(summary[["host", "copies", "seconds", "minimum",
                                   "maximum", "completed"]], hide_index=True)
+            if windows is not None and cluster is not None:
+                win = windows.set_index("copies").median_seconds
+                spark = cluster[cluster.status == "ok"].groupby("copies").wall_seconds.median()
+                if {16, 32}.issubset(win.index) and {16, 32}.issubset(spark.index):
+                    st.info(f"At 16×, Windows DuckDB (2 threads) took {win[16]:.1f} s versus "
+                            f"Spark on two hosts {spark[16]:.1f} s. At 32×, Spark took "
+                            f"{spark[32]:.1f} s versus Windows DuckDB {win[32]:.1f} s. "
+                            "The crossing of the drawn lines between 16× and 32× is not a "
+                            "measured crossover point. Spark used two hosts and eight executor "
+                            "cores; Windows DuckDB was limited to two threads.")
             st.caption("Lines join measured configurations for visual comparison; they are not "
                        "interpolated performance forecasts. Windows DuckDB used slightly different "
                        "Parquet bytes. Spark memory figures cover the Mac driver only, so total "
