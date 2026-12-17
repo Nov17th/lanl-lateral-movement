@@ -66,7 +66,8 @@ are joined for evaluation and are not inputs to these six curated tables.
 ### TV2 analysis products
 
 The first three tables were built and checked on TV2's laptop on 14 Dec 2026
-from checksum-verified HDFS exports. Two V9 recheck tables were added on 16 Dec.
+from checksum-verified HDFS exports. Two Mac V9 recheck tables were added on 16 Dec;
+a four-row Windows summary from 17 Dec is also available.
 Paths are relative to `<LANL_CURATED>`; they
 remain outside Git and HDFS, alongside the existing TV3 curated tables.
 
@@ -77,6 +78,7 @@ remain outside Git and HDFS, alongside the existing TV3 curated tables.
 | tv2_scaling_runs | `engine, days, repeat` | 45 | `tv2/scaling_results.parquet` | Equal-input pandas/DuckDB/local Spark experiment |
 | tv2_capacity_runs | `fanout, repeat, worker` | 45 | `tv2/capacity_results.parquet` | Concurrent DuckDB runs on the real 58-day snapshot |
 | tv2_scale_runs | `engine, copies, repeat` | 18 | `tv2/scale_results.parquet` | DuckDB on labelled, time-shifted load-test copies |
+| tv2_windows_scale_summary | `copies` | 4 | `tv2/windows_scale_summary.parquet` | Reported median, range and peak RSS for three Windows runs per selected load level |
 
 The [TV2 B5/B6 report](../reports/tv2/b5-b6.md) records actual results and limits.
 The [V9 capacity recheck](../reports/tv2/v9-capacity-recheck.md) separates real

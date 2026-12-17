@@ -8,9 +8,10 @@ and 8 simultaneous DuckDB refreshes completed in a median 9.3 seconds. A
 materialized load test repeating the snapshot 32 times (14.78 billion logical
 input rows) completed in a median 88.6 seconds with DuckDB. Every completed
 result matched the expected complete output hash. An **illustrative** 60-second
-target is met at 16× (41.9 seconds) and missed at 32× on this Mac. The team has
-not agreed on an operational deadline, the Windows 7800X3D host has not yet been
-measured, and no physical Spark cluster was tested. These measurements do not
+target is met at 16× (41.9 seconds) and missed at 32× on this Mac. The Windows
+16 GB host met the same proposed target at 8× (37.0 seconds) but missed it at
+16× (75.5 seconds). The team has not agreed on an operational deadline, and no
+physical Spark cluster was tested. These measurements do not
 establish a universal "need Spark at N days" rule or a cluster crossover.
 
 The original real-data experiment compared pandas, DuckDB and Spark local[2] on
@@ -72,7 +73,37 @@ queries. The 1×–8× runs were recorded on 16 Dec; the 16× and 32× runs were
 recorded on 17 Dec with the same query and engine settings. Their OS cache and
 background conditions were not identical.
 
-## When to test the second machine
+## C. Second single-host benchmark: Windows
+
+The Windows run followed `docs/tv2-windows-v9-benchmark.md` at repository commit
+`b3094d93582a527fac93848880423d2e81252673`. All eight source archives
+matched their SHA-256 checksums before extraction. The input contained 58 clean
+auth days and 87 Parquet files; source data was not changed. The host ran
+Windows 11 build 26300 with 15.11 GiB RAM and 16 logical CPUs. It used Python
+3.14.7, DuckDB 2.0.0, pandas 3.1.1, PyArrow 26.0.1, and psutil 7.2.2. DuckDB
+used two threads. The run had a 4 GiB sampled RSS stop rule and a 300-second
+timeout. All 12/12 runs completed with `status=ok` and matched the V1 output hash.
+
+| Copies | Logical input rows | Windows projected Parquet bytes | Windows median seconds [min–max] | Max sampled RSS GiB | Mac median seconds |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1× | 461,838,314 | 614,813,775 | 4.84 [4.84–5.04] | 0.16 | 2.71 |
+| 8× | 3,694,706,512 | 4,918,713,137 | 37.03 [36.93–37.43] | 0.80 | 21.55 |
+| 16× | 7,389,413,024 | 9,836,770,910 | 75.45 [75.34–75.94] | 1.53 | 41.94 |
+| 32× | 14,778,826,048 | 19,673,593,111 | 168.35 [167.37–169.71] | 2.98 | 88.64 |
+
+The Windows medians were 1.72–1.90 times the Mac medians for these measured
+settings. Both hosts completed 32× within the experiment's memory and time
+limits; missing the illustrative 60-second target does not mean DuckDB failed.
+The Windows projected Parquet bytes differ slightly from the Mac's; OS cache
+was not controlled. The 8×–32× inputs remain repeated, time-shifted copies of
+the same 58 days. These results were reported by the Windows benchmark session
+on 17 Dec 2026. Its per-run CSV, metadata, and logs remain on the Windows host;
+the Mac dashboard currently uses the reported four-row summary.
+The [Windows summary package](https://drive.google.com/file/d/11yd2IBakVFLjVjT9D-dUYp7IPQSHxSsd/view?usp=drivesdk)
+contains its four-row Parquet table and measurement metadata; it is not a
+replacement for the Windows per-run CSV and logs.
+
+## When to test a physical cluster
 
 First agree on a refresh deadline and host resource budget. A 60-second full
 refresh is proposed for comparing the two available machines, not claimed as a
@@ -81,9 +112,9 @@ or a clearly labelled load test misses that deadline, exhausts memory or disk,
 or requires availability beyond one host, compare DuckDB on one host with Spark
 on two **physical** worker hosts. Keep the query, input snapshot and result
 validation identical; report end-to-end time, memory, disk and network costs.
-The Windows host has 16 GB RAM and a Ryzen 7800X3D but has not yet run this
-workload. Benchmark DuckDB there before claiming that *one machine* cannot
-meet the target. The existing three HDFS DataNodes are containers on one laptop, so they do not
+The Windows result confirms that a second single host can complete this query
+at 32×, though neither available host meets the proposed 60-second target at
+that level. The existing three HDFS DataNodes are containers on one laptop, so they do not
 measure physical scale-out. Two machines may still show no speedup: that is a
 valid result, not a reason to invent a crossover point.
 
@@ -93,7 +124,10 @@ Code: `analysis/run_v9_capacity.py`, `analysis/make_v9_scale_inputs.py`,
 `analysis/run_v9_scale.py`. Run commands and data layout are documented in
 `docs/tv2-analysis.md`. The compact view products are
 `<LANL_CURATED>/tv2/capacity_results.parquet`, `capacity_metadata.json`,
-`scale_results.parquet` and `scale_metadata.json`; CSV files and per-run logs
+`scale_results.parquet`, `scale_metadata.json`, `windows_scale_summary.parquet`,
+and `windows_scale_metadata.json`; the Windows files encode its reported summary
+rather than individual runs. Mac CSV files and per-run logs
 remain in their dated measurement directories outside Git. The input snapshot
 manifest SHA-256 is recorded in the metadata. V9 displays the two new
-experiments separately from the original three-engine comparison.
+experiments separately from the original three-engine comparison and compares
+the Mac and Windows load-test summaries.
