@@ -170,6 +170,18 @@ Auth columns are always measured (auth has 58 days; 0 means no remote logon). Th
 `flow_coverage = 'none'`** (no flows that day), so "not measured" is never confused with 0. On `partial` and `sparse`
 days a 0 only means none were seen in the thin log; Q5 uses days 1..23 (`full` and `partial`).
 
+### host_day_rank: rank of the SMB/RPC fan-out of one host on one day, days 1..23 (Q5, 200,696 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `day`, `host` | INTEGER, VARCHAR | Key |
+| `flow_coverage` | VARCHAR | `full` (days 1..15) or `partial` (days 16..23); other days are not ranked |
+| `n_flows_out`, `fanout_smb_rpc` | BIGINT | As in `host_day`; never NULL here |
+| `rank_all` | DOUBLE | `percent_rank` of `fanout_smb_rpc` among all hosts of the day (hosts without flows count as 0). Same as `src_fanout_rank_pct` in the TV4 alerts |
+| `rank_active` | DOUBLE | The same among hosts with `n_flows_out > 0`; NULL for the other hosts |
+
+Explained in [q5_fanout.md](q5_fanout.md). It names hosts, so it stays in `<LANL_OUT>`; `reports/q5/group_summary.csv` holds counts only.
+
 ### flow_coverage: how complete the flows are, one row per day (58 rows)
 
 | Column | Type | Meaning |
@@ -230,6 +242,7 @@ flows only). The role uses all 58 days; treat it as a hint for reading alerts, n
 | `edge` | curated | `curated/edge.parquet` | 435,282 | all | TV3 | same |
 | `dim_user` | curated | `curated/dim_user.parquet` | 11,442 | all | TV3 | same |
 | `dim_host` | curated | `curated/dim_host.parquet` | 15,574 | all | TV3 | same |
+| `host_day_rank` | Q5 | `q5/host_day_rank.parquet` | 200,696 | 23 (1..23) | TV3 | `pipeline/run_q5.py` |
 
 - Raw is read-only.
 - `flows`, `dns`, `proc` and `redteam` have no separate clean copy: they contain no `?` and no NULL, so clean equals raw.

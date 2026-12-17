@@ -83,10 +83,13 @@ python pipeline/run_curated.py    --out <out> --memory-limit 14GB --stats report
 python pipeline/check_curated.py  --out <out>
 python pipeline/run_quality.py    --out <out> --memory-limit 14GB
 python pipeline/check_quality.py  --out <out>
+python pipeline/run_q5.py         --out <out> --memory-limit 14GB
+python pipeline/check_q5.py       --out <out>
 ```
 
 They write `<out>/clean/auth/` and `<out>/curated/`. `run_quality.py` measures every source and writes small CSV files of
-counts to `reports/quality/` (the data of dashboard view V8); it changes nothing in `<out>`. Tables and columns are described in
+counts to `reports/quality/` (the data of dashboard view V8); it changes nothing in `<out>`. `run_q5.py` ranks the SMB/RPC fan-out of source hosts (days 1-23) and compares red team, alert
+and ordinary hosts (`reports/q5/`, explained in [docs/q5_fanout.md](docs/q5_fanout.md)); it writes `<out>/q5/`. Tables and columns are described in
 [docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
 auth (filter in the data dictionary). Each check script prints PASS/FAIL per check and exits with 1 on a failure.
 
