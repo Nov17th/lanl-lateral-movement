@@ -143,12 +143,12 @@ Spark runs locally. The Spark SQL path uses no pandas-on-Spark or toPandas API.
 Sources: [Spark installation](https://spark.apache.org/docs/latest/api/python/getting_started/install.html),
 [the PySpark package](https://pypi.org/project/pyspark/), and the project plan's Q8/V9.
 
-## Q8 / V9 capacity recheck (16 Dec 2026)
+## Q8 / V9 capacity recheck (16–17 Dec 2026)
 
 The original three-engine chart only tests Spark `local[2]`. To check whether
 one host is still sufficient, a separate experiment measures concurrent DuckDB
 refreshes on the unchanged real 58-day input. A second experiment measures 1×,
-2×, 4× and 8× materialized, time-shifted copies of the 58-day snapshot. Copies
+2×, 4×, 8×, 16× and 32× materialized, time-shifted copies of the 58-day snapshot. Copies
 are explicitly synthetic load levels, not new LANL days. The projected 1×
 baseline uses the same file schema as larger load levels. Both experiments
 verify a complete output hash for every successful run and keep data outside
@@ -168,6 +168,14 @@ Git. See [the measurements and decision](../reports/tv2/v9-capacity-recheck.md).
   --hourly ../lanl-data/curated/tv2/network_hourly.parquet \
   --out ../lanl-data/curated/tv2/v9-scale-duckdb-20261216 \
   --copies 1 2 4 8 --engines duckdb --repeats 3
+.venv/bin/python analysis/make_v9_scale_inputs.py \
+  --source ../lanl-data/tv2-inputs \
+  --out ../lanl-data/v9-scale-inputs-32 --copies 32 --min-free-gib 35
+.venv/bin/python analysis/run_v9_scale.py \
+  --inputs ../lanl-data/v9-scale-inputs-32 \
+  --hourly ../lanl-data/curated/tv2/network_hourly.parquet \
+  --out ../lanl-data/curated/tv2/v9-scale-mac-16-32-20261217 \
+  --copies 16 32 --engines duckdb --repeats 3
 ```
 
 Copy the two results Parquet files and their metadata JSON files from the
@@ -175,8 +183,11 @@ dated output folders into `<LANL_CURATED>/tv2/` to show the new sections in V9.
 The optional new view products are `capacity_results.parquet`,
 `capacity_metadata.json`, `scale_results.parquet` and `scale_metadata.json`.
 No physical Spark cluster or crossover threshold was measured; the second
-machine is needed only if a real workload approaches an agreed refresh or
-resource limit and the team chooses to test physical scale-out.
+machine should first be tested with DuckDB at the same load levels. The
+60-second reference in V9 is an illustrative proposed target; the team has
+not yet agreed on an operational refresh deadline. The
+[Windows single-host runbook](tv2-windows-v9-benchmark.md) lists the portable
+1× projected input, checksums and commands for the separate 16 GB machine.
 
 ## Tests and handoff
 

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def literal(value):
-    return "'" + str(value).replace("'", "''") + "'"
+    return "'" + Path(value).as_posix().replace("'", "''") + "'"
 
 
 def main():
@@ -74,7 +74,7 @@ def main():
                         temp.unlink(missing_ok=True)
                         raise RuntimeError(f"Generated copy has wrong row count: {temp}")
                     temp.replace(target)
-                rows.append({"layer": record["layer"], "path": str(target_relative),
+                rows.append({"layer": record["layer"], "path": target_relative.as_posix(),
                              "day": new_day, "size": target.stat().st_size,
                              "rows": source_rows, "source_path": record["path"],
                              "copy_index": copy})

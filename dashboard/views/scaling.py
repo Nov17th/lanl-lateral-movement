@@ -58,6 +58,8 @@ def load_chart(data):
                      hover_data=["input_rows", "input_bytes", "peak_rss_gib", "completed"],
                      title="DuckDB on materialized, time-shifted load-test copies",
                      labels={"copies": "Copies of the 58-day snapshot", "seconds": "Total runtime (seconds)"})
+    figure.add_hline(y=60, line_dash="dot", line_color="#64748b",
+                     annotation_text="Proposed 60 s target", annotation_position="top left")
     figure.update_xaxes(tickvals=summary.copies.tolist())
     return style_figure(figure), summary
 
@@ -117,7 +119,8 @@ def render():
         scaled = None
     if scaled is not None:
         st.subheader("Growing input · labelled load test")
-        st.warning("The 2×–8× inputs repeat and time-shift the same LANL observations. They are materialized load-test copies, not new independent days or future-log forecasts. Only the query columns were copied.")
+        st.warning("The 2×–32× inputs repeat and time-shift the same LANL observations. They are materialized load-test copies, not new independent days or future-log forecasts. Only the query columns were copied.")
+        st.caption("The 60-second line is a proposed experiment target. The team has not yet agreed on an operational refresh deadline.")
         chart, summary = load_chart(scaled)
         st.plotly_chart(chart, width="stretch")
         st.dataframe(summary[["copies", "input_rows", "input_bytes", "seconds", "minimum", "maximum", "peak_rss_gib", "completed"]], hide_index=True)

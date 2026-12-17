@@ -21,6 +21,13 @@ sys.path.insert(0, str(ROOT))
 from analysis.tv2_common import input_files, result_hash
 
 
+def installed_version(name):
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def stop_tree(process):
     try:
         family = psutil.Process(process.pid).children(recursive=True)
@@ -78,7 +85,7 @@ def run_batch(inputs, logs, fanout, repeat, expected, timeout, rss_limit):
                 [sys.executable, str(ROOT / "analysis/scaling_worker.py"),
                  "--engine", "duckdb", "--inputs", str(inputs), "--days", "58",
                  "--result", str(result_path)],
-                stdout=log, stderr=log, env=env, start_new_session=True)
+                stdout=log, stderr=log, env=env, start_new_session=(os.name == "posix"))
             log.close()
             workers.append((process, result_path))
             records.append({"engine": "duckdb", "days": 58, "fanout": fanout,
@@ -174,7 +181,7 @@ def main():
                 "memory": "50ms sampled sum of worker process trees; shared pages may be counted more than once",
                 "expected_result_hash": expected,
                 "inputs_sha256": hashlib.sha256((args.inputs / "inputs.json").read_bytes()).hexdigest(),
-                "versions": {name: importlib.metadata.version(name) for name in
+                "versions": {name: installed_version(name) for name in
                              ["pandas", "duckdb", "pyspark", "pyarrow", "psutil"]},
                 "status_counts": pd.Series([r["status"] for r in all_records]).value_counts().to_dict()}
     (args.out / "capacity_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")

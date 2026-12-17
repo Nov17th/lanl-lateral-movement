@@ -12,8 +12,8 @@ def input_files(root, days):
     root = Path(root).resolve()
     manifest = json.loads((root / "inputs.json").read_text())
     selected = [r for r in manifest["files"] if r["day"] <= days]
-    auth = [str(root / r["layer"] / r["path"]) for r in selected if r["layer"] == "clean"]
-    flows = [str(root / r["layer"] / r["path"]) for r in selected if r["layer"] == "raw"]
+    auth = [(root / r["layer"] / r["path"]).as_posix() for r in selected if r["layer"] == "clean"]
+    flows = [(root / r["layer"] / r["path"]).as_posix() for r in selected if r["layer"] == "raw"]
     if not auth or not flows:
         raise ValueError("Both clean auth and raw flows inputs are required")
     for path in auth + flows:

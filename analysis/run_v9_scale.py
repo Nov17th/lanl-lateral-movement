@@ -8,6 +8,7 @@ import importlib.metadata
 import json
 import os
 from pathlib import Path
+import platform
 import random
 import subprocess
 import sys
@@ -20,6 +21,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from analysis.tv2_common import input_files, result_hash
 from analysis.run_v9_capacity import rss_tree, stop_tree
+
+
+def installed_version(name):
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
 
 
 def expected_hash(hourly, copies):
@@ -45,7 +53,7 @@ def one_run(inputs, logs, engine, copies, repeat, expected, inventory, timeout, 
             [sys.executable, str(ROOT / "analysis/scaling_worker.py"),
              "--engine", engine, "--inputs", str(inputs), "--days", str(58 * copies),
              "--result", str(result_path)],
-            stdout=log, stderr=log, env=env, start_new_session=True)
+            stdout=log, stderr=log, env=env, start_new_session=(os.name == "posix"))
         try:
             while process.poll() is None:
                 peak = max(peak, rss_tree(process))
@@ -122,7 +130,11 @@ def main():
         print(f"{number}/{len(jobs)} {engine} x{copies} r{repeat}: {row['status']}; "
               f"{row['wall_seconds']:.2f}s; peak {row['peak_process_tree_rss_gib']:.2f} GiB", flush=True)
     metadata = {"generated_at": datetime.now(timezone.utc).isoformat(),
-                "scope": "One physical laptop; Spark local[2], not a multi-host cluster",
+                "scope": "One physical machine; Spark local[2] if selected, not a multi-host cluster",
+                "machine": platform.machine(), "os": platform.platform(),
+                "python": platform.python_version(),
+                "physical_ram_gib": psutil.virtual_memory().total / 1024**3,
+                "cpu_count_logical": psutil.cpu_count(),
                 "synthetic": True, "copies": args.copies, "repeats": args.repeats,
                 "method": manifest["method"], "caveat": manifest["caveat"],
                 "projected_columns": "auth: time, auth_orient; flows: time, bytes",
@@ -130,7 +142,7 @@ def main():
                 "cache": "OS cache uncontrolled; randomized job order; fresh process per run",
                 "memory": "100ms sampled process-tree RSS; shared pages may be counted more than once",
                 "inputs_sha256": hashlib.sha256((inputs / "inputs.json").read_bytes()).hexdigest(),
-                "versions": {name: importlib.metadata.version(name) for name in
+                "versions": {name: installed_version(name) for name in
                              ["pandas", "duckdb", "pyspark", "pyarrow", "psutil"]},
                 "status_counts": pd.Series([r["status"] for r in rows]).value_counts().to_dict()}
     (args.out / "scale_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")

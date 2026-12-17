@@ -1,16 +1,17 @@
-# TV2 Q8 / V9: one-machine capacity recheck (16 Dec 2026)
+# TV2 Q8 / V9: one-machine capacity recheck (16–17 Dec 2026)
 
 ## Decision
 
 Keep DuckDB on one machine for the measured hourly auth/flow aggregate. The real
 58-day snapshot completed in about 3 seconds in the original three-engine test,
 and 8 simultaneous DuckDB refreshes completed in a median 9.3 seconds. A
-materialized load test repeating the snapshot eight times (3.69 billion logical
-input rows) completed in a median 21.6 seconds with DuckDB. Every completed
-result matched the expected complete output hash. No physical Spark cluster was
-tested, and no cluster crossover was observed. The team has not specified a
-refresh deadline, so these measurements alone cannot establish a universal
-"need Spark at N days" rule.
+materialized load test repeating the snapshot 32 times (14.78 billion logical
+input rows) completed in a median 88.6 seconds with DuckDB. Every completed
+result matched the expected complete output hash. An **illustrative** 60-second
+target is met at 16× (41.9 seconds) and missed at 32× on this Mac. The team has
+not agreed on an operational deadline, the Windows 7800X3D host has not yet been
+measured, and no physical Spark cluster was tested. These measurements do not
+establish a universal "need Spark at N days" rule or a cluster crossover.
 
 The original real-data experiment compared pandas, DuckDB and Spark local[2] on
 1/7/15/30/58-day prefixes. Eager pandas was stopped by the experiment's 3 GiB
@@ -43,7 +44,7 @@ production workload or a physical cluster test.
 
 The load-test files contain only the four columns used by the unchanged V9
 query: auth `time, auth_orient` and flows `time, bytes`. Each copy repeats the
-same 58-day observations and shifts `time` forward 58 days. Thus 2×–8× are
+same 58-day observations and shifts `time` forward 58 days. Thus 2×–32× are
 **synthetic load levels**, not additional independent LANL days or forecasts of
 future traffic. A projected 1× baseline is included because its compressed
 files are smaller than the original full-schema export. Every run used a fresh
@@ -56,24 +57,33 @@ limit; the monitor used a 4 GiB RSS stop rule and a 300-second timeout.
 | 2× | 923,676,628 | 1,229,664,822 | 3/3 | 5.32 [5.09–5.86] | 0.27 |
 | 4× | 1,847,353,256 | 2,459,521,907 | 3/3 | 12.72 [10.41–13.88] | 0.30 |
 | 8× | 3,694,706,512 | 4,918,763,303 | 3/3 | 21.55 [21.26–25.44] | 0.33 |
+| 16× | 7,389,413,024 | 9,836,871,075 | 3/3 | 41.94 [41.53–42.53] | 0.73 |
+| 32× | 14,778,826,048 | 19,673,792,909 | 3/3 | 88.64 [82.62–90.60] | 0.57 |
 
 The projected 1× files and the original full-schema files are different input
 encodings, so their compressed byte counts and run times should not be used to
-infer an 8× storage multiplier. The logical event count is 8×. Repeating the
+infer a full-schema storage multiplier. The logical event count at 32× is 32
+times the original. Repeating the
 same files preserves their original patterns (including limited flow coverage)
 and does not test new kinds of joins, skew or higher-cardinality groups. The OS
 cache was not cleared; job order was randomized. This experiment measures the
 single-host capacity of this particular hourly aggregation, not all project
-queries.
+queries. The 1×–8× runs were recorded on 16 Dec; the 16× and 32× runs were
+recorded on 17 Dec with the same query and engine settings. Their OS cache and
+background conditions were not identical.
 
 ## When to test the second machine
 
-First agree on a refresh deadline and host resource budget. If a real workload
+First agree on a refresh deadline and host resource budget. A 60-second full
+refresh is proposed for comparing the two available machines, not claimed as a
+requirement of the original plan. If a real workload
 or a clearly labelled load test misses that deadline, exhausts memory or disk,
 or requires availability beyond one host, compare DuckDB on one host with Spark
 on two **physical** worker hosts. Keep the query, input snapshot and result
 validation identical; report end-to-end time, memory, disk and network costs.
-The existing three HDFS DataNodes are containers on one laptop, so they do not
+The Windows host has 16 GB RAM and a Ryzen 7800X3D but has not yet run this
+workload. Benchmark DuckDB there before claiming that *one machine* cannot
+meet the target. The existing three HDFS DataNodes are containers on one laptop, so they do not
 measure physical scale-out. Two machines may still show no speedup: that is a
 valid result, not a reason to invent a crossover point.
 
