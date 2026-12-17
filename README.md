@@ -85,9 +85,17 @@ python pipeline/run_clean_auth.py --out <out> --memory-limit 14GB --stats report
 python pipeline/check_clean.py    --out <out>
 python pipeline/run_curated.py    --out <out> --memory-limit 14GB --stats reports/curated/curated_by_day.csv
 python pipeline/check_curated.py  --out <out>
+python pipeline/run_quality.py    --out <out> --memory-limit 14GB
+python pipeline/check_quality.py  --out <out>
+python pipeline/run_q5.py         --out <out> --memory-limit 14GB
+python pipeline/check_q5.py       --out <out>
+python pipeline/run_review.py     --out <out> --memory-limit 14GB
+python pipeline/check_review.py   --out <out>
 ```
 
-They write `<out>/clean/auth/` and `<out>/curated/`. Tables and columns are described in
+They write `<out>/clean/auth/` and `<out>/curated/`. `run_quality.py` measures every source and writes small CSV files of
+counts to `reports/quality/` (the data of dashboard view V8); it changes nothing in `<out>`. `run_q5.py` ranks the SMB/RPC fan-out of source hosts (days 1-23) and compares red team, alert
+and ordinary hosts (`reports/q5/`, explained in [docs/q5_fanout.md](docs/q5_fanout.md)); it writes `<out>/q5/`. `run_review.py` answers the checklist questions for the shared alerts and the unlabelled logons of C17693 ([docs/review_c17693.md](docs/review_c17693.md); needs the TV4 top-50 table); it writes `<out>/tv3/` and counts to `reports/review/`. Tables and columns are described in
 [docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
 auth (filter in the data dictionary). Each check script prints PASS/FAIL per check and exits with 1 on a failure.
 

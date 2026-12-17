@@ -1,8 +1,9 @@
 # Alert review checklist
 
-Used to label alerts that are not in the red team labels. Review the C17693 case first, since 243 of the hosts
-it touched are unlabelled, then the 30–50 top-scoring false positives from other source hosts. If an alert
-covers several logons, review the one that adds most to its score. Terms are in the [glossary](glossary.md).
+Used to label alerts that are not in the red team labels. Review the C17693 case first, since the red team labels
+miss part of its logons (in the clean layer 141 of its 562 user-host edges have no red team step; the 243 unlabelled
+hosts counted in the raw logs include failures and machine accounts), then the 30–50 top-scoring false positives from
+other source hosts. If an alert covers several logons, review the one that adds most to its score. Terms are in the [glossary](glossary.md).
 
 ## Questions
 
@@ -45,6 +46,23 @@ Take the first that applies:
 The threshold of 2 is provisional.
 
 Record one row per alert: alert ID (user or host, day, hour, score), reviewer, answers 1–8, label, note.
+
+### Thresholds used
+
+The questions give no numbers; reviews so far (`pipeline/run_review.py`, `analysis/review_evidence.py`) use these. Change
+them in one place and rerun.
+
+- Q2: Service or Batch is at least 50% of the user's remote logons in that hour.
+- Q3: remote logons on at least 20 of the 28 days 31–58, with a median of at least 5 hosts per such day.
+- Q4: the destination gets a median of at least 10 distinct users per day over days 1–58 (0 when idle).
+- Q5: at least 3 edges that start on the source host in the same clock hour for the first time ever, for users seen before that
+  day (a new account makes every edge new).
+- Q6: NTLM share in that hour at least 0.2 while it was below 0.05 on the days before; No data without history.
+- Q7: the source host made remote logons on at most 1 of the 7 previous days; No data if the host is first seen that day.
+- Q8: a process never started on the destination before starts within 10 minutes after any of the user's logons to it in that
+  hour; No data if proc has no row of the destination before that day.
+
+Q3 and Q4 look at days after the alert, so they explain a false alarm but cannot be used as a rule that runs on day d.
 
 ## Agreement
 

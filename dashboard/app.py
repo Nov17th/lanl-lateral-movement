@@ -3,7 +3,7 @@
 import streamlit as st
 
 from dashboard import clock
-from dashboard.views import activity_heatmap, entity_profile, example, integration_rehearsal, spread_graph
+from dashboard.views import activity_heatmap, data_quality, entity_profile, example, integration_rehearsal, spread_graph
 
 
 VIEWS = {
@@ -16,7 +16,7 @@ VIEWS = {
     "V5 · Spread graph": spread_graph.render,
     "V6 · Host clusters (optional)": None,
     "V7 · Threshold selection": None,
-    "V8 · Data quality": None,
+    "V8 · Data quality": data_quality.render,
     "V9 · Scaling": None,
 }
 

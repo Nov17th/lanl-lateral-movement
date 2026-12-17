@@ -61,7 +61,7 @@ Security and LANL terms used in this project. Q1–Q8 and V1–V9 are the questi
   auth event types).
 - **Burn-in**: the first 3 days, skipped when counting new edges because at the start every edge is new.
 - **UEBA**: comparing each account or host with its own history. Q2 and Q3 score this way.
-- **Incomplete labels**: the labels miss part of the attack (C17693 touched 534 hosts, 291 of them labelled),
+- **Incomplete labels**: the labels miss part of the attack (in the raw logs C17693 touched 534 hosts, 291 of them labelled; in the clean layer 395 hosts, 290 with a labelled step),
   so precision against the labels is a lower bound. See the [review checklist](review_checklist.md).
 - **NTLM bias**: a model can score well just by learning that NTLM means attack. Q6 also reports results
   without NTLM features and compares against the rule "new edge + NTLM".
