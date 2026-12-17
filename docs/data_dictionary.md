@@ -287,8 +287,9 @@ Six SQL files in `pipeline/curated/` (steps 0 and 3-5 run once over all days, st
 
 Checked: keys are unique, totals equal the clean layer, `fanout_smb_rpc` and `n_flows_out` equal a recount from raw flows
 for every host and day (0 mismatches), no NULL except the flow columns of `host_day` on days without flows.
-Of the 749 red team steps, 735 find their edge in `edge` (the 14 others have no row in raw `auth` either, the same 735
-as in the clean layer); for all 735 of them the edge has NTLM logons.
+Of the 749 red team steps, 735 find their edge in `edge` (the same 735 as in raw `auth` and in the clean layer); for
+all 735 of them the edge has NTLM logons. The other 14, all from C17693, are in raw `auth` at the same second, account
+and source host, NTLM and successful, but to another destination host (`reports/q4/label_match.csv`).
 
 ## Known traps
 

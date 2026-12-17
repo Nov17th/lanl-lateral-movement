@@ -139,5 +139,6 @@ reports/     outputs worth keeping, never raw data
 
 `reports/data_check/` has the outputs of the runs on 19–21 Nov 2026 over all 58 days, and the spread tree
 prototype run on 9 Dec 2026. `reports/clean/` and `reports/curated/` have the row counts per day of the clean and
-curated layer runs.
+curated layer runs. `reports/q4/` has the check of Q4 against the red team labels (`analysis/evaluate_spread.py`):
+how the labelled steps match auth, the labelled targets each tree reaches, and how high the check order puts them.
 The findings are summarised as rounds 1–10 of the iteration log in the project plan.
