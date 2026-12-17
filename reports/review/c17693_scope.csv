@@ -1,0 +1,10 @@
+metric,value
+edges_total,562
+edges_labelled,421
+edges_unlabelled,141
+users_total,117
+users_with_a_labelled_step_from_this_host,103
+users_of_unlabelled_edges,47
+hosts_reached,395
+hosts_with_a_labelled_step,290
+hosts_without_any_labelled_step,105
