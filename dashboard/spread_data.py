@@ -120,8 +120,8 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
     parent = {h: (root_label if hop == 1 else src)
               for h, hop, src in nodes[["host", "hop", "src_comp"]].itertuples(index=False)}
     t_of = dict(zip(nodes["host"], nodes["t_reached"]))
-    # Given check_order's output (it has a tier), siblings keep its row order, so the tree reads top to bottom in
-    # exactly the order of the check list; otherwise they are stacked in the order they were reached.
+    # Given check_order's output (it has a tier), siblings keep its row order, so down each column the hosts come in
+    # the check list's order; otherwise they are stacked in the order they were reached.
     hosts = nodes["host"] if "tier" in nodes else nodes.sort_values(["t_reached", "host"])["host"]
     children = {}
     for host in hosts:
@@ -186,12 +186,14 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
 def check_order(nodes, now=None):
     """The hosts in the order to check them, with a tier and a short reason:
     1  a host the spread went on from (a relay), the one with the most hosts reached through it first;
-    2  a host reached from a relay, so two or more hops out;
+    2  a host reached from a relay, so two or more hops out, those of each relay together in the relays' order;
     3  a host the spread has not gone on from, reached by an account's first logon there (a new edge);
     4  a host the spread has not gone on from, reached by an account that had logged on there before.
-    Within tiers 2 to 4 the most recently reached comes first. With `now` (the nodes are the tree known then), a
-    host reached less than WINDOW before it is `open`: it can still pass the spread on, so tiers 3 and 4 hold
-    only for now."""
+    Otherwise the most recently reached comes first. Tier 2 follows its relays, as the tree draws the hosts a relay
+    reached together: so the tree reads top to bottom in the list's order (a relay further out, with Hops 3, is
+    listed with the other relays, ahead of the hosts reached at its hop). With `now` (the nodes are the tree known
+    then), a host reached less than WINDOW before it is `open`: it can still pass the spread on, so tiers 3 and 4
+    hold only for now."""
     deeper = nodes[nodes["hop"] > 1]
     children = deeper.groupby("src_comp")["host"].apply(list).to_dict()
     through = {}
@@ -207,9 +209,9 @@ def check_order(nodes, now=None):
          "reached from " + out["src_comp"].astype(str), "first logon by this account here"],
         "account had logged on here before")
     out["open"] = False if now is None else out["t_reached"] > int(now) - WINDOW
-    until = out["t_reached"].map(lambda t: clock(t + WINDOW))
-    out["why"] = np.where(out["open"], out["why"] + "; can still spread until " + until, out["why"])
-    rank = np.where(out["tier"] == 1, -out["reached_through"], 0)
+    relays = out[out["tier"] == 1].sort_values(["reached_through", "t_reached"], ascending=False)["host"]
+    relay_rank = out["src_comp"].map({h: i for i, h in enumerate(relays)}).fillna(len(relays))
+    rank = np.select([out["tier"] == 1, out["tier"] == 2], [-out["reached_through"], relay_rank], 0)
     return (out.assign(_rank=rank).sort_values(["tier", "_rank", "t_reached"], ascending=[True, True, False])
             .drop(columns="_rank").reset_index(drop=True))
 

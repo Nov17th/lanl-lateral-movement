@@ -13,6 +13,7 @@ from analysis.spread import red_team_seeds
 from dashboard import clock
 from dashboard import spread_data as sd
 from dashboard.clock import moment
+from dashboard.follow_row import follow_row
 from dashboard.live_chart import live_chart
 from dashboard.style import AMBER, style_figure
 
@@ -30,6 +31,14 @@ GROUPS = {
 }
 GROUP_WORDS = [name.split(":")[0] for name, _ in GROUPS[PRIORITY]]  # Check first, Then, Last: the check list's Group
 ALERT_WORD = "◆ Alert"  # the alerted host's Group, with the diamond the tree draws it as
+TIME_FORMAT = "[day] DDD HH:mm"  # moment.js, for _when's moments: DDD is the day of the year
+# The accounts' counts, short enough for five columns in the lists' width; their help says them in full. The order
+# names them in quotes, so "Check first" reads as a column and not as advice.
+ACCOUNTS_ORDER = 'Largest first, by "Last 24 h", then "Check first", then "Hosts reached".'
+COUNT_HELP = {"Last 24 h": "Hosts this account reached in the last 24 h: they can still pass the spread on, so the "
+                           "account was used in the spread lately.",
+              "Check first": "Hosts to check first that this account reached.",
+              "Hosts reached": "Hosts this account reached, in the tree or in the branch the list is narrowed to."}
 ROOT_COLOR, BRACKET_COLOR, EDGE_COLOR, PATH_COLOR = "#172033", "#94a3b8", "#dfe4ea", "#a3adbb"
 MAX_TEXT = 60  # above this many hosts drawn one by one, names show on hover only
 SIZE, DOT = 10, 6  # a host drawn on its own, a host as a dot in a block
@@ -52,6 +61,8 @@ NAME_CHAR_PX = 7.5  # a character of a host or account name in a table cell, at 
 START_PX = 480  # the "Start from" box: the longest example's name fits
 BAND_GAP_REM = 1  # added between the settings and the title, on top of Streamlit's own gap (1rem)
 BAND_COLOR = "#eef1f5"  # the last 24 h on the strip, when a host reached can still pass the spread on
+# A host or account marked in a list: bold, on a light grey ground.
+MARK_STYLE = "background-color: #e2e8f0; font-weight: 700"
 # The toolbar keeps only "download as PNG", for an incident report; zoom and pan would only lose the view.
 CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["zoom", "pan", "select", "lasso2d", "zoomIn", "zoomOut",
                                                             "autoScale", "resetScale"]}
@@ -67,7 +78,8 @@ def _host_hover(r, labelled):
     n = int(r.n_logon)
     how = "First logon by this account here" if r.is_new else "Account had logged on here before"
     count = f"{n} logon{'s' if n != 1 else ''} on this path"
-    lines = [f"<b>{r.host}</b>: {r.why}", f"Hop {r.hop}, reached {sd.clock(r.t_reached)}",
+    still = f"; can still spread until {sd.clock(r.t_reached + sd.WINDOW)}" if r.open else ""
+    lines = [f"<b>{r.host}</b>: {r.why}{still}", f"Hop {r.hop}, reached {sd.clock(r.t_reached)}",
              f"From {r.src_comp} as {r.src_user}",
              # the first line already says how, for a host that went no further (its why is that phrase)
              count[0].upper() + count[1:] if r.why.lower().startswith(how.lower()) else f"{how}; {count}"]
@@ -136,6 +148,20 @@ def _edges(shapes, order):
     return lines[False], lines[True], (bx, by)
 
 
+def _path_to(shapes, members, host):
+    """(x, y) of the edges from the start to `host`, through each host it was reached from; for a host in a block, to
+    the block's bracket."""
+    pos = shapes.set_index("id")
+    node = host if host in pos.index else members.loc[members["host"] == host, "block"].iloc[0]
+    xs = [pos.at[node, "hop"] if node == host else pos.at[node, "x_bracket"]]
+    ys = [pos.at[node, "y"]]
+    while pos.at[node, "kind"] != "root":
+        node = pos.at[node, "parent"]
+        xs.append(pos.at[node, "hop"])
+        ys.append(pos.at[node, "y"])
+    return xs[::-1], ys[::-1]
+
+
 def _key(color, circle):
     """A coloured symbol for text: the colour and shape of the dots it names, so the label is the legend."""
     return f"<span style='color:{color}'>{'●' if circle else '■'}</span>"
@@ -179,7 +205,8 @@ def _key_line(pts, mode):
     """A line above the tree for what marks mean, over the hosts it is first read on: circle and square, when hosts
     are drawn on their own (a block's label, often a screen further down, is the legend of its own dots only; not in
     evaluation, where every host is a circle and only colour speaks), and the ring, whenever rings are drawn (a
-    block's label counts its own). Empty otherwise."""
+    block's label counts its own), or that rings are left off because most hosts can still spread. Empty
+    otherwise."""
     parts, shapes = [], set(pts["circle"])
     if mode == PRIORITY and not pts["dot"].all():
         words = {True: "first logon there", False: "logged on there before"}
@@ -187,6 +214,8 @@ def _key_line(pts, mode):
                                                            if c in shapes))
     if _rings_drawn(pts):
         parts.append(f"{RING_KEY} can still spread (last 24 h)")
+    elif pts["open"].any():  # no ring does not mean none can spread: the list marks them all
+        parts.append(f"{RING_KEY} not drawn: most can still spread")
     return ("&nbsp;" * 6).join(parts)
 
 
@@ -247,21 +276,26 @@ def _one(count, word):
     return f"one {word}" if count == 1 else _n(count, word)
 
 
-def tree_title(seed_type, seed, order, now, beyond=0):
+def tree_title(seed_type, seed, order, now, beyond=0, last=None, still=None):
     """What the chart is, then its one point: who, how many hosts it had reached by when, and how far the spread goes
     on. Counts the chart shows itself (per hop, in the last 24 h, the hosts to check first) are left to it. Facts as
-    of `now`, not a forecast: nothing says the spread "stopped", as the start can still reach new hosts at hop 1;
-    "still going" only while a host reached can still pass it on (beyond = hosts one hop past the hops drawn)."""
+    of `now`, not a forecast: nothing says the spread "stopped", as the start can still reach new hosts at hop 1.
+    "Still going" while a host reached can still pass it on; otherwise "none since" the last host was reached.
+    beyond: hosts one hop past the hops drawn; last: when the last host was reached, past the hops drawn too (by
+    default the last one drawn); still: the form to write, for the room it takes (by default the one that holds)."""
+    last = int(order["t_reached"].max() if last is None else last)
     who = seed if seed_type == "host" else f"Account {seed}"
     head = f"{who}: {_n(len(order), 'host')} reached by {moment(now)}"
-    relays, still = int((order["tier"] == 1).sum()), bool(order["open"].any())
+    relays, hops = int((order["tier"] == 1).sum()), int(order["hop"].max())
+    still = last > int(now) - sd.WINDOW if still is None else still
+    if still:
+        if not relays and not beyond:
+            return head + (", not passed on yet" if len(order) == 1 else ", none passed it on yet")
+        return head + (f", past hop {hops} and still going" if beyond else ", still going")
+    head += f", none since {sd.clock(last)}"  # next to the count it goes with
     if not relays and not beyond:
-        if len(order) == 1:
-            return head + (", not passed on yet" if still else ", not passed on")
-        return head + (", none passed it on yet" if still else ", none passed it on")
-    hops = int(order["hop"].max())
-    return head + (f", past hop {hops} and still going" if beyond and still else f", past hop {hops}" if beyond
-                   else ", still going" if still else "")
+        return head + (", not passed on" if len(order) == 1 else ", none passed it on")
+    return head + (f", past hop {hops}" if beyond else "")
 
 
 def tree_subtitle(order, seed_targets=None, labelled=None, seed="", reached_all=None):
@@ -278,7 +312,7 @@ def tree_subtitle(order, seed_targets=None, labelled=None, seed="", reached_all=
                  f"; the tree found the one host the red team reached from {seed}" if n_found == aim == 1 else
                  f"; the tree found both hosts the red team reached from {seed}" if n_found == aim == 2 else
                  f"; the tree found all {aim} that the red team reached from {seed}" if n_found == aim else
-                 f"; the tree found {n_found} of the {aim} that the red team reached from {seed}")
+                 f"; of the {aim} that the red team reached from {seed}, the tree found {n_found}")
         if len(reached) == 1:
             head = f"{key} The one host is {'a' if hit else 'not a'} red team target"
         else:
@@ -299,10 +333,14 @@ def tree_subtitle(order, seed_targets=None, labelled=None, seed="", reached_all=
     return lead + "."
 
 
-def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=None, seed_type="host"):
+def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=None, seed_type="host", picked=None,
+                 marked=()):
     """The tree known at `now` and the time strip: how many hosts had been reached at each moment from the tree's start
     to `now`, one step per host, and a dot on the step of each host to check first. Built as one figure, as they
-    share the hosts, and shown apart (split_figure)."""
+    share the hosts, and shown apart (split_figure). `picked`, a host chosen in the tree or the check list, is marked:
+    a dark outline, its name in bold where names go and the path to it from the start drawn dark. `marked`, the hosts
+    an account chosen in its list reached, are marked the same way, without adding names to dots. Every host and dot
+    carries its name in customdata, for a click to send."""
     hops = int(shapes["hop"].max())
     usual = hops + 2 * sd.X_PAD
     # Switching Color by recolours the tree and moves nothing, and nor does the clock: a change in place is seen, a
@@ -330,24 +368,41 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     first = (pts["group"].to_numpy() == 0) & (mode == PRIORITY)
     gap_px = GAP_PX + (LINE_PX if (ref["group"] == 0).any() else 0)  # the line on the dots, or room for it
     named = pts[~pts["dot"]] if int((~pts["dot"]).sum()) <= MAX_TEXT else pts.iloc[:0]
-    # names above relays sit in the gap the layout leaves for them; other names to the right of their host
-    named = named.assign(position=np.where(named["host"].isin(shapes["parent"]), "top center", "middle right"))
+    if picked not in set(named["host"]):  # a dot, or a tree too big for names: the host picked is still named
+        named = pd.concat([named, pts[pts["host"] == picked]])
+    # names above relays sit in the gap the layout leaves for them, and above a dot, as dots sit side by side; other
+    # names to the right of their host
+    named = named.assign(position=np.where(named["host"].isin(shapes["parent"]) | named["dot"], "top center",
+                                           "middle right"))
     light, path, (bx, by) = _edges(shapes, order)
     root = shapes[shapes["kind"] == "root"]
     rings = pts[pts["open"]] if _rings_drawn(pts) else pts.iloc[:0]
+    mark = next(pts[pts["host"] == picked].itertuples(), None)
+    marks = pts[pts["host"].isin(marked) & (pts["host"] != picked)]
 
     traces = [
         go.Scatter(x=light[0], y=light[1], mode="lines", line={"color": EDGE_COLOR, "width": 1}, hoverinfo="skip"),
         go.Scatter(x=path[0], y=path[1], mode="lines", line={"color": PATH_COLOR, "width": 1.2}, hoverinfo="skip"),
         go.Scatter(x=bx, y=by, mode="lines", line={"color": BRACKET_COLOR, "width": 1.5}, hoverinfo="skip"),
+    ]
+    if mark is not None or len(marks):  # under the hosts, so they stay whole where the paths meet them
+        px, py = [], []
+        for host in ([mark.host] if mark is not None else []) + list(marks["host"]):
+            x, y = _path_to(shapes, members, host)
+            px += ([None] if px else []) + x  # a gap between paths
+            py += ([None] if py else []) + y
+        traces.append(go.Scatter(x=px, y=py, mode="lines", line={"color": ROOT_COLOR, "width": 2}, hoverinfo="skip"))
+    traces += [
         go.Scatter(x=root["hop"], y=root["y"], mode="markers+text", text=list(root["id"]), textposition="middle left",
                    marker={"symbol": "diamond", "size": 16, "color": ROOT_COLOR}, hoverinfo="text",
-                   hovertext=["The alerted host" if seed_type == "host" else "The alerted account"]),
+                   hovertext=["The alerted host" if seed_type == "host" else "The alerted account"],
+                   customdata=list(root["id"])),
     ]
     for g, (name, color) in enumerate(GROUPS[mode]):
         part = pts[pts["group"] == g]
         traces.append(go.Scatter(
             x=part["x"], y=part["y"], mode="markers", name=name, hoverinfo="text", hovertext=part["hover"],
+            customdata=part["host"],
             marker={"size": [DOT if d else SIZE for d in part["dot"]], "color": color,
                     "symbol": ["circle" if c else "square" for c in part["circle"]],
                     "line": {"color": "white", "width": [0.5 if d else 1 for d in part["dot"]]}}))
@@ -355,7 +410,8 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                              marker={"symbol": "circle-open", "color": OPEN_COLOR,
                                      "size": np.where(rings["dot"], DOT + 4, SIZE + 6),
                                      "line": {"width": np.where(rings["dot"], 1, 2)}}))
-    traces.append(go.Scatter(x=named["x"], y=named["y"], text=named["host"], textposition=named["position"],
+    traces.append(go.Scatter(x=named["x"], y=named["y"], textposition=named["position"],
+                             text=[f"<b>{h}</b>" if h == picked or h in marked else h for h in named["host"]],
                              mode="markers+text", hoverinfo="skip", marker={"size": SIZE, "opacity": 0},
                              textfont={"size": 12, "shadow": HALO}))
     lx, ly, ltext = _block_labels(shapes, pts, mode)
@@ -371,7 +427,21 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                              y=step[first], cliponaxis=False,
                              marker={"size": 7, "color": GROUPS[mode][0][1], "opacity": 0.7, "line": {"width": 0},
                                      "symbol": ["circle" if c else "square" for c in dotted["circle"]]},
-                             hoverinfo="text", hovertext=dotted["hover"]))
+                             hoverinfo="text", hovertext=dotted["hover"], customdata=dotted["host"]))
+    if len(marks):
+        traces.append(go.Scatter(
+            name="marked", x=marks["x"], y=marks["y"], mode="markers", hoverinfo="text", hovertext=marks["hover"],
+            customdata=marks["host"],
+            marker={"size": np.where(marks["dot"], DOT, SIZE) + 4,
+                    "color": [GROUPS[mode][int(g)][1] for g in marks["group"]],
+                    "symbol": np.where(marks["circle"], "circle", "square"),
+                    "line": {"color": ROOT_COLOR, "width": 2}}))
+    if mark is not None:  # last, so nothing covers it; named, so the chart can find it to make it pulse
+        traces.append(go.Scatter(
+            name="picked", x=[mark.x], y=[mark.y], mode="markers", hoverinfo="text", hovertext=[mark.hover],
+            customdata=[mark.host],
+            marker={"size": (DOT if mark.dot else SIZE) + 4, "color": GROUPS[mode][int(mark.group)][1],
+                    "symbol": "circle" if mark.circle else "square", "line": {"color": ROOT_COLOR, "width": 2}}))
     fig = go.Figure(data=traces)
 
     labels = [(y, text) for _, ys, texts in longest for y, text in zip(ys, texts)]
@@ -432,6 +502,8 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
 STRIP_LEFT_PX = 47  # the strip's left margin, for its scale: 5 digits, as LANL has under 18,000 computers
 LABEL_DROP_PX = 5  # the strip's label this much below the strip's top: its first line level with the tree's title
 LISTS_GAP_PX = 21  # between the strip and the tabs: their labels as far apart as the settings and the title (32 px)
+STATUS_PX = 24 + 8  # the line above the check list that says which hosts it holds, and the gap below it
+STICKY_TOP_REM = 4.5  # where the lists' column stays as the page scrolls: under Streamlit's header (3.75rem)
 
 
 def split_figure(fig):
@@ -488,11 +560,13 @@ def _events(root, seed_type, seed, start):
 
 @st.cache_data(show_spinner=False, max_entries=64)
 def _drawn(root, seed_type, seed, start, hops, now):
-    """The hosts up to `hops` known at `now`, how many lie further out, and every host reached. Cached: the chart and
-    the lists below it use the same tree, and each step of the clock would otherwise build it twice."""
+    """The hosts up to `hops` known at `now`, how many lie further out, every host reached and when the last was.
+    Cached: the chart and the lists below it use the same tree, and each step of the clock would otherwise build it
+    twice."""
     nodes = sd.tree_at(_events(root, seed_type, seed, start), seed_type, seed, start, now)
     drawn = nodes[nodes["hop"] <= hops].reset_index(drop=True)
-    return drawn, int((nodes["hop"] > hops).sum()), frozenset(nodes["host"])
+    last = int(nodes["t_reached"].max()) if len(nodes) else None
+    return drawn, int((nodes["hop"] > hops).sum()), frozenset(nodes["host"]), last
 
 
 @st.cache_data
@@ -501,10 +575,11 @@ def _targets(root, seed_type, seed, start, now):
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
-def _figure(root, seed_type, seed, start, hops, mode, now):
-    """(figure, title, its longest form, subtitle, other subtitles) for the tree known at `now`: the heading keeps room
-    for the title as if hosts could still spread and for the other Color by modes' subtitles, so the tree stays put."""
-    nodes, beyond, reached_all = _drawn(root, seed_type, seed, start, hops, now)
+def _figure(root, seed_type, seed, start, hops, mode, now, picked=None, marked=()):
+    """(figure, title, its forms, subtitle, other subtitles) for the tree known at `now`: the heading keeps room for the
+    title as it reads while hosts can still spread and once none can, and for the other Color by modes' subtitles, so
+    the tree stays put."""
+    nodes, beyond, reached_all, last = _drawn(root, seed_type, seed, start, hops, now)
     order = sd.check_order(nodes, now)
     subtitles = {PRIORITY: tree_subtitle(order)}
     labelled = None
@@ -513,30 +588,30 @@ def _figure(root, seed_type, seed, start, hops, mode, now):
         subtitles[EVALUATION] = tree_subtitle(order, seed_targets, labelled, seed, reached_all)
     shapes, members = sd.layout(order, seed)
     return (build_figure(shapes, members, order, start, now, mode, labelled if mode == EVALUATION else None,
-                         seed_type),
-            tree_title(seed_type, seed, order, now, beyond), tree_title(seed_type, seed, order.assign(open=True), now,
-                                                                         beyond),
+                         seed_type, picked, marked),
+            tree_title(seed_type, seed, order, now, beyond, last),
+            [tree_title(seed_type, seed, order, now, beyond, last, still) for still in (True, False)],
             subtitles[mode], [other for m, other in subtitles.items() if m != mode])
 
 
-def heading(title, subtitle, also=(), longest=None):
+def heading(title, subtitle, also=(), forms=()):
     """The chart's title and subtitle as page text, so the browser wraps them to the page's width (Plotly does not).
-    Laid unseen in the same place, so the tree below does not move: the title's longest form (longest), as "still
-    going" comes and goes with the clock, and the other Color by modes' subtitles (also)."""
+    Laid unseen in the same place, so the tree below does not move: the title's other forms (forms), as "still going"
+    and "none reached since" take turns with the clock, and the other Color by modes' subtitles (also)."""
     def stack(shown, unseen):
         return f"<div style='grid-area:1/1'>{shown}</div>" + "".join(
             f"<div style='grid-area:1/1;visibility:hidden' aria-hidden='true'>{s}</div>" for s in unseen)
     # text-wrap: pretty keeps a wrapped line from leaving one word alone on its last line
     return (f"<div style='display:grid;font-size:1.1rem;font-weight:700;color:#172033;line-height:1.4;"
-            f"text-wrap:pretty'>{stack(title, [longest] if longest else [])}</div>"
+            f"text-wrap:pretty'>{stack(title, forms)}</div>"
             f"<div style='display:grid;font-size:0.9rem;color:#475569;line-height:1.5;margin-top:0.15rem;"
             f"text-wrap:pretty'>{stack(subtitle, also)}</div>")
 
 
 def _when(seconds):
-    """Like sd.clock, with a two-digit day, so the column sorts in time order when clicked."""
-    s = int(seconds) - 1
-    return f"day {s // sd.DAY + 1:02d} {s % sd.DAY // 3600:02d}:{s % 3600 // 60:02d}"
+    """LANL relative seconds as a moment a table sorts by time: day 1 is 1 January 2000, so a day of that year is a
+    LANL day, which TIME_FORMAT writes as sd.clock does (day 4 15:46)."""
+    return pd.Timestamp("2000-01-01") + pd.to_timedelta(int(seconds) - 1, unit="s")
 
 
 def check_table(order, seed_type, seed, start, labelled=None):
@@ -545,33 +620,51 @@ def check_table(order, seed_type, seed, start, labelled=None):
     reached from is a column for an account alert only: from a host alert, hop 1 is reached from the alerted host (the
     first row), and further out the tree's edges show it and Why names it for the hosts reached, so the column would
     only repeat them and leave Why too narrow to read."""
-    rows = order.assign(reached=order["t_reached"].map(_when), group=[GROUP_WORDS[g] for g in _group(order["tier"])])
-    columns = ["group", "host", "reached", "src_comp", "src_user", "why"]  # what to act on first, the reason last
+    rows = order.assign(reached=order["t_reached"].map(_when), group=[GROUP_WORDS[g] for g in _group(order["tier"])],
+                        live=np.where(order["open"], "◯", ""))
+    # what to act on first, the reason last; the ring's column, for the hosts that can still spread, is there even when
+    # empty, so no column comes or goes as the clock moves
+    columns = ["group", "host", "reached", "live", "src_comp", "src_user", "why"]
     if seed_type == "host":
         columns.remove("src_comp")
-        first = pd.DataFrame([{"group": ALERT_WORD, "host": seed, "reached": "", "src_user": "",
-                               "why": f"the alerted host; the tree starts at {sd.clock(start)}, "
-                                      f"{sd.LOOK_BACK_H} h before the alert"}])
+        # in the tree from its start, which is when it shows: a cell left empty would read "None"
+        first = pd.DataFrame([{"group": ALERT_WORD, "host": seed, "reached": _when(start), "live": "", "src_user": "",
+                               "why": f"the alerted host; the tree starts here, {sd.LOOK_BACK_H} h before the alert"}])
         rows = pd.concat([first, rows], ignore_index=True)
     rows = rows[columns]
-    table = rows.rename(columns={"group": "Group", "host": "Host", "why": "Why", "reached": "Reached",
+    table = rows.rename(columns={"group": "Group", "host": "Host", "why": "Why", "reached": "Reached", "live": "◯",
                                  "src_comp": "From host", "src_user": "Account"})
     table.insert(0, "#", range(1, len(table) + 1))
-    if labelled is not None:
-        table.insert(table.columns.get_loc("Host") + 1, "Red team target", table["Host"].isin(labelled))
+    if labelled is not None:  # a mark, not a checkbox: nothing here can be ticked
+        table.insert(table.columns.get_loc("Host") + 1, "Red team target",
+                     np.where(table["Host"].isin(labelled), "✓", ""))
     return table
 
 
+def reached_through(order, seed, host):
+    """`host` and every host reached through it in the tree as drawn (hop 1 is reached from the start)."""
+    parent = np.where(order["hop"] == 1, seed, order["src_comp"])
+    children = order["host"].groupby(parent).agg(list).to_dict()
+    found, todo = set(), [host]
+    while todo:
+        found.add(todo[-1])
+        todo += children.get(todo.pop(), [])
+    return found
+
+
 def accounts_table(order):
-    """The accounts whose logons built the tree, for deciding which credentials to reset: those on the paths to
-    check first come first, then by how many hosts they reached."""
+    """The accounts whose logons built the tree, for deciding which credentials to reset: those that reached hosts in
+    the last 24 h first, as they were used in the spread lately, then those on the paths to check first, then by how
+    many hosts they reached. Each count's column stays even when all its counts are 0, so no column comes or goes as
+    the clock moves."""
     g = order.assign(first=order["tier"] <= 2).groupby("src_user")
-    table = pd.DataFrame({"Hosts to check first": g["first"].sum().astype(int), "Hosts reached": g.size(),
-                          "First used": g["t_reached"].min().map(_when), "Last used": g["t_reached"].max().map(_when)})
+    table = pd.DataFrame({"Last 24 h": g["open"].sum().astype(int), "Check first": g["first"].sum().astype(int),
+                          "Hosts reached": g.size(), "First used": g["t_reached"].min().map(_when),
+                          "Last used": g["t_reached"].max().map(_when)})
     table = table.rename_axis("Account").reset_index()
-    table = table.sort_values(["Hosts to check first", "Hosts reached", "First used"],
-                              ascending=[False, False, True]).reset_index(drop=True)
-    return table if table["Hosts to check first"].any() else table.drop(columns="Hosts to check first")
+    table = table.sort_values(["Last 24 h", "Check first", "Hosts reached", "First used"],
+                              ascending=[False, False, False, True]).reset_index(drop=True)
+    return table
 
 
 def _check_first_in_amber(table):
@@ -580,13 +673,44 @@ def _check_first_in_amber(table):
     return table.style.map(lambda v: f"color: {color}" if v == GROUP_WORDS[0] else "", subset=["Group"])
 
 
+def _marked(styler, column, value):
+    """The row whose `column` holds `value` in bold on a light ground. Set by name, so the mark stays on that host or
+    account wherever the list sorts it as the clock moves; Streamlit's own chosen cell keeps a row number instead."""
+    if value is None:
+        return styler
+    return styler.apply(lambda row: [MARK_STYLE if row[column] == value else "" for _ in row], axis=1)
+
+
 def _count_bars(table):
     """The accounts' counts as bars from 0 to the largest in each column, with the number beside them, so the accounts
     behind most hosts stand out. Grey of the strip's running total, which also counts hosts reached; not a group's
     grey, as those colours mean the check order."""
     return {c: st.column_config.ProgressColumn(c, format="%d", min_value=0, max_value=max(int(table[c].max()), 1),
-                                               color=CURVE_COLOR)
-            for c in ("Hosts to check first", "Hosts reached") if c in table}
+                                               color=CURVE_COLOR, width=100, help=COUNT_HELP[c])
+            for c in COUNT_HELP}
+
+
+def _table_columns(table):
+    """Column settings shared by both lists: names as wide as their longest value, times written as elsewhere on the
+    page and sorted as times, and what the ring column and the red team mark mean."""
+    config = {**_name_widths(table),
+              **{c: st.column_config.DatetimeColumn(c, format=TIME_FORMAT) for c in ("Reached", "First used",
+                                                                                     "Last used") if c in table}}
+    if "◯" in table:
+        config["◯"] = _mark_column("◯", width=40, help="Reached less than 24 h ago: it can still pass the spread "
+                                                       "on, until 24 h after Reached.")
+    if "Red team target" in table:
+        config["Red team target"] = _mark_column(help="The red team had logged on to this host by then (evaluation).")
+    return config
+
+
+def _mark_column(label=None, **kwargs):
+    """A column of one-character marks, centred as a table's single characters are. Streamlit 1.53 has no alignment
+    for a column (later versions do): there the column stays aligned left."""
+    try:
+        return st.column_config.TextColumn(label, alignment="center", **kwargs)
+    except TypeError:
+        return st.column_config.TextColumn(label, **kwargs)
 
 
 def _name_widths(table):
@@ -604,8 +728,12 @@ def _table_px(tree_px):
     return lambda table: min(len(table), max(MIN_ROWS, min(fit, MAX_ROWS))) * 35 + 38
 
 
-def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None):
+def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None, clock_now=None):
+    """The notes under the tree. clock_now: the dashboard's clock, when the view keeps the alert's moment instead."""
     notes = ["Reached means a logon arrived from this tree, not that the host is proven compromised."]
+    if clock_now is not None:
+        notes.insert(0, f"This view keeps the moment the alert was raised; the dashboard's clock is at "
+                        f"{moment(clock_now)}. Choose {LIVE} to follow it.")
     if start is not None and start <= sd.WARM_UP_DAYS * sd.DAY:
         notes.append(f"The data begins on day 1, so before day {sd.WARM_UP_DAYS + 1} an account's \"first logon\" to a "
                      "host may just be its first in the data, not its first ever: it weighs less here, and hop 2 may "
@@ -663,15 +791,52 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
     hops = row.radio("Hops", HOPS, horizontal=True, key=f"{key}_hops")
     modes = [PRIORITY, EVALUATION] if sd.has_labels(_con(root)) else [PRIORITY]
     mode = row.radio("Color by", modes, horizontal=True, key=f"{key}_color")
-    nodes, beyond, reached_all = _drawn(root, seed_type, seed, start, hops, now)
+    nodes, beyond, reached_all, _ = _drawn(root, seed_type, seed, start, hops, now)
     if nodes.empty:
         st.info(f"No remote logons from {'host' if seed_type == 'host' else 'account'} {seed} between "
                 f"{sd.clock(start)} and {moment(now)}.")
         return
 
     labelled, seed_targets = _targets(root, seed_type, seed, start, now) if mode == EVALUATION else (None, None)
-    fig, title, longest, subtitle, also = _figure(root, seed_type, seed, start, hops, mode, now)
+    # A host clicked in the tree or on the strip narrows both lists to its branch (focus) and is marked in the tree
+    # (picked). A row chosen in a list is marked there by name and narrows the other list, never its own, so nothing
+    # moves under the pointer: a host chosen in the check list narrows the accounts to those of its branch, and is
+    # marked in the tree and pulses, as it may be far from where the eye is; an account narrows the check list to the
+    # hosts it reached, within the branch if one is chosen, and marks them in the tree. A click on the start, on empty
+    # space or again on the host the lists are narrowed to drops it all, as does Clear, and each list then scrolls back
+    # to what was chosen in it and lights it up once, so the place is not lost as the lists widen; a marked row clicked
+    # again drops its own mark. A host or account the tree does not hold at this clock is let go.
+    focus, picked, account, pulses, picks, trace = (f"{key}_{name}" for name in ("focus", "picked", "account",
+                                                                                 "pulses", "picks", "trace"))
     order = sd.check_order(nodes, now)
+    for name, held in ((focus, order["host"]), (picked, order["host"]), (account, order["src_user"])):
+        if st.session_state.get(name) not in set(held):
+            st.session_state[name] = None
+
+    def clear():
+        token = (st.session_state.get(trace) or {}).get("token", 0) + 1
+        st.session_state[trace] = {"host": st.session_state[picked] or st.session_state[focus],
+                                   "account": st.session_state[account], "token": token}
+        st.session_state[focus] = st.session_state[picked] = st.session_state[account] = None
+
+    def on_click(host):
+        if host in ("", seed, st.session_state[focus]):
+            clear()
+        else:
+            st.session_state[focus] = st.session_state[picked] = host
+            st.session_state[account] = None
+
+    branch = reached_through(order, seed, st.session_state[focus]) if st.session_state[focus] else None
+    in_branch = order if branch is None else order[order["host"].isin(branch)]
+    marked = tuple(sorted(in_branch.loc[in_branch["src_user"] == st.session_state[account], "host"]))
+    fig, title, forms, subtitle, also = _figure(root, seed_type, seed, start, hops, mode, now,
+                                                  st.session_state[picked], marked)
+    # The hosts reached since the clock's last step, faded in as the tree takes them in, so what the step added is
+    # seen (a change is missed when nothing draws the eye to it). Only when the clock moved on over the same tree.
+    seen, view = f"{key}_seen", (seed_type, seed, start, hops, show)
+    last_view, last_now = st.session_state.get(seen, (None, None))
+    fresh = list(order.loc[order["t_reached"] > last_now, "host"]) if last_view == view and last_now < now else []
+    st.session_state[seen] = (view, now)
     # The tree with its title on the left and the lists beside it, both from the same top line, so a host is looked up
     # in both without scrolling. The strip heads the lists' column, on the first screen however tall the tree grows:
     # it changes with the clock, and a change out of sight is missed. The tree needs TREE_MIN_PX for its plot
@@ -679,33 +844,150 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
     # apart, while a wider strip shows time in more detail and the table cuts fewer columns. On a screen too narrow
     # for both, the lists wrap below the tree and take the whole width.
     # The settings above are a band of their own: more space above the title than between it and what it describes.
+    # The lists' column stays in view as the page scrolls down a tall tree (sticky), so the strip and the list are
+    # never out of sight: a host picked in the list can be scrolled to without losing the list. For that the column is
+    # never taller than the screen: a list longer than the room left scrolls inside.
+    # Streamlit sets a list's height on several boxes, which ones depending on its version: each is capped.
+    tree_fig, strip_fig = split_figure(fig)
+    # A host clicked narrows the list: when the list is out of sight, as below a tall tree on a narrow screen, the page
+    # scrolls to it, so the change is seen: to the status line of the tab that is open. Not for a click that lists
+    # every host again (the start, the same host).
+    reveal = {"selector": f"[class*=st-key-{key}_status]", "skip": [seed, st.session_state[focus] or ""]}
+    above = STICKY_TOP_REM * 16 + strip_fig.layout.height + LISTS_GAP_PX + TABS_PX + STATUS_PX + 24
+    boxes = ", ".join(f".st-key-{key}_lists {box}" for box in (
+        "[data-testid=stElementContainer]:has([data-testid=stDataFrame])",
+        "[data-testid=stFullScreenFrame]:has([data-testid=stDataFrame])",
+        "[data-testid=stDataFrame]", "[data-testid=stDataFrameResizable]"))
     st.html(f"<style>.st-key-{key}_body {{margin-top: {BAND_GAP_REM}rem}}"
             f" .st-key-{key}_body > div:first-child {{flex: {TREE_GROW} 1 {TREE_MIN_PX}px; min-width: {TREE_MIN_PX}px}}"
-            f" .st-key-{key}_body > div:last-child {{flex: {LISTS_GROW} 1 {LISTS_PX}px}}"
-            f" .st-key-{key}_lists {{gap: {LISTS_GAP_PX}px}}</style>")
+            f" .st-key-{key}_body > div:last-child {{flex: {LISTS_GROW} 1 {LISTS_PX}px; position: sticky;"
+            f" top: {STICKY_TOP_REM}rem}}"
+            f" .st-key-{key}_lists {{gap: {LISTS_GAP_PX}px}}"
+            f" [class*=st-key-{key}_status] {{scroll-margin-top: {STICKY_TOP_REM}rem}}"
+            f" [class*=st-key-{key}_status] button {{min-height: 1.5rem; padding-block: 0}}"
+            f" [class*=st-key-{key}_follow_] {{display: none}}"
+            f" [data-testid=stMainBlockContainer] {{padding-bottom: 1rem}}"
+            f" {boxes} {{max-height: max({4 * 35 + 38}px, calc(100vh - {above:.0f}px)) !important}}</style>")
     with st.container(horizontal=True, gap="medium", key=f"{key}_body"):
         tree, lists = st.container(key=f"{key}_tree"), st.container(key=f"{key}_lists")
-    tree_fig, strip_fig = split_figure(fig)
     with tree:
-        st.markdown(heading(title, subtitle, also, longest), unsafe_allow_html=True)
+        st.markdown(heading(title, subtitle, also, forms), unsafe_allow_html=True)
         # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
-        live_chart(tree_fig, key=f"{key}_chart", config=CONFIG)
-        st.caption(_notes(order, hops, beyond, labelled, seed_targets, start, reached_all))
+        live_chart(tree_fig, key=f"{key}_chart", config=CONFIG, on_click=on_click, reveal=reveal, fresh=fresh,
+                   flash={"token": st.session_state.get(pulses, 0), "trace": "picked",
+                          "keep": f".st-key-{key}_body > div:last-child"})
+        st.caption(_notes(order, hops, beyond, labelled, seed_targets, start, reached_all,
+                          clock_now if show == AT_ALERT else None))
     with lists:
-        live_chart(strip_fig, key=f"{key}_strip", config=CONFIG)
+        live_chart(strip_fig, key=f"{key}_strip", config=CONFIG, on_click=on_click, reveal=reveal)
     hosts, accounts = lists.tabs(["Check in this order", "Accounts used"])
-    rows_px = _table_px(tree_fig.layout.height - strip_fig.layout.height)
+    rows_px = _table_px(tree_fig.layout.height - strip_fig.layout.height - STATUS_PX)
     table = check_table(order, seed_type, seed, start, labelled)
-    # column_order: a column dragged to a new place makes Streamlit hide any column added later (Red team target,
-    # Hosts to check first); naming the columns brings them back whenever the set changes. # is pinned, so it
-    # stays narrow on a wide screen instead of taking a share of the spare width.
-    hosts.dataframe(_check_first_in_amber(table) if mode == PRIORITY else table, hide_index=True, width="stretch",
-                    height=rows_px(table), column_order=list(table.columns),
-                    column_config={"#": st.column_config.NumberColumn(pinned=True), **_name_widths(table)})
-    table = accounts_table(order)
-    accounts.dataframe(table, hide_index=True, width="stretch", height=rows_px(table),
-                       column_order=list(table.columns), column_config={**_name_widths(table), **_count_bars(table)})
-    with st.expander("How the tree and the order are built"):
+    shown = table if branch is None else table[table["Host"].isin(branch)]
+    if st.session_state[account]:
+        shown = shown[shown["Host"].isin(marked)]
+    # the accounts to reset for the branch of the host chosen in the check list, or else of the one clicked in the tree
+    head = st.session_state[picked] or st.session_state[focus]
+    reach = reached_through(order, seed, head) if head else None
+    accts = accounts_table(order if reach is None else order[order["host"].isin(reach)])
+    held, where = _one(len(marked), "host"), f" in {st.session_state[focus]}'s branch" if branch is not None else ""
+
+    def narrowed(words, hosts):
+        """The words for a list narrowed to a branch, then the hosts reached through the branch's first host."""
+        if len(hosts) == 1:
+            return f"{words}: no host was reached through it."
+        return f"{words} and the {'host' if len(hosts) == 2 else f'{len(hosts) - 1} hosts'} reached through it."
+
+    def status(tab, part, words):
+        """What the list holds, in one line at the top of its tab, close above the list, with Clear right after the
+        words: the list's toolbar, shown over its top right corner, never covers it."""
+        line = tab.container(horizontal=True, vertical_alignment="center", gap="small", key=f"{key}_status{part}")
+        line.caption(words, width="content")
+        line.button("Clear", key=f"{key}_clear{part}", type="tertiary", icon=":material/close:", on_click=clear,
+                    disabled=not (st.session_state[focus] or st.session_state[picked] or st.session_state[account]))
+
+    def row_of(frame, column, value):
+        """The row number of `value` in a list, counted from 0, or -1."""
+        rows = np.flatnonzero(frame[column].to_numpy() == value)
+        return int(rows[0]) if len(rows) else -1
+
+    def traced(frame, column, name):
+        """The row in a list of what the last Clear let go, while nothing is chosen, for follow_row to show once."""
+        if st.session_state[focus] or st.session_state[picked] or st.session_state[account]:
+            return None
+        let_go = st.session_state.get(trace) or {}
+        row = row_of(frame, column, let_go.get(name))
+        return {"row": row, "token": let_go["token"]} if row >= 0 else None
+
+    # A cell clicked marks its row's host or account, or drops the mark when clicked again. Streamlit's own chosen cell
+    # would stay at its row number as the list sorts again, over another row, so each click gives the lists a new key
+    # and the cell goes: the mark, set by name, is what stays, and the list scrolls to keep it in view.
+    count = st.session_state.get(picks, 0)
+
+    def picked_in(listed, frame, column, state):
+        cells = st.session_state[listed].selection.cells
+        if cells:
+            value = frame[column].iloc[cells[0][0]]
+            st.session_state[state] = None if value == st.session_state[state] else value
+        st.session_state[picks] = count + 1
+
+    checklist = hosts.container(gap="xsmall")
+    if st.session_state[account]:
+        words = f"Only the {held} that {st.session_state[account]} reached{where}."
+    elif branch is not None:
+        words = narrowed(f"Only {st.session_state[focus]}", branch)
+    elif st.session_state[picked]:
+        words = f"{st.session_state[picked]} is marked in the tree."
+    else:
+        words = "Click a host in the tree to narrow this list."
+    status(checklist, "", words)
+    listed = f"{key}_hosts_{count}"
+
+    def on_select():
+        picked_in(listed, shown, "Host", picked)
+        if st.session_state[picked]:
+            st.session_state[pulses] = st.session_state.get(pulses, 0) + 1
+
+    # column_order: a column dragged to a new place makes Streamlit hide any column added later (Red team target);
+    # naming the columns brings them back whenever the set changes. # is pinned, so it stays narrow on a wide screen
+    # instead of taking a share of the spare width.
+    styled = _check_first_in_amber(shown) if mode == PRIORITY else shown.style
+    checklist.dataframe(_marked(styled, "Host", st.session_state[picked]), hide_index=True,
+                        width="stretch", height=rows_px(shown), column_order=list(shown.columns), key=listed,
+                        on_select=on_select, selection_mode="single-cell",
+                        column_config={"#": st.column_config.NumberColumn(pinned=True), **_table_columns(table)})
+    with checklist:
+        follow_row(f".st-key-{listed}", row_of(shown, "Host", st.session_state[picked]), key=f"{key}_follow_hosts",
+                   trace=traced(shown, "Host", "host"))
+    used = accounts.container(gap="xsmall")
+    # The order is said where the list is read: an order told only in the help of the page is taken for another one
+    # (the bars, each on its own scale, look sorted in one column only).
+    if st.session_state[account]:
+        # Its counts here are for the branch the list is narrowed to, while the tree and the check list hold every host
+        # it reached: when they differ the words give both, so the two numbers are not read as one.
+        here = int(accts.loc[accts["Account"] == st.session_state[account], "Hosts reached"].sum())
+        words = (f"{here} of {st.session_state[account]}'s {_n(len(marked), 'host')}{where} "
+                 f"{'is' if here == 1 else 'are'} in {head}'s branch; the tree marks all {len(marked)}."
+                 if here < len(marked) else
+                 f"The {held} that {st.session_state[account]} reached{where} "
+                 f"{'is' if len(marked) == 1 else 'are'} marked in the tree.")
+    elif reach is not None:
+        words = narrowed(f"Only the {'account' if len(accts) == 1 else f'{len(accts)} accounts'} that reached {head}",
+                         reach)
+    else:
+        words = ACCOUNTS_ORDER
+    status(used, "_accounts", words)
+    chosen = f"{key}_accounts_{count}"
+    used.dataframe(_marked(accts.style, "Account", st.session_state[account]), hide_index=True, width="stretch",
+                   height=rows_px(accts), key=chosen, selection_mode="single-cell",
+                   on_select=lambda: picked_in(chosen, accts, "Account", account),
+                   column_config={**_table_columns(accts), **_count_bars(accts)})
+    with used:
+        follow_row(f".st-key-{chosen}", row_of(accts, "Account", st.session_state[account]),
+                   key=f"{key}_follow_accounts", trace=traced(accts, "Account", "account"))
+    # Under the tree, in its column, and with little room under the page: what is below the tree is what pushes the
+    # lists' column up at the end of the page, so with nothing there the column stays in view to the end.
+    with tree.expander("How the tree and the order are built"):
         st.markdown(
             "- **Time:** only logons up to the dashboard's clock are used, as an analyst on shift would have them. "
             f"An alert exists once the detector has scored it, at the end of the {_period()} that holds what it "
@@ -720,13 +1002,20 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
             "none), and the strip's shade over the last 24 h counts them. Hops sets how far the tree is drawn.\n"
             "- Each host is reached once, at the earliest time any path that keeps these rules gets there. So the "
             "tree only grows as the clock moves: a host never changes its hop or time. Hosts that share a parent are "
-            "stacked in check order, so the tree reads top to bottom like the list; hosts with no spread from them "
-            "are a block of dots, one per host, in the same order.\n"
+            "stacked in check order, and the list keeps the hosts each relay reached together, in the relays' order, "
+            "so the tree reads top to bottom like the list (a relay further out is listed with the other relays); "
+            "hosts with no spread from them are a block of dots, one per host, in the same order.\n"
             "- **Order:** hosts the spread went on from, most hosts reached through them first; then the hosts they "
-            "reached; then hosts reached by an account's first logon there; then hosts the account had logged on "
-            "to before. Within each, the most recently reached first.\n"
-            "- **Accounts used:** the account of the logon that reached each host; accounts on the paths to check "
-            "first come first.\n"
+            "reached, those of each in the same order; then hosts reached by an account's first logon there; then "
+            "hosts the account had logged on to before. Otherwise the most recently reached first.\n"
+            "- **Accounts used:** the account of the logon that reached each host; accounts that reached hosts in "
+            "the last 24 h come first, as they were used in the spread lately, then those on the paths to check "
+            "first, then those that reached the most hosts. Each bar is a count against the largest in its column.\n"
+            "- **Clicks:** a host clicked in the tree or on the strip narrows both lists to it and the hosts reached "
+            "through it. A row chosen in a list leaves that list as it is and narrows the other: a host to the "
+            "accounts of its branch, an account to the hosts it reached; either is marked in the tree with its path. "
+            "A row clicked again drops its mark; the start, empty space in the tree or Clear drop everything, and "
+            "each list scrolls back to what was chosen in it and lights it up once.\n"
             "- **Time strip:** how many hosts had been reached at each moment, from the tree's start to the clock: "
             "one step per host, so a steep rise is a burst and a flat line is a lull. The shaded part is the last "
             "24 h, when the hosts reached can still pass the spread on. Each host to check first is a dot on its own "

@@ -7,10 +7,11 @@ from unittest import mock
 import pandas as pd
 
 from dashboard import spread_data as sd
-from dashboard.views.spread_graph import (CURVE_PX, EVALUATION, LABEL_DROP_PX, LINE_PX, NOTE_PX, PRIORITY,
-                                          STRIP_LEFT_PX, _count_bars, _flagged, _name_widths, _notes, _strip_axis,
-                                          _table_px, _tree_px, _y_range, accounts_table, build_figure, check_table,
-                                          heading, moment, split_figure, tree_subtitle, tree_title)
+from dashboard.views.spread_graph import (ACCOUNTS_ORDER, CURVE_PX, EVALUATION, LABEL_DROP_PX, LINE_PX, MARK_STYLE,
+                                          NOTE_PX, PRIORITY, ROOT_COLOR, STRIP_LEFT_PX, _count_bars, _flagged,
+                                          _mark_column, _marked, _name_widths, _notes, _strip_axis, _table_px, _tree_px,
+                                          _y_range, accounts_table, build_figure, check_table, heading, moment,
+                                          reached_through, split_figure, tree_subtitle, tree_title)
 
 H = 3600
 LATER = 3 * 86400  # a Now when every toy host's 24 h window has closed
@@ -164,7 +165,7 @@ class TimeTests(unittest.TestCase):
         order = sd.check_order(toy_nodes()[lambda d: d["t_reached"] <= now], now)
         still = order.loc[order["open"], "host"]
         self.assertEqual(sorted(still), [f"L{i:02d}" for i in range(7, 15)])
-        self.assertIn("can still spread until day 2 16:59", order.set_index("host")["why"]["L07"])
+        self.assertEqual(order.set_index("host")["why"]["L07"], "account had logged on here before")  # no time
         self.assertFalse(sd.check_order(toy_nodes())["open"].any())  # no Now: nothing is open
 
 
@@ -179,6 +180,17 @@ class CheckOrderTests(unittest.TestCase):
         self.assertTrue(order["tier"].is_monotonic_increasing)
         self.assertTrue(order.loc[order["tier"] == 3, "t_reached"].is_monotonic_decreasing)
 
+    def test_hosts_a_relay_reached_follow_it_as_in_the_tree(self):
+        nodes = toy_nodes()  # relay R reached X and Y; relay Q, with more behind it, reached Z later than X and Y
+        extra = pd.DataFrame([(1, "Q", 9 * H, "S", "u2", True, 1), (2, "Z", 14 * H, "Q", "u3", True, 1),
+                              (2, "W", 15 * H, "Q", "u3", True, 1), (2, "V", 16 * H, "Q", "u3", True, 1)],
+                             columns=nodes.columns)
+        order = sd.check_order(pd.concat([nodes, extra], ignore_index=True))
+        self.assertEqual(list(order["host"][:7]), ["Q", "R", "V", "W", "Z", "Y", "X"])  # not by time: Y before W
+        shapes, _ = layout(order, "S")
+        hop2 = shapes[shapes["hop"] == 2].sort_values("y", ascending=False)["id"]
+        self.assertEqual(list(hop2), ["V", "W", "Z", "Y", "X"])  # down the column, as in the list
+
     def test_relays_with_more_behind_them_first(self):
         nodes = toy_nodes()
         extra = pd.DataFrame([(1, "Q", 9 * H, "S", "u2", True, 1), (2, "Z", 12 * H + 1, "Q", "u3", True, 1)],
@@ -189,15 +201,17 @@ class CheckOrderTests(unittest.TestCase):
     def test_check_table_starts_with_the_alert(self):
         table = check_table(sd.check_order(toy_nodes()), "host", "S", 10 * H)
         self.assertEqual(list(table["Host"][:2]), ["S", "R"])
-        self.assertEqual(list(table.columns), ["#", "Group", "Host", "Reached", "Account", "Why"])
+        self.assertEqual(list(table.columns), ["#", "Group", "Host", "Reached", "◯", "Account", "Why"])
         self.assertEqual(list(table["#"][:2]), [1, 2])
         self.assertEqual(len(table), 19)
         # R and the two hosts it reached are one group, then the first logons, then the rest: the tree's colours
         self.assertEqual(list(table["Group"]), ["◆ Alert"] + ["Check first"] * 3 + ["Then"] * 8 + ["Last"] * 7)
         # the alerted host was not 'reached': its row says where the tree starts instead
-        self.assertEqual(table["Why"][0], "the alerted host; the tree starts at day 1 09:59, 24 h before the alert")
-        self.assertEqual(table["Reached"][0], "")
-        self.assertEqual(table["Reached"][1], "day 01 10:59")  # two-digit day, so the column sorts by time
+        self.assertEqual(table["Why"][0], "the alerted host; the tree starts here, 24 h before the alert")
+        self.assertEqual(table["Reached"][0], pd.Timestamp("2000-01-01 09:59:59"))  # the tree's start: day 1 09:59
+        self.assertEqual(table["Reached"][1], pd.Timestamp("2000-01-01 10:59:59"))  # a time, so it sorts as one
+        # nothing can still spread at this tree's end: the ring's column stays, empty, so no column comes or goes
+        self.assertEqual(set(table["◯"]), {""})
 
     def test_where_from_is_a_column_for_an_account_alert_only(self):
         """From a host alert, hop 1 is reached from the alerted host and Why names where a host further out was
@@ -205,7 +219,7 @@ class CheckOrderTests(unittest.TestCase):
         order = sd.check_order(toy_nodes())
         self.assertIn("reached from R", set(check_table(order, "host", "S", 10 * H)["Why"]))
         table = check_table(order, "user", "u9", 10 * H)
-        self.assertEqual(list(table.columns), ["#", "Group", "Host", "Reached", "From host", "Account", "Why"])
+        self.assertEqual(list(table.columns), ["#", "Group", "Host", "Reached", "◯", "From host", "Account", "Why"])
         self.assertEqual(table["Host"][0], order["host"][0])  # no alerted host's row
 
     def test_text_columns_as_wide_as_their_longest_value(self):
@@ -218,13 +232,44 @@ class CheckOrderTests(unittest.TestCase):
     def test_red_team_target_stands_next_to_the_host(self):
         table = check_table(sd.check_order(toy_nodes()), "host", "S", 10 * H, labelled={"R", "X"})
         self.assertEqual(list(table.columns[:4]), ["#", "Group", "Host", "Red team target"])
-        self.assertEqual(list(table["Red team target"][:4]), [False, True, False, True])  # S, R, Y, X
+        self.assertEqual(list(table["Red team target"][:4]), ["", "✓", "", "✓"])  # S, R, Y, X: a mark, no checkbox
+
+    def test_hosts_that_can_still_spread_are_marked_in_the_list_and_their_accounts_come_first(self):
+        now = 40 * H  # the leaves reached after hour 16 can still pass the spread on
+        order = sd.check_order(toy_nodes()[lambda d: d["t_reached"] <= now], now)
+        table = check_table(order, "host", "S", 10 * H).set_index("Host")
+        self.assertEqual(list(table.columns).index("◯"), list(table.columns).index("Reached") + 1)
+        self.assertEqual(sorted(table.index[table["◯"] == "◯"]), [f"L{i:02d}" for i in range(7, 15)])
+        accounts = accounts_table(order)
+        self.assertEqual(accounts.columns[1], "Last 24 h")
+        self.assertEqual(accounts["Account"][0], "u1")  # the leaves' account reached hosts in the last 24 h
 
     def test_accounts_on_paths_to_check_first_come_first(self):
         table = accounts_table(sd.check_order(toy_nodes())).set_index("Account")
         self.assertEqual(list(table.index), ["u3", "u2", "u1"])  # u3 reached X and Y, u2 reached R
-        self.assertEqual(table.loc["u3", "Hosts to check first"], 2)
+        self.assertEqual(table.loc["u3", "Check first"], 2)
         self.assertEqual(table.loc["u1", "Hosts reached"], 15)
+        # the words above the list name its order as the list sorts, the columns left to right
+        counts = list(table.columns[:3])
+        self.assertEqual(sorted(counts, key=ACCOUNTS_ORDER.index), counts)
+
+    def test_a_marked_account_stays_marked_wherever_the_list_sorts_it(self):
+        """The mark is set by name, as the list sorts its rows again when the clock moves."""
+        table = accounts_table(sd.check_order(toy_nodes()))
+        style = [tuple(part.strip() for part in rule.split(":")) for rule in MARK_STYLE.split(";")]
+        for rows in (table, table.iloc[::-1]):
+            styles = _marked(rows.style, "Account", "u2")._compute().ctx
+            marked = {(rows["Account"].iloc[r], tuple(css)) for (r, _), css in styles.items() if css}
+            self.assertEqual(marked, {("u2", tuple(style))})  # every cell of that row, bold on a light ground
+        self.assertFalse(any(_marked(table.style, "Account", None)._compute().ctx.values()))  # none chosen: no mark
+
+    def test_one_character_columns_are_centred_where_streamlit_can(self):
+        with mock.patch("streamlit.column_config.TextColumn", side_effect=lambda *a, **k: k):
+            self.assertEqual(_mark_column("◯", width=40)["alignment"], "center")
+        # Streamlit 1.53 has no alignment: the column is made without it
+        with mock.patch("streamlit.column_config.TextColumn", side_effect=[TypeError(), {"label": "◯"}]) as column:
+            self.assertEqual(_mark_column("◯"), {"label": "◯"})
+            self.assertNotIn("alignment", column.call_args.kwargs)
 
     def test_tables_as_tall_as_the_tree_within_limits(self):
         rows = lambda tree_px, n: (_table_px(tree_px)(pd.DataFrame({"a": range(n)})) - 38) // 35
@@ -235,11 +280,20 @@ class CheckOrderTests(unittest.TestCase):
 
     def test_account_counts_are_bars_on_their_own_scale(self):
         table = accounts_table(sd.check_order(toy_nodes()))
-        self.assertEqual(set(_count_bars(table)), {"Hosts to check first", "Hosts reached"})
-        # no host to check first: that column is left out, and so is its bar
+        self.assertEqual(set(_count_bars(table)), {"Last 24 h", "Check first", "Hosts reached"})
+        # no host to check first, none reached in the last 24 h: the columns stay, at 0, so none comes or goes
         nodes = toy_nodes()
-        table = accounts_table(sd.check_order(nodes[nodes["hop"] == 1]))
-        self.assertEqual(set(_count_bars(table)), {"Hosts reached"})
+        table = accounts_table(sd.check_order(nodes[nodes["hop"] == 1], LATER))
+        self.assertEqual(list(table.columns[1:4]), ["Last 24 h", "Check first", "Hosts reached"])
+        self.assertEqual((table["Last 24 h"].sum(), table["Check first"].sum()), (0, 0))
+
+
+class ReachedThroughTests(unittest.TestCase):
+    def test_a_host_and_the_hosts_reached_through_it(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        self.assertEqual(reached_through(order, "S", "R"), {"R", "X", "Y"})
+        self.assertEqual(reached_through(order, "S", "X"), {"X"})
+        self.assertEqual(reached_through(order, "S", "L03"), {"L03"})
 
 
 class CheckOrderLayoutTests(unittest.TestCase):
@@ -272,8 +326,8 @@ class FigureTests(unittest.TestCase):
         shapes, members = layout(order, "S")
         fig = build_figure(shapes, members, order, 1, LATER, PRIORITY)
         title, subtitle = tree_title("host", "S", order, LATER), tree_subtitle(order)
-        # as of Now, not a forecast: the start host can reach new hosts later, so not "stopped"
-        self.assertEqual(title, "S: 18 hosts reached by end of day 3")
+        # as of Now, not a forecast: the start host can reach new hosts later, so not "stopped", but since when none was
+        self.assertEqual(title, f"S: 18 hosts reached by end of day 3, none since {sd.clock(24 * H)}")
         self.assertIn("Check first</b></span>: the one host that passed it on and the 2 it reached.", subtitle)
         self.assertNotIn("·", subtitle + title)  # sentences, not dots
         self.assertIsNone(fig.layout.title.text)  # page text above the chart instead (heading), so it wraps
@@ -313,6 +367,46 @@ class FigureTests(unittest.TestCase):
         key = [a.text for a in fig.layout.annotations if "◯</span> can still spread (last 24 h)" in a.text]
         self.assertEqual(len(key), 1)  # what a ring means, and over what time: the key line
 
+    def test_a_host_picked_is_marked_with_the_path_to_it(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        shapes, members = layout(order, "S")
+        pos = shapes.set_index("id")
+        tree, _ = split_figure(build_figure(shapes, members, order, 1, LATER, PRIORITY, picked="X"))
+        path, mark = tree.data[3], tree.data[-1]  # the path under the hosts, the mark over everything
+        self.assertEqual((list(path.x), list(path.y)), ([0, 1, 2], [pos.at[h, "y"] for h in ("S", "R", "X")]))
+        self.assertEqual(path.line.color, ROOT_COLOR)
+        self.assertEqual((mark.name, mark.customdata, mark.marker.line.color), ("picked", ("X",), ROOT_COLOR))
+        self.assertEqual(sorted(tree.data[-3].text), ["<b>X</b>", "R", "Y"])  # bold, where the other names go
+        dot = build_figure(shapes, members, order, 1, LATER, PRIORITY, picked="L03")
+        self.assertEqual(dot.data[3].x[-1], pos.at["block:S", "x_bracket"])  # a dot's path ends at its bracket
+        names = dot.data[9]  # a dot has no name, but the one picked does: above it, as dots sit side by side
+        self.assertEqual((names.text[-1], names.textposition[-1]), ("<b>L03</b>", "top center"))
+        for gone in (None, "Q"):  # nothing picked, or a host the tree does not hold at this clock
+            self.assertEqual(len(build_figure(shapes, members, order, 1, LATER, PRIORITY, picked=gone).data), 12)
+
+    def test_the_hosts_an_account_reached_are_marked_with_their_paths(self):
+        """u3 reached X and Y through R: both are outlined, named in bold, with a path each, and no name is added
+        to a dot (an account can reach hundreds)."""
+        order = sd.check_order(toy_nodes(), LATER)
+        shapes, members = layout(order, "S")
+        tree, _ = split_figure(build_figure(shapes, members, order, 1, LATER, PRIORITY, marked=("X", "Y")))
+        path, marks = tree.data[3], tree.data[-1]
+        self.assertEqual(list(path.x), [0, 1, 2, None, 0, 1, 2])  # one path to each, with a gap between
+        self.assertEqual((marks.name, sorted(marks.customdata), marks.marker.line.color),
+                         ("marked", ["X", "Y"], ROOT_COLOR))
+        self.assertEqual(sorted(tree.data[-3].text), ["<b>X</b>", "<b>Y</b>", "R"])
+        dots = build_figure(shapes, members, order, 1, LATER, PRIORITY, marked=("L01", "L02"))
+        self.assertEqual(len(dots.data[9].text), 3)  # the names of R, X and Y only
+
+    def test_every_host_and_dot_carries_its_name_for_a_click(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        shapes, members = layout(order, "S")
+        fig = build_figure(shapes, members, order, 1, LATER, PRIORITY)
+        hosts = [h for trace in fig.data[4:7] for h in trace.customdata]
+        self.assertEqual(sorted(hosts), sorted(order["host"]))
+        self.assertEqual(fig.data[3].customdata, ("S",))  # the start: a click there lists every host again
+        self.assertEqual(sorted(fig.data[11].customdata), ["R", "X", "Y"])  # the dots on the strip
+
     def test_no_rings_when_every_host_can_still_spread(self):
         now = 30 * H  # every toy host was reached less than 24 h before
         order = sd.check_order(toy_nodes(), now)
@@ -326,8 +420,9 @@ class FigureTests(unittest.TestCase):
     def test_evaluation_mode(self):
         order = sd.check_order(toy_nodes(), LATER)
         subtitle = tree_subtitle(order, {"X", "R", "Q"}, labelled={"X", "R", "L00"}, seed="S")
-        self.assertTrue(subtitle.endswith("3 of 18 are red team targets; the tree found 2 of the 3 that the red team "
-                                          "reached from S."))
+        # the found count after the set it counts in, so two "x of y" with near numbers do not stand side by side
+        self.assertTrue(subtitle.endswith("3 of 18 are red team targets; of the 3 that the red team reached from S, "
+                                          "the tree found 2."))
         found_all = tree_subtitle(order, {"X", "R"}, labelled={"X", "R"}, seed="S")
         self.assertIn("the tree found both hosts the red team reached from S.", found_all)
         self.assertIn("the tree found the one host the red team reached from S.",
@@ -370,7 +465,7 @@ class FigureTests(unittest.TestCase):
     def test_no_further_spread(self):
         order = sd.check_order(toy_nodes().query("hop == 1 and host != 'R'"), LATER)
         self.assertEqual(tree_title("host", "S", order, LATER),
-                         "S: 15 hosts reached by end of day 3, none passed it on")
+                         f"S: 15 hosts reached by end of day 3, none since {sd.clock(24 * H)}, none passed it on")
         self.assertTrue(tree_subtitle(order).startswith("Start with the "))
         self.assertTrue(tree_subtitle(order).endswith("</span> 8 hosts reached by a first logon there."))
 
@@ -564,7 +659,7 @@ class FigureTests(unittest.TestCase):
     def test_one_host_reads_as_one(self):
         """A tree of one host: "not passed on", not "none passed it on"; "the one host", not "every host"."""
         nodes = toy_nodes().iloc[:1].assign(is_new=False)  # L00, reached at hour 10 by an account seen there before
-        for now, tail in ((20 * H, ", not passed on yet"), (LATER, ", not passed on")):
+        for now, tail in ((20 * H, ", not passed on yet"), (LATER, f", none since {sd.clock(10 * H)}, not passed on")):
             order = sd.check_order(nodes, now)
             self.assertEqual(tree_title("host", "S", order, now), f"S: 1 host reached by {moment(now)}{tail}")
         self.assertTrue(tree_subtitle(order).startswith("The one host was reached by an account that had logged on "
@@ -593,6 +688,18 @@ class FigureTests(unittest.TestCase):
                 fig = build_figure(*drawn, early, 1, now, mode, labelled)
                 ring = [a.text for a in fig.layout.annotations if "◯</span> can still spread (last 24 h)" in a.text]
                 self.assertEqual(len(ring), 1)
+        # most hosts can still spread: no rings, and the line says so, so their absence is not read as none
+        burst = sd.check_order(toy_nodes(), 30 * H)  # every host was reached in the last 24 h
+        fig = build_figure(*layout(burst, "S"), burst, 1, 30 * H)
+        self.assertEqual(len(fig.data[7].x), 0)
+        note = "◯</span> not drawn: most can still spread"
+        self.assertEqual(len([a for a in fig.layout.annotations if note in a.text]), 1)
+
+    def test_notes_name_the_clock_when_the_view_keeps_the_alert(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        self.assertTrue(_notes(order, 2, 0, None, None, clock_now=5 * sd.DAY).startswith(
+            "This view keeps the moment the alert was raised; the dashboard's clock is at end of day 5."))
+        self.assertNotIn("keeps the moment", _notes(order, 2, 0, None, None))
 
     def test_title_and_subtitle_are_page_text(self):
         """One paragraph each, with no fixed line breaks: the page wraps them to the window's width."""
@@ -606,14 +713,18 @@ class FigureTests(unittest.TestCase):
         unseen = "<div style='grid-area:1/1;visibility:hidden' aria-hidden='true'>{}</div>"
         other = tree_subtitle(order, {"X"}, labelled={"X"}, seed="S")  # evaluation's, laid unseen in the same cell
         self.assertIn(unseen.format(other), heading(title, subtitle, [other]))
-        longest = tree_title("host", "S", order.assign(open=True), LATER, beyond=4)  # as if hosts could still spread
-        self.assertTrue(longest.endswith("and still going"))
-        self.assertIn(unseen.format(longest), heading(title, subtitle, longest=longest))
+        going = tree_title("host", "S", order, LATER, beyond=4, still=True)  # the form while hosts can still spread
+        self.assertTrue(going.endswith("and still going"))
+        self.assertIn(unseen.format(going), heading(title, subtitle, forms=[going]))
 
     def test_spread_goes_on_past_the_hops_drawn(self):
         order = sd.check_order(toy_nodes(), LATER)
         self.assertEqual(tree_title("user", "u9", order, LATER, beyond=4),
-                         "Account u9: 18 hosts reached by end of day 3, past hop 2")
+                         f"Account u9: 18 hosts reached by end of day 3, none since {sd.clock(24 * H)}, past hop 2")
+        # a host past the hops drawn counts too: reached later, it can still pass it on, or it is the last reached
+        self.assertTrue(tree_title("user", "u9", order, LATER, beyond=4, last=60 * H).endswith("and still going"))
+        quiet = tree_title("user", "u9", order, LATER, beyond=4, last=40 * H)
+        self.assertIn(f", none since {sd.clock(40 * H)},", quiet)
         # nothing can still spread above: no "still going"
         early = sd.check_order(toy_nodes(), 20 * H)  # hosts reached in the last 24 h can still pass it on
         self.assertTrue(tree_title("user", "u9", early, 20 * H, beyond=4).endswith(", past hop 2 and still going"))
