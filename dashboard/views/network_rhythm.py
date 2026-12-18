@@ -122,8 +122,8 @@ def render():
         return
     st.caption("For SOC leads · Find elevated activity and prioritize periods for lateral-movement review.")
     st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
-    st.sidebar.subheader("V1 controls")
-    choice = st.sidebar.selectbox("Metric", list(METRICS))
+    controls = st.container(horizontal=True, gap="medium", key="v1_controls")
+    choice = controls.selectbox("Metric", list(METRICS), key="v1_metric", width=280)
     metric, label = METRICS[choice]
     known = completed_hours(weekly_reference_data(data, metric), now)
     if known.empty:
@@ -136,8 +136,8 @@ def render():
         regime = "auth_days_1_58"
         start_key = "v1_auth_start_day"
     else:
-        period = st.sidebar.radio("Flow collection coverage", list(FLOW_PERIODS),
-                                  key="v1_flow_period")
+        period = controls.radio("Flow collection coverage", list(FLOW_PERIODS),
+                                key="v1_flow_period", horizontal=True, width=400)
         first, last, regime = FLOW_PERIODS[period]
         st.subheader("Flow activity through the shared clock")
         last = min(last, end_day)
@@ -149,7 +149,7 @@ def render():
             return
     start = min(max(int(st.session_state.get(start_key, first)), first), last)
     st.session_state[start_key] = start
-    start = st.sidebar.number_input("Start day", min_value=first, max_value=last, key=start_key)
+    start = controls.number_input("Start day", min_value=first, max_value=last, key=start_key, width=140)
     days = (int(start), last)
     selected = known[known.day.between(*days)]
     st.caption(f"Showing completed hours in days {days[0]}–{days[1]}. "

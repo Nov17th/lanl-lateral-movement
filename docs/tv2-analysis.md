@@ -96,7 +96,7 @@ V1 follows the shared simulated clock. An hourly total becomes visible when
 `(hour_bin + 1) * 3600 <= clock_value`. At day 2 10:00 the latest visible
 total covers day 2 09:00–10:00. The initial day 1 00:00 state shows an empty
 message. Rewinding the clock removes later observations from every chart and
-the review table. The sidebar selects a metric and start day, with the end
+the review table. Controls above the charts select a metric and start day, with the end
 following the clock. Flow count and bytes retain separate collection periods
 for days 1–15 and 16–23.
 
@@ -115,7 +115,7 @@ days 1–15 and partial days 16–23, preventing the collection change from bein
 treated as one stationary series. Lags stop at min(168, number of hours/2);
 the short partial segment cannot support the displayed 7-day lag. ACF is
 stored for the full named segment. The live view recomputes the completed
-prefix as the clock advances, independently of the sidebar's start day.
+prefix as the clock advances, independently of the Start day control.
 
 Sources: [Statsmodels ACF](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.acf.html),
 the project plan's Q1/V1 and the existing flow-coverage SQL.
