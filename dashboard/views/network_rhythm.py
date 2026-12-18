@@ -108,16 +108,16 @@ def render():
             st.subheader("Flow measurements reflect partial collection coverage")
             days = st.sidebar.slider("Day range", first, last, (first, last), key="v1_flow_partial_days")
         st.warning("Flow collection becomes partial on day 16 and sparse after day 23. "
-                   "Compare activity only within the chosen coverage period; a drop in recorded flows does not prove a drop in network traffic.")
+                   "Compare activity within the chosen coverage period. Fewer recorded flows can reflect gaps in collection.")
     selected = data[data.day.between(*days)]
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
-               "Open circles mark hours for review, not attack alerts.")
+               "Open circles highlight observations outside the past range for review.")
     candidates = review_hours(selected, metric)
     st.plotly_chart(timeline(selected, metric, label, candidates), width="stretch")
     if candidates.empty:
         st.info("No measured hour outside its past reference range in this selection, or too little prior history to compare.")
     else:
-        st.markdown("**Days furthest outside past variation** · One representative hour per day for review, not an attack score.")
+        st.markdown("**Days furthest outside past variation** · The table shows the largest departure for each listed day.")
         unit = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "bytes"}[metric]
         formatted = lambda values: [f"{value:,.0f}" for value in values]
         table = pd.DataFrame({
@@ -130,7 +130,7 @@ def render():
         st.dataframe(table, hide_index=True, width="stretch")
     total_label = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "flow bytes"}[metric]
     st.caption(f"Total observed {total_label} in days {days[0]}–{days[1]}: {selected[metric].sum():,.0f}. "
-               "LANL time is anonymized; relative hours cannot be mapped to local clock time.")
+               "Hours are relative to the start of the anonymized dataset.")
 
     profile = selected.groupby("hour", as_index=False)[metric].median()
     peak = int(profile.loc[profile[metric].idxmax(), "hour"])
@@ -138,7 +138,7 @@ def render():
                   title=f"Highest median at relative hour {peak:02d}",
                   labels={"hour": "Relative hour 0–23", metric: label})
     st.plotly_chart(style_figure(fig), width="stretch")
-    st.caption("Typical observed activity by relative hour in the selected days. This is not a verified work schedule.")
+    st.caption("Median activity at each relative hour across the selected days.")
 
     with st.expander("Evidence for repetition (autocorrelation)"):
         ac = correlations[(correlations.metric == metric) & (correlations.regime == regime)]
@@ -151,13 +151,12 @@ def render():
                 if ac.lag_hours.max() >= lag:
                     fig.add_vline(x=lag, line_dash="dot", line_color="#b45309")
             st.plotly_chart(style_figure(fig), width="stretch")
-            st.caption("24 hours = one relative day; 168 hours = seven days. "
-                       "This chart uses the full named collection period, not the Day range filter above.")
+            st.caption("24 hours = one relative day. 168 hours = seven days. "
+                       "This chart always uses the full collection period for the selected metric.")
     with st.expander("Source, coverage and reference method"):
         st.write({"Source": meta["source"], "Aggregated hours": meta["relative_hours"],
                   "LogOn": meta["clean_logons"], "Flows included in V1": meta["flow_rows_days_1_23"]})
         st.write("The past variation range is the median ± 3 × 1.4826 × MAD from up to seven previous days "
-                 "at the same relative hour and coverage level. It needs at least three past observations. "
-                 "It describes previous variation; it is not a confidence interval or an attack score.")
-        st.write("Flow coverage labels are relative to the daily count in days 1–15; "
-                 "higher coverage does not mean every network flow was captured.")
+                 "at the same relative hour and coverage level. It summarizes past variation and needs "
+                 "at least three observations.")
+        st.write("Flow coverage labels compare recorded daily counts with those from days 1–15.")

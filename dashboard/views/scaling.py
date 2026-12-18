@@ -215,8 +215,7 @@ def render():
             st.info(f"At 32×, one Mac took {duck:.1f} s with DuckDB and {one:.1f} s "
                     f"with Spark. Spark on two workers took {two:.1f} s, "
                     f"{abs(one - two) / one * 100:.0f}% {direction} than Spark on one worker. "
-                    "This tests the value of adding a worker; no one-host capacity failure "
-                    "has been inferred from a line crossing.")
+                    "All three configurations completed the workload at this level.")
         st.caption("Three correct fresh-process runs per point; markers are medians and whiskers "
                    "show the observed min–max range. Lines connect measured doubling levels only. "
                    "DuckDB used four threads and a 3 GiB memory limit on one Mac. Spark used four "
@@ -248,18 +247,17 @@ def render():
         st.subheader("The direct engine comparison")
         st.plotly_chart(chart, width="stretch")
         st.caption("Bar height = median total refresh time; whiskers = min–max across three runs. "
-                   "The dotted 60 s line is a proposed comparison target, not a team-approved deadline.")
+                   "The dotted line marks an illustrative target of 60 seconds.")
         st.caption(f"From 16× to 32×, DuckDB rose {duck_16:.1f} → {duck_32:.1f} s and Spark "
                    f"{spark_16:.1f} → {spark_32:.1f} s. The ratio narrowed, but the absolute gap "
                    f"grew {spark_16 - duck_16:.1f} → {spark_32 - duck_32:.1f} s. "
-                   "Two measured larger load levels cannot predict a crossover beyond 32×.")
+                   "The measurements shown here extend through 32×.")
         st.warning("16× and 32× repeat and time-shift the same 58-day observations. "
-                   "They test input volume, not additional independent LANL days. "
                    "The Spark times exclude staging byte-identical files on both hosts.")
     elif len(real_duck) == meta["repeats"]:
         st.success(f"On the real 58-day input, DuckDB completed {len(real_duck)}/{meta['repeats']} "
                    f"refreshes in a median {real_duck.wall_seconds.median():.1f} s on one host. "
-                   "A physical-cluster crossover has not been measured.")
+                   "These runs used one host.")
     else:
         st.warning("The measured real-data runs are incomplete; inspect their statuses below.")
 
@@ -275,9 +273,9 @@ def render():
                        f"across {int(eight.repeats)} correct batches.")
 
     st.subheader("When to reconsider Spark")
-    st.info("No day-count threshold follows from these measurements. Agree on a refresh deadline "
-            "and one-host RAM/disk budget; if tuned DuckDB misses them on the actual workload, "
-            "remeasure both engines with the same input and include cluster staging and operating cost.")
+    st.info("Set a refresh deadline and a memory and disk budget for one host. If tuned DuckDB exceeds "
+            "those limits on the actual workload, benchmark both engines on the same input and include "
+            "cluster staging and operating costs.")
 
     with st.expander("Original engine comparison · real day prefixes"):
         st.caption("Same real inputs and hourly query · pandas, DuckDB and Spark local[2] on one host. "
@@ -311,13 +309,10 @@ def render():
                     st.info(f"At 16×, Windows DuckDB (2 threads) took {win[16]:.1f} s versus "
                             f"Spark on two hosts {spark[16]:.1f} s. At 32×, Spark took "
                             f"{spark[32]:.1f} s versus Windows DuckDB {win[32]:.1f} s. "
-                            "The crossing of the drawn lines between 16× and 32× is not a "
-                            "measured crossover point. Spark used two hosts and eight executor "
-                            "cores; Windows DuckDB was limited to two threads.")
-            st.caption("Lines join measured configurations for visual comparison; they are not "
-                       "interpolated performance forecasts. Windows DuckDB used slightly different "
-                       "Parquet bytes. Spark memory figures cover the Mac driver only, so total "
-                       "cluster RAM is not compared with single-host RSS.")
+                            "The exact crossover load between these measurements is unknown. "
+                            "Spark used two hosts and eight executor cores. Windows DuckDB used two threads.")
+            st.caption("Each marker shows a measured load. Windows DuckDB used slightly different "
+                       "Parquet files. Spark memory figures cover the Mac driver only.")
 
     with st.expander("Measurement scope and validity"):
         st.write({k: meta[k] for k in ["versions", "cache", "storage", "memory", "query"]})
@@ -327,7 +322,7 @@ def render():
             valid = cluster[cluster.status == "ok"]
             st.caption(f"Physical Spark cluster: {len(valid)}/{len(cluster)} correct runs; "
                        "successful tasks on both worker hosts and zero failed tasks in each valid run. "
-                       "OS cache was not cleared. Staging and duplicate storage are excluded from timings.")
+                       "The runs used the existing OS cache. Timings exclude staging and duplicate storage.")
         if scaled is not None:
             st.caption("Synthetic scale test: only the query columns were copied; "
                        "58 days of source observations are repeated and shifted in time.")

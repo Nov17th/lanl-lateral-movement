@@ -44,25 +44,26 @@ def main():
     if (args.data / "three_config_results.parquet").is_file():
         figures["v9-three-config-trend"], _ = three_config_chart(
             pd.read_parquet(args.data / "three_config_results.parquet"))
-    notes = "LANL relative time; descriptive reference band, not an attack score. Flows: full days 1–15, partial 16–23."
+    notes = ("Time is relative to the start of the LANL dataset. The reference band shows past variation. "
+             "Flow coverage is higher on days 1–15 and partial on days 16–23.")
     for name, figure in figures.items():
         detail = notes
         if name == "v9-engine-choice":
             detail = ("Decision: keep DuckDB on one Mac for the measured hourly query. "
-                      "Bars are median seconds over three correct runs; whiskers are the observed min–max, "
-                      "not confidence intervals. 16× and 32× repeat and time-shift the same 58-day data. "
-                      "The proposed 60-second line is not a team-approved deadline. Spark timings exclude "
+                      "Bars show the median runtime over three correct runs. Whiskers span the fastest and "
+                      "slowest runs. 16× and 32× repeat and time-shift the same 58-day data. "
+                      "The dotted line marks an illustrative target of 60 seconds. Spark timings exclude "
                       "staging byte-identical input on both hosts.")
         elif name == "v9-three-config-trend":
             detail = ("DuckDB on one Mac, Spark Standalone on one Mac worker, and Spark Standalone "
                       "on Mac and Windows workers. Each point is the median of three correct runs; "
-                      "whiskers show min–max. Lines join measured doubling levels, not forecasts. "
+                      "whiskers show min–max. Lines connect the measured doubling levels. "
                       "Inputs repeat and time-shift the same 58-day observations. Spark timings "
                       "exclude staging the mirrored data; see three_config_metadata.json.")
         elif name == "v9-concurrent-refreshes":
             detail = ("Real 58-day input; x is the number of DuckDB refreshes started together and y is "
                       "completion time for the entire batch. Each point is the median of three correct batches; "
-                      "whiskers show their min–max. This is one-host read demand, not a production user load.")
+                      "whiskers show their min–max. The benchmark measures concurrent reads on one host.")
         elif name.startswith("v9"):
             outcomes = [f"{engine} day {day}: {(group.status == 'ok').sum()}/{len(group)} completed"
                         for (engine, day), group in runs.groupby(["engine", "days"])]
