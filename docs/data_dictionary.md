@@ -73,6 +73,9 @@ All numbers below were computed from the converted Parquet data (raw), from the 
 `CachedInteractive`, `?` (147,250,039 raw rows), `N/A` (clean layer only, 68,000,220 rows). `Service` and `Batch` are
 usually not people.
 
+For the exact text-to-Windows-ID reference and contextual `?`/`N/A` handling,
+see [TV2's logon-type lookup](reference-lookups.md#logon-type).
+
 ## flows: one network flow (5 columns of traffic plus keys, 10 columns)
 
 | Column | Type | Meaning | Values / example |
@@ -89,6 +92,11 @@ usually not people.
 | `day` | BIGINT | Day | `1` |
 
 Ports are text because of the `N<k>` values. SMB is port 445 and 139, RPC is port 135, LDAP is 389.
+
+For protocol-aware candidate service names, use [TV2's port reference](reference-lookups.md#port-lookup).
+Keep anonymized tokens unchanged; a registered port name does not establish
+the actual application. The storage locations, owners and lineage are indexed
+in the [data catalog](data_catalog.md).
 
 ## dns: one name lookup (4 columns)
 
@@ -247,7 +255,11 @@ flows only). The role uses all 58 days; treat it as a hint for reading alerts, n
 - Raw is read-only.
 - `flows`, `dns`, `proc` and `redteam` have no separate clean copy: they contain no `?` and no NULL, so clean equals raw.
   Read them from the raw folders.
-- Storage: local Parquet today. The shared HDFS store (TV2) is not available yet; update the path column when it is.
+- Storage: the shared TV2 HDFS store is available on its storage laptop (checked 2026-12-10).
+  Prefix raw paths with `/lanl/raw/`; clean auth is `/lanl/clean/auth/day=N/`.
+  Clean flows/dns/proc/redteam use their raw HDFS paths, without a separate copy.
+  Curated stays as local Parquet for analysis/dashboard use. HDFS URIs inside Docker
+  start with `hdfs://namenode:9000`; see [the shared-store workflow](hdfs.md#shared-store-workflow).
 - Per-day row counts: `reports/clean/auth_clean_by_day.csv` (auth), `reports/curated/curated_by_day.csv` (curated), `reports/data_check/coverage_by_day.csv` (auth, flows, dns),
   `reports/data_check/proc_coverage_by_day.csv` (proc).
 

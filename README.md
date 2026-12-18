@@ -1,7 +1,7 @@
 # Detecting lateral movement in the LANL dataset
 
-This repo holds the data checks run before the project started, the clean and curated layers, the Q4 spread tree
-and the dashboard views merged so far, with the reports from their runs.
+This repo holds the dataset checks, the clean and curated data pipelines, the local HDFS cluster
+and verified import tooling, the Q4 spread tree, and the dashboard and reports.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -10,6 +10,24 @@ How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md
 [Comprehensive, Multi-Source Cyber-Security Events](https://csr.lanl.gov/data/cyber1/) from Los Alamos
 National Laboratory: 58 days of auth, flows, DNS, process and red team logs, released under CC0.
 Request access through the form on that page. The data is not stored in this repo.
+
+## Data catalog
+
+See the [table catalog and lineage](docs/data_catalog.md) for counts, keys,
+owners and storage paths; the [CSV catalog](docs/data_catalog.csv) is machine-readable.
+
+For TV2's local Python environment, external data paths and Docker/ARM64 setup,
+see [docs/tv2-setup.md](docs/tv2-setup.md).
+
+## HDFS
+
+The local cluster has one NameNode, three DataNodes and replication 2. Start it with
+`./infra/hdfs up -d --wait --wait-timeout 120`, then open the NameNode UI at
+[localhost:9870](http://localhost:9870/).
+See [docs/hdfs.md](docs/hdfs.md) for data import, checksum verification and shutdown commands.
+The [HDFS runbook](docs/hdfs.md#shared-store-workflow) explains how the team uses the shared store.
+The [TV2 b1 report](reports/hdfs/tv2-b1.md) records the verified raw and clean import.
+The [TV2 b2 report](reports/hdfs/tv2-b2.md) verifies reads during a one-DataNode outage and recovery.
 
 ## Setup
 
@@ -25,6 +43,11 @@ For the dashboard, also install `requirements-dashboard.txt` and run `python -m 
 from the repository root. V2 and V4 read Parquet from `LANL_OUT`, or `data/` if it is unset; V5 needs `LANL_OUT`
 (see Spread tree below). The example and integration rehearsal use synthetic data, and a view not integrated yet
 shows a placeholder.
+
+V1 and V9 read the TV2 aggregates from `<LANL_OUT>/curated/tv2/` or `<LANL_CURATED>/tv2/`.
+See [TV2 analysis and data preparation](docs/tv2-analysis.md). Open the sidebar in V1 to select a metric
+and start day. V1 follows the shared clock and reveals hourly totals as each hour ends.
+V9 shows the stored benchmark results across input sizes.
 
 The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
 that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
@@ -76,7 +99,7 @@ python checks/lanl_spread_check.py --out <out>
 
 ## Building the clean and curated layers
 
-The clean layer keeps successful logons of people from raw auth, marks `?` as N/A where the field does not apply,
+The clean layer keeps successful authentication events of people from raw auth, marks `?` as N/A where the field does not apply,
 merges truncated authentication types and drops duplicate rows (`pipeline/clean/`). The curated layer builds the
 edge, host-day, user and host tables from the clean `LogOn` events and the raw flows (`pipeline/curated/`).
 
@@ -129,11 +152,10 @@ analysis/    features, scoring, spread tree, evaluation
 dashboard/   Streamlit app, one module per view
 tests/       unit tests, run from the repo root with python -m unittest discover -s tests
 infra/       docker-compose for the HDFS cluster
+references/  static IANA and Windows lookup tables for integration
 docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
 ```
-
-`infra/` is created when its first file goes in.
 
 ## Reports
 
