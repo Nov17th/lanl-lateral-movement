@@ -1,7 +1,7 @@
 # Detecting lateral movement in the LANL dataset
 
-This repo holds the data pipeline, analysis and dashboard code. For now it contains the scripts
-that check whether the LANL dataset fits the project, and the reports from running them on the full data.
+This repo holds the data checks run before the project started, the clean and curated layers, the Q4 spread tree
+and the dashboard views merged so far, with the reports from their runs.
 
 How the team works on the repo (setup, branches, commits) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -20,6 +20,27 @@ conda create -n lanl python=3.11
 conda activate lanl
 pip install -r requirements.txt
 ```
+
+For the dashboard, also install `requirements-dashboard.txt` and run `python -m streamlit run dashboard/app.py`
+from the repository root. V2 and V4 read Parquet from `LANL_OUT`, or `data/` if it is unset; V5 needs `LANL_OUT`
+(see Spread tree below). The example and integration rehearsal use synthetic data, and a view not integrated yet
+shows a placeholder.
+
+The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
+that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
+V4 marks first observed remote visits using the curated edge table; local logons are shown separately.
+
+## Adding a dashboard view
+
+1. Create a module under `dashboard/views/` with a `render()` function that draws the view; draw nothing at import
+   time. `dashboard/views/example.py` is a small example.
+2. Import it in `dashboard/app.py` and put `your_module.render` in place of its `None` in `VIEWS`. Leave
+   `st.set_page_config` to the shell.
+3. Style Plotly charts with `dashboard.style.style_figure(figure)`. Shared colors and layout are in
+   `dashboard/style.py`, the theme in `.streamlit/config.toml`.
+4. Handle missing and empty data explicitly, and do not treat missing coverage as zero. Give widgets unique keys.
+5. Run the app from the repository root and check the view, its labels and its empty and error states. Agree the
+   view's data and interface with TV5, who owns the dashboard, before wiring it in.
 
 ## Running the checks
 
@@ -61,30 +82,65 @@ edge, host-day, user and host tables from the clean `LogOn` events and the raw f
 
 ```
 python pipeline/run_clean_auth.py --out <out> --memory-limit 14GB --stats reports/clean/auth_clean_by_day.csv
+python pipeline/check_clean.py    --out <out>
 python pipeline/run_curated.py    --out <out> --memory-limit 14GB --stats reports/curated/curated_by_day.csv
 python pipeline/check_curated.py  --out <out>
+python pipeline/run_quality.py    --out <out> --memory-limit 14GB
+python pipeline/check_quality.py  --out <out>
+python pipeline/run_q5.py         --out <out> --memory-limit 14GB
+python pipeline/check_q5.py       --out <out>
+python pipeline/run_review.py     --out <out> --memory-limit 14GB
+python pipeline/check_review.py   --out <out>
 ```
 
-They write `<out>/clean/auth/` and `<out>/curated/`. Tables and columns are described in
+They write `<out>/clean/auth/` and `<out>/curated/`. `run_quality.py` measures every source and writes small CSV files of
+counts to `reports/quality/` (the data of dashboard view V8); it changes nothing in `<out>`. `run_q5.py` ranks the SMB/RPC fan-out of source hosts (days 1-23) and compares red team, alert
+and ordinary hosts (`reports/q5/`, explained in [docs/q5_fanout.md](docs/q5_fanout.md)); it writes `<out>/q5/`. `run_review.py` answers the checklist questions for the shared alerts and the unlabelled logons of C17693 ([docs/review_c17693.md](docs/review_c17693.md); needs the TV4 top-50 table); it writes `<out>/tv3/` and counts to `reports/review/`. Tables and columns are described in
 [docs/data_dictionary.md](docs/data_dictionary.md). Failed logons are not in the clean layer; read them from raw
-auth if needed.
+auth (filter in the data dictionary). Each check script prints PASS/FAIL per check and exits with 1 on a failure.
+
+## Spread tree (Q4)
+
+`analysis/spread.py` starts from a suspected host or account at a given time and follows remote logons of people
+forward: every logon from the seed, then only new edges (an account's first remote logon to a host) within 24 hours
+after a host is reached. Each host is reached once, at the earliest time a path gets there, so the tree known at a
+moment is the final tree cut at that moment. The tree starts 24 hours before the seed's time, because the flagged
+step is often not the first move. The rules are in the script header, and the reason for each parameter is beside it.
+
+```
+python analysis/spread.py --out <out> --memory-limit 14GB
+python -m unittest tests.test_spread
+```
+
+The first run builds `<out>/analysis/spread/remote_logon.parquet` from the clean layer. By default there is one tree
+per red team source host, starting 24 hours before its first labelled step; `--seeds` takes a CSV of other seeds.
+Trees are written to `<out>/analysis/spread/` and stay outside the repo.
+
+View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
+in V3 or for a host or account typed in, with the hosts to check first, a time strip of hosts reached and the
+accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
 
 ## Layout
 
 ```
 checks/      data checks run before the project started (done)
 pipeline/    cleaning, integration, loading into HDFS
-analysis/    features, scoring, spread graph, evaluation
+analysis/    features, scoring, spread tree, evaluation
 dashboard/   Streamlit app, one module per view
+tests/       unit tests, run from the repo root with python -m unittest discover -s tests
 infra/       docker-compose for the HDFS cluster
 docs/        data dictionary, glossary, alert review checklist
 reports/     outputs worth keeping, never raw data
 ```
 
-Folders other than `checks/`, `docs/`, `pipeline/` and `reports/` are created when their first file goes in.
+`infra/` is created when its first file goes in.
 
 ## Reports
 
 `reports/data_check/` has the outputs of the runs on 19–21 Nov 2026 over all 58 days, and the spread tree
-prototype run on 9 Dec 2026.
+prototype run on 9 Dec 2026. `reports/clean/` and `reports/curated/` have the row counts per day of the clean and
+curated layer runs. `reports/q4/` has the check of Q4 against the red team labels (`analysis/evaluate_spread.py`):
+how the labelled steps match auth, the labelled targets each tree reaches, and how high the check order puts them.
+`analysis/attack_evidence.py` adds the counts behind the ATT&CK techniques of Q4 (`reports/q4/attack_*.csv`): the kind
+of account, the authentication fields and the flows of the red team steps.
 The findings are summarised as rounds 1–10 of the iteration log in the project plan.

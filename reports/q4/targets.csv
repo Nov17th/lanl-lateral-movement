@@ -1,0 +1,5 @@
+tree,hosts_reached,targets,found,missed,missed_all_steps_to_another_host,of_which_that_host_in_tree
+C17693,415,296,290,6,6,6
+C22409,14,3,3,0,0,0
+C19932,20,8,8,0,0,0
+C18025,10,1,1,0,0,0

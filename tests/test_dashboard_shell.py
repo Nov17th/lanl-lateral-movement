@@ -1,0 +1,29 @@
+"""Exercise navigation and shared clock controls in the dashboard shell."""
+
+import unittest
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+
+class DashboardShellTests(unittest.TestCase):
+    def test_navigation_and_clock_settings(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py"), default_timeout=30).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.sidebar.radio), 0)
+        self.assertEqual(app.session_state["clock_value"], 0)
+
+        app.selectbox(key="clock_day").set_value(2).run()
+        app.number_input(key="clock_hour").set_value(6).run()
+        self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
+        app.radio(key="dashboard_view").set_value("V4").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
+        app.button(key="clock_toggle").click().run()
+        self.assertTrue(app.session_state["clock_playing"])
+        app.button(key="clock_toggle").click().run()
+        self.assertFalse(app.session_state["clock_playing"])
+
+
+if __name__ == "__main__":
+    unittest.main()
