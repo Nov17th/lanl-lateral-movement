@@ -9,12 +9,19 @@ from dashboard.views import (
     data_quality,
     entity_profile,
     example,
+    host_groups,
     integration_rehearsal,
     network_rhythm,
     scaling,
     spread_graph,
     threshold_selection,
 )
+from dashboard.ml_overlay import load_ml_curves
+
+
+def threshold_selection_with_ml() -> None:
+    """V7 with TV6's Isolation Forest lines once their curves file exists."""
+    threshold_selection.render(extra_curves=load_ml_curves())
 
 
 VIEWS = {
@@ -25,8 +32,8 @@ VIEWS = {
     "V3 · Alert queue": alert_queue.render,
     "V4 · Entity profile": entity_profile.render,
     "V5 · Spread graph": spread_graph.render,
-    "V6 · Host clusters (optional)": None,
-    "V7 · Threshold selection": threshold_selection.render,
+    "V6 · Host clusters (optional)": host_groups.render,
+    "V7 · Threshold selection": threshold_selection_with_ml,
     "V8 · Data quality": data_quality.render,
     "V9 · Scaling": scaling.render,
 }

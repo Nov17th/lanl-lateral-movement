@@ -1,0 +1,255 @@
+"""Process activity on one host for the V4 process tab. No Streamlit in this module.
+
+Every query stops at the dashboard's clock (`now`): a period runs from t_lo to t_hi <= now, a logon counts as
+followed by a new process only once its 10-minute window has ended by now, and the number of hosts that ran a process
+counts hosts up to now. Nothing after now is read.
+
+Reads from the team's data folder, as V2 and V4 do (tv6_root: LANL_OUT, or data/ when unset; LANL_DATA overrides it):
+  <root>/clean/proc/day=N/data_0.parquet          one row per process Start
+  <root>/curated/tv6/proc_new_flags.parquet       first start, host age, 24 h spread per (host, process)
+  <root>/curated/tv6/logon_proc/day=N/...         logons with what started after them
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+
+DAY = 86400
+# Parameters and where they come from. None was picked from the red team labels.
+# A process within 10 min after a logon: question 8 of the team's alert review checklist (docs/review_checklist.md).
+WINDOW_S = 600              # pipeline/run_logon_proc.py --window
+# A host's first days of proc data are mostly "new" processes; from the data alone, before any label was read:
+# 100% of a host's active (host, process) pairs are new on its first day, 19% on its second, 11% on its third, 6% on
+# its fourth, within the 1-12% a day seen later (reports/tv6/clean_proc, warmup_by_host_age.csv).
+WARMUP_DAYS = 3             # pipeline/run_logon_proc.py --warmup-days
+# A fleet-wide rollout: a process that becomes new on >= 100 hosts. Set as a round number when cleaning proc, which
+# reads no labels (reports/tv6/clean_proc K30). The labels were compared with 10/50/100/500 only later
+# (reports/tv6/logon_proc) and did not change it. Only a display default: the attacker's own tools can spread too.
+SPREAD_K = 100
+SPREAD_COLUMNS = {10: "n_new_lt10_10m", 50: "n_new_lt50_10m", 100: "n_new_lt100_10m", 500: "n_new_lt500_10m"}
+
+CATEGORY_LABELS = {
+    "local": "New here, not widespread",
+    "widespread": "New here, but widespread (likely rollout)",
+    "warmup": "New here during host warm-up",
+}
+
+REQUIRED = {
+    "proc_clean": Path("clean/proc"),
+    "proc_new_flags": Path("curated/tv6/proc_new_flags.parquet"),
+    "logon_proc": Path("curated/tv6/logon_proc"),
+}
+
+
+def tv6_root() -> Path:
+    """The folder holding clean/proc and curated/tv6: the team's data folder, found as V2 and V4 find it
+    (dashboard/lanl_data.py: LANL_OUT, or data/ when unset), so TV6's tables sit next to TV3's clean/ and curated/.
+    LANL_DATA, when set, points to a separate copy of TV6's tables instead."""
+    value = os.environ.get("LANL_DATA") or os.environ.get("LANL_OUT") or "data"
+    return Path(value).expanduser().resolve()
+
+
+def missing_inputs(root: Path) -> list[str]:
+    return [str(rel) for rel in REQUIRED.values() if not (root / rel).exists()]
+
+
+def day_of(seconds: int) -> int:
+    """LANL relative second -> relative day (day 1 holds seconds 1..86400)."""
+    return (int(seconds) - 1) // DAY + 1
+
+
+def at(seconds: int) -> str:
+    """LANL relative second -> 'day N hh:mm' (relative day and time, not a calendar date)."""
+    s = int(seconds) - 1
+    return f"day {s // DAY + 1} {s % DAY // 3600:02d}:{s % 3600 // 60:02d}"
+
+
+def relative_clock(seconds: pd.Series) -> pd.DataFrame:
+    """LANL relative seconds -> relative day and hh:mm:ss within that day (not wall-clock time)."""
+    s = seconds.astype("int64")
+    day = (s - 1) // DAY + 1
+    sec = (s - 1) % DAY
+    clock = (sec // 3600).map("{:02d}".format) + ":" + (sec % 3600 // 60).map("{:02d}".format) \
+        + ":" + (sec % 60).map("{:02d}".format)
+    return pd.DataFrame({"day": day, "clock": clock})
+
+
+@dataclass
+class HostActivity:
+    host: str
+    t_lo: int                   # first second of the period
+    t_hi: int                   # last second of the period, never after now
+    now: int                    # the dashboard's clock: everything up to this second is known
+    days_with_proc: list[int]   # days of the period on which the host has at least one Start
+    n_starts: int               # all process Starts in the period
+    n_procs: int                # distinct processes started in the period
+    n_logons_in: int            # remote human logons into the host in the period
+    n_logons_done: int          # of those, logons whose 10-min window has ended by now
+    new_starts: pd.DataFrame    # first-ever Starts of a process on this host, with category and preceding logon
+    logons_new: pd.DataFrame    # logons followed within WINDOW_S by a process new to this host (window ended by now)
+
+    @property
+    def start_day(self) -> int:
+        return day_of(self.t_lo)
+
+    @property
+    def end_day(self) -> int:
+        return day_of(self.t_hi)
+
+
+class ProcessStore:
+    """Read-only access to the proc tables. One DuckDB connection; each call uses its own cursor."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        missing = missing_inputs(self.root)
+        if missing:
+            raise FileNotFoundError(f"missing under {self.root}: {', '.join(missing)}")
+        self.con = duckdb.connect()
+        for name, rel in REQUIRED.items():
+            path = self.root / rel
+            if path.is_dir():
+                src = f"read_parquet('{_sql_path(path / 'day=*' / 'data_0.parquet')}', hive_partitioning=true)"
+            else:
+                src = f"read_parquet('{_sql_path(path)}')"
+            self.con.execute(f"CREATE VIEW {name} AS SELECT * FROM {src}")
+
+    def _cur(self):
+        return self.con.cursor()
+
+    def hosts(self) -> list[str]:
+        rows = self._cur().execute(
+            "SELECT DISTINCT comp FROM proc_new_flags ORDER BY length(comp), comp").fetchall()
+        return [r[0] for r in rows]
+
+    def day_range(self) -> tuple[int, int]:
+        lo, hi = self._cur().execute("SELECT min(day), max(day) FROM proc_clean").fetchall()[0]
+        return int(lo), int(hi)
+
+    def host_activity(self, host: str, t_lo: int, t_hi: int, now: int | None = None, window_s: int = WINDOW_S,
+                      warmup_days: int = WARMUP_DAYS, spread_k: int = SPREAD_K) -> HostActivity:
+        """What the host started from t_lo to t_hi (LANL seconds, both included), as known at now (default t_hi)."""
+        t_lo, t_hi = int(t_lo), int(t_hi)
+        now = t_hi if now is None else int(now)
+        if t_lo < 1 or t_hi < t_lo:
+            raise ValueError("invalid period")
+        if t_hi > now:
+            raise ValueError("the period ends after now: nothing after the clock is known")
+        if spread_k not in SPREAD_COLUMNS:
+            raise ValueError(f"spread_k must be one of {sorted(SPREAD_COLUMNS)} (columns stored in logon_proc)")
+        d_lo, d_hi = day_of(t_lo), day_of(t_hi)
+        period = [host, d_lo, d_hi, t_lo, t_hi]
+        in_period = "comp = ? AND day BETWEEN ? AND ? AND time BETWEEN ? AND ?"
+        cur = self._cur()
+        per_day = cur.execute(
+            f"SELECT day, count(*) FROM proc_clean WHERE {in_period} GROUP BY day ORDER BY day", period).fetchall()
+        n_procs = cur.execute(f"SELECT count(DISTINCT proc) FROM proc_clean WHERE {in_period}", period).fetchall()[0][0]
+        n_logons_in, n_logons_done = cur.execute(
+            f"SELECT count(*), count(*) FILTER (WHERE time + {int(window_s)} <= {now}) FROM logon_proc "
+            f"WHERE {in_period.replace('comp', 'dst_comp', 1)}", period).fetchall()[0]
+
+        # first-ever Starts of a process on this host; several accounts in the same second are merged.
+        # hosts_by_now: hosts that had started the process by now (proc_new_flags holds each host's first start).
+        new = cur.execute(f"""
+            WITH s AS (
+                SELECT p.time, p.proc,
+                       string_agg(DISTINCT p."user", ', ' ORDER BY p."user") AS accounts,
+                       any_value(f.host_age_days) AS host_age_days,
+                       any_value(f.n_hosts_new_24h) AS n_hosts_new_24h
+                FROM proc_clean p
+                JOIN proc_new_flags f ON f.comp = p.comp AND f.proc = p.proc AND f.first_time = p.time
+                WHERE p.comp = ? AND p.day BETWEEN ? AND ? AND p.time BETWEEN ? AND ?
+                GROUP BY p.time, p.proc),
+            r AS (
+                SELECT proc, count(*) AS hosts_by_now FROM proc_new_flags
+                WHERE first_time <= {now} AND proc IN (SELECT proc FROM s) GROUP BY proc),
+            l_raw AS (
+                SELECT time, src_user, src_comp FROM logon_proc
+                WHERE dst_comp = ? AND day BETWEEN ? AND ? AND time <= ?),
+            l AS (
+                SELECT time, string_agg(DISTINCT src_user, ', ' ORDER BY src_user) AS logon_users,
+                       string_agg(DISTINCT src_comp, ', ' ORDER BY src_comp) AS logon_sources
+                FROM l_raw GROUP BY time),
+            last_logon AS (
+                SELECT s.time, s.proc, l.time AS logon_time, l.logon_users, l.logon_sources
+                FROM s ASOF LEFT JOIN l ON s.time >= l.time),
+            n_before AS (
+                SELECT s.time, s.proc, count(l_raw.time) AS n_logons_before
+                FROM s LEFT JOIN l_raw ON l_raw.time BETWEEN s.time - {int(window_s)} AND s.time
+                GROUP BY s.time, s.proc)
+            SELECT s.time, s.proc, s.accounts, s.host_age_days, s.n_hosts_new_24h,
+                   r.hosts_by_now,
+                   CASE WHEN s.host_age_days < {int(warmup_days)} THEN 'warmup'
+                        WHEN s.n_hosts_new_24h >= {int(spread_k)} THEN 'widespread'
+                        ELSE 'local' END AS category,
+                   CASE WHEN s.time - ll.logon_time <= {int(window_s)} THEN ll.logon_time END AS logon_time,
+                   CASE WHEN s.time - ll.logon_time <= {int(window_s)} THEN ll.logon_users END AS logon_users,
+                   CASE WHEN s.time - ll.logon_time <= {int(window_s)} THEN ll.logon_sources END AS logon_sources,
+                   nb.n_logons_before
+            FROM s
+            JOIN r ON r.proc = s.proc
+            JOIN last_logon ll ON ll.time = s.time AND ll.proc = s.proc
+            JOIN n_before nb ON nb.time = s.time AND nb.proc = s.proc
+            ORDER BY s.time, s.proc""",
+            [*period, host, d_lo - 1, d_hi, t_hi]).df()
+        new["secs_after_logon"] = (new["time"] - new["logon_time"]).astype("Int64")
+        new = pd.concat([new, relative_clock(new["time"])], axis=1) if len(new) else \
+            new.assign(day=pd.Series(dtype="int64"), clock=pd.Series(dtype="object"))
+
+        col = SPREAD_COLUMNS[spread_k]
+        logons = cur.execute(f"""
+            SELECT time, src_user, src_comp, n_new_mature_10m, {col} AS n_new_local_10m
+            FROM logon_proc
+            WHERE dst_comp = ? AND day BETWEEN ? AND ? AND time BETWEEN ? AND ?
+              AND time + {int(window_s)} <= {now} AND n_new_mature_10m > 0
+            ORDER BY time, src_user, src_comp""", period).df()
+        logons = pd.concat([logons, relative_clock(logons["time"])], axis=1) if len(logons) else \
+            logons.assign(day=pd.Series(dtype="int64"), clock=pd.Series(dtype="object"))
+
+        return HostActivity(
+            host=host, t_lo=t_lo, t_hi=t_hi, now=now,
+            days_with_proc=[int(d) for d, _ in per_day],
+            n_starts=int(sum(n for _, n in per_day)), n_procs=int(n_procs),
+            n_logons_in=int(n_logons_in), n_logons_done=int(n_logons_done),
+            new_starts=new, logons_new=logons)
+
+    def user_destinations(self, user: str, t_lo: int, t_hi: int, now: int | None = None) -> pd.DataFrame:
+        """Hosts the account logged on to remotely from t_lo to t_hi (LANL seconds, both included), as known at now
+        (default t_hi): most logons followed by a new process first, counting only logons whose 10-min window has
+        ended by now. A user profile (V4) or a user alert (V3) names an account, not a host: these are its hosts."""
+        t_lo, t_hi = int(t_lo), int(t_hi)
+        now = t_hi if now is None else int(now)
+        if t_hi > now:
+            raise ValueError("the period ends after now: nothing after the clock is known")
+        return self._cur().execute(f"""
+            SELECT dst_comp, count(*) AS n_logons,
+                   count(*) FILTER (WHERE n_new_mature_10m > 0 AND time + {WINDOW_S} <= {now}) AS n_logons_new,
+                   min(time) AS first_time
+            FROM logon_proc
+            WHERE day BETWEEN ? AND ? AND src_user = ? AND time BETWEEN ? AND ?
+            GROUP BY dst_comp
+            ORDER BY n_logons_new DESC, n_logons DESC, length(dst_comp), dst_comp""",
+            [day_of(t_lo), day_of(t_hi), user, t_lo, t_hi]).df()
+
+
+def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_seconds: int):
+    """V3 hand-off (InvestigationContext fields) -> (host or None, host options, relative day).
+
+    A host alert opens that host. A user alert opens the host the account reached in that hour with the
+    most logons followed by a new process; the other hosts it reached that hour are the options."""
+    day = day_of(time_seconds)
+    if entity_type == "host":
+        return entity_id, [entity_id], day
+    if entity_type == "user":   # the alert's hour, as known when it ends and the alert is raised
+        hour_lo = (int(time_seconds) - 1) // 3600 * 3600 + 1
+        hosts = store.user_destinations(entity_id, hour_lo, hour_lo + 3599)["dst_comp"].tolist()
+        return (hosts[0] if hosts else None), hosts, day
+    raise ValueError("entity_type must be 'user' or 'host'")
+
+
+def _sql_path(path: Path) -> str:
+    return str(path).replace("\\", "/").replace("'", "''")

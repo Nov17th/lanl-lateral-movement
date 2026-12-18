@@ -1,0 +1,55 @@
+{
+ "script": "analysis/evaluate_ml.py",
+ "finished_utc": "2026-12-18T09:41:46Z",
+ "runtime_s": 8.9,
+ "versions": {
+  "python": "3.11.14",
+  "pandas": "3.1.1",
+  "numpy": "2.4.6"
+ },
+ "scoring_code": {
+  "commit": "82efc2e50bd1114f8abd49e5e8ee24a479a40155",
+  "evaluate_q6_sha256": "2d6afc8377d96cb7498ef05ef770e2b6af660f1f5aabf8bd6534db9e0eea6cf3",
+  "alerting_sha256": "2ea2668155a65eba2527528ba2e90b45357c6cfbaf650e9d013c47aa9afd938b"
+ },
+ "params": {
+  "if_min_score": 0.0,
+  "zscore_min_score": 1.0,
+  "diagnostic_budget": 20,
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "main_seed": 0
+ },
+ "inputs": {
+  "if_user_day.parquet": "68b7bec49c4adef94caace5c68d31bb7bbb73a051f028379cce1d460bbdc6c20",
+  "if_user_hour.parquet": "9657193227ca18236f34f14cb21a58943ad944dcdfe1d0c32257c8f82988e247",
+  "if_user_hour_seeds.parquet": "154faa6a640829b05fafb72203766858364f6132cdf93d4e6e2bb3efad1aeeb6",
+  "alerts_user_day.parquet": "c72baf8e6965adde16d436a89fc0b0a6c29a0c7848e873601b2dc4d55ab40e99",
+  "alerts_user_hour.parquet": "9ed4235b70d41ec440d9495c18f326e9b13974640f0e4db1746a5d7c58355a63",
+  "alerts_user_day_post_review.parquet": "84964013abc0d2db057eea9d154b310beb5054d7f89f3296b0a511338b654b68",
+  "alerts_user_hour_post_review.parquet": "c1b6213cc5d828b7f184c487b6b702bb8a6a3e7aec941438a3a39e3457bceffa",
+  "eval_q6_curves.parquet": "7e63a97bfcce6b4bde3e14fafab3f10f691d0fc5a2a322a653c43a9c7d70b5f4",
+  "eval_q6_summary.json": "ef4f8ab666a861fdbb0690cc5ff7d516662d6f8f501edfa0cd81eb2ad4bf0b9b"
+ },
+ "eval_days": [
+  4,
+  30
+ ],
+ "quiet_days": [
+  31,
+  58
+ ],
+ "denominators": {
+  "user_days": 175,
+  "events": 724
+ },
+ "outputs": {
+  "eval_if_curves.parquet": {
+   "rows": 264,
+   "sha256": "1e9d654ea93e47865fe8db565be2b835296fd0b1446b46fbdc61b50373d2e2c7"
+  }
+ }
+}

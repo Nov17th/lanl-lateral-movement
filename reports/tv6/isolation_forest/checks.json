@@ -1,0 +1,72 @@
+[
+ {
+  "id": "K1",
+  "check": "features_user_hour has the registry schema",
+  "status": "PASS",
+  "value": "6,384,239 rows, days 1..58, missing cols []",
+  "expect": "no missing columns"
+ },
+ {
+  "id": "K2",
+  "check": "proc features join features_user_hour 1:1 on (user_id, hour_bin)",
+  "status": "PASS",
+  "value": "features 6,384,239, proc 6,384,239, matched 6,384,239, only features 0, only proc 0",
+  "expect": "all rows matched, none left over"
+ },
+ {
+  "id": "K3",
+  "check": "same logon count per user-hour in features_user_hour (n_logon_success) and logon_proc (n_logons_remote)",
+  "status": "PASS",
+  "value": "0 user-hours differ",
+  "expect": 0
+ },
+ {
+  "id": "K4",
+  "check": "registry features have no NULL/NaN/Inf",
+  "status": "PASS",
+  "value": "none",
+  "expect": "none"
+ },
+ {
+  "id": "K5",
+  "check": "proc features NULL exactly when no logon in the hour is covered; values in range",
+  "status": "PASS",
+  "value": "uncovered user-hours 454,164 (7.11%)",
+  "expect": "share in [0,1], rarity 0..4, new-process hosts <= n_dst_hosts"
+ },
+ {
+  "id": "K6",
+  "check": "no host or user ID among model inputs",
+  "status": "PASS",
+  "value": "none",
+  "expect": "none"
+ },
+ {
+  "id": "K7",
+  "check": "every fit trained only on days d-7..d-1 before scoring day d",
+  "status": "PASS",
+  "value": "990 fits over days 4..58",
+  "expect": "all causal"
+ },
+ {
+  "id": "K8",
+  "check": "refit of if_no_ntlm_proc on day 9 with seed 0 gives identical scores",
+  "status": "PASS",
+  "value": true,
+  "expect": true
+ },
+ {
+  "id": "K9",
+  "check": "scores finite and in (0, 1] on every scored row",
+  "status": "PASS",
+  "value": "6,096,663 rows scored",
+  "expect": "6,096,663 rows (feature rows on days 4..58)"
+ },
+ {
+  "id": "K10",
+  "check": "no label column in any output",
+  "status": "PASS",
+  "value": "none",
+  "expect": "none"
+ }
+]

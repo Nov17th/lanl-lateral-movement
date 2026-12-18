@@ -39,7 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from analysis.alerting import causal_thresholds, first_alert_hour, hour_end_second  # noqa: E402
+from analysis.alerting import MIN_SCORE, causal_thresholds, first_alert_hour, hour_end_second  # noqa: E402
 from analysis.feature_spec import DAY_SECONDS, EVAL_DAYS, HOUR_SECONDS, QUIET_DAYS  # noqa: E402
 
 N_EVAL_DAYS = EVAL_DAYS[1] - EVAL_DAYS[0] + 1
@@ -136,11 +136,13 @@ def budget_curves(
     rt_first: pd.DataFrame,
     unit: str,
     run_tag: str,
+    min_score: float = MIN_SCORE,
 ) -> pd.DataFrame:
     """One row per (method, budget) under the causal per-day threshold X_d.
 
     day_df: one row per entity-day (daily max score), all days. hour_df: entity-hours with the same scores.
     threshold = median X_d over the eval days (X_d itself changes day to day).
+    min_score: floor of X_d (alerting.causal_thresholds); the default suits the z-score's hour tables.
     """
     in_eval = day_df["day"].between(*EVAL_DAYS).to_numpy()
     in_quiet = day_df["day"].between(*QUIET_DAYS).to_numpy()
@@ -153,7 +155,7 @@ def budget_curves(
 
     rows = []
     for method_name, col in methods:
-        x_tab = causal_thresholds(day_df[["day", col]], col, BUDGET_GRID)
+        x_tab = causal_thresholds(day_df[["day", col]], col, BUDGET_GRID, min_score)
         for budget in BUDGET_GRID:
             x = x_tab[budget]
             alerted = day_df[col].to_numpy() >= day_df["day"].map(x).to_numpy()

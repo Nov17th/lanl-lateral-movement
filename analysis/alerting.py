@@ -29,10 +29,13 @@ def reference_days(d: int) -> list[int]:
     return days or ([d - 1] if d > 1 else [])
 
 
-def causal_thresholds(day_scores: pd.DataFrame, score_col: str, budgets: Sequence[float]) -> pd.DataFrame:
+def causal_thresholds(
+    day_scores: pd.DataFrame, score_col: str, budgets: Sequence[float], min_score: float = MIN_SCORE
+) -> pd.DataFrame:
     """X_d per day (index) and budget (columns) from one row per entity-day holding its daily max.
 
-    Day 1 has no past day, so its threshold is +inf (no alert).
+    Day 1 has no past day, so its threshold is +inf (no alert). min_score is the floor: keep MIN_SCORE for the
+    z-score, whose hour tables stop there; a score whose hour table keeps every hour can pass its own lower floor.
     """
     by_day = {int(d): g[score_col].to_numpy(dtype=np.float64) for d, g in day_scores.groupby("day")}
     b = np.asarray(budgets, dtype=np.float64)
@@ -44,7 +47,7 @@ def causal_thresholds(day_scores: pd.DataFrame, score_col: str, budgets: Sequenc
             continue
         ref = np.sort(np.concatenate([by_day[x] for x in ref_days]))[::-1]
         k = np.clip(np.ceil(b * len(ref_days)).astype(int), 1, len(ref)) - 1
-        rows[d] = np.maximum(ref[k], MIN_SCORE)
+        rows[d] = np.maximum(ref[k], min_score)
     return pd.DataFrame.from_dict(rows, orient="index", columns=list(budgets))
 
 

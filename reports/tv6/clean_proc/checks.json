@@ -1,0 +1,282 @@
+[
+ {
+  "id": "K1",
+  "check": "raw rows",
+  "observed": 426045096,
+  "expected": 426045096,
+  "source": "report_proc.md C1",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K2",
+  "check": "raw Start rows",
+  "observed": 335842571,
+  "expected": 335842571,
+  "source": "report_proc.md C1",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K3",
+  "check": "raw End rows (dropped)",
+  "observed": 90202525,
+  "expected": 90202525,
+  "source": "report_proc.md C1",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K4",
+  "check": "raw start_end values other than Start/End",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K5",
+  "check": "clean rows = raw Start rows (nothing else dropped)",
+  "observed": 335842571,
+  "expected": 335842571,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K6",
+  "check": "days present in clean",
+  "observed": 58,
+  "expected": 58,
+  "source": "report_proc.md C1",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K7",
+  "check": "days whose raw rows differ from proc_coverage_by_day.csv",
+  "observed": 0,
+  "expected": 0,
+  "source": "proc_coverage_by_day.csv",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K8",
+  "check": "days whose clean rows differ from csv 'starts'",
+  "observed": 0,
+  "expected": 0,
+  "source": "proc_coverage_by_day.csv",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K9",
+  "check": "days whose host count differs from csv 'hosts'",
+  "observed": 0,
+  "expected": 0,
+  "source": "proc_coverage_by_day.csv",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K10",
+  "check": "hosts with any proc event (raw)",
+  "observed": 11960,
+  "expected": 11960,
+  "source": "report_proc.md C2",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K11",
+  "check": "hosts with at least one Start (clean)",
+  "observed": 11959,
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "1 host(s) have End events only"
+ },
+ {
+  "id": "K12",
+  "check": "nulls in clean",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K13",
+  "check": "'?' values in clean",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K14",
+  "check": "names not matching C<n> / P<n>",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K15",
+  "check": "acct_kind = 'other' (unclassified account)",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K16",
+  "check": "exact duplicate rows in clean",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K17",
+  "check": "rows whose time falls outside their day partition",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K18",
+  "check": "rows out of (comp, time) order inside day files",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K19",
+  "check": "Start rows by account kind",
+  "observed": {
+   "machine": 290842155,
+   "service": 10013525,
+   "user": 34986891
+  },
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "machine 86.60%, service 2.98%, user 10.42%"
+ },
+ {
+  "id": "K20",
+  "check": "machine-account starts on a host other than its own",
+  "observed": 5764266,
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "34 accounts, max 1 host(s) per account; 1.98% of machine starts; C3552$@DOM1 on C15888: 5,669,655, C3969$@DOM1 on C15306: 14,199, C1697$@DOM1 on C1971: 12,376; kept: looks like the host's own name differs from its account name"
+ },
+ {
+  "id": "K21",
+  "check": "SYSTEM starts (kept, counted as service)",
+  "observed": 0,
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": ""
+ },
+ {
+  "id": "K22",
+  "check": "host_proc rows = distinct (comp, proc) in clean",
+  "observed": 1806662,
+  "expected": 1806662,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K23",
+  "check": "host_proc sum(n_starts) = clean rows",
+  "observed": 335842571,
+  "expected": 335842571,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K24",
+  "check": "host_proc hosts = clean hosts",
+  "observed": 11959,
+  "expected": 11959,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K25",
+  "check": "host_proc rows breaking first_day/host_first_day/n_days logic",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K26",
+  "check": "proc_rarity rows = distinct proc in clean",
+  "observed": 62938,
+  "expected": 62938,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K27",
+  "check": "proc_rarity sum(n_starts) = clean rows",
+  "observed": 335842571,
+  "expected": 335842571,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K28",
+  "check": "proc_rarity sum(n_hosts) = host_proc rows",
+  "observed": 1806662,
+  "expected": 1806662,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "K29",
+  "check": "processes by number of hosts they run on",
+  "observed": {
+   "1 host": 39590,
+   "2-5": 18461,
+   "6-50": 3645,
+   "51-500": 869,
+   ">500": 373
+  },
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "1 host: 39,590 procs, 0.370% of starts; 2-5: 18,461 procs, 3.590% of starts; 6-50: 3,645 procs, 6.712% of starts; 51-500: 869 procs, 4.594% of starts; >500: 373 procs, 84.733% of starts"
+ },
+ {
+  "id": "K30",
+  "check": "new (host, proc) pairs on hosts aged >= 7 days that are same-day rollouts (proc new on >= 100 hosts that day)",
+  "observed": 450564,
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "51.7% of 871,023 such pairs; biggest days 15: 133694, 16: 28816, 23: 38879"
+ }
+]
