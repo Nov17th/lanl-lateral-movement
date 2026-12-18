@@ -65,7 +65,8 @@ All numbers below were computed from the converted Parquet data (raw), from the 
 | `Negotiate` | Uses Kerberos, falls back to NTLM | 55,047,638 | 2,470,519 |
 | `NTLM` | Older challenge-response protocol (hash based) | 49,341,300 | 11,134,505 |
 | `MICROSOFT_AUTHENTICATION_PACKAGE_V1_0` | Same family as NTLM (MSV1_0), kept separate so NTLM figures stay comparable. Raw data also holds more than ten truncated spellings of this name; the clean layer merges them into this value | 746,676 | 21,703 |
-| Rare packages | `NETWARE_AUTHENTICATION_PACKAGE_V1_0`, `Wave`, `Setuid`, `ACRONIS_RELOGON_AUTHENTICATION_PACKAGE`... | 27 to 911 each | dropped by the human filter |
+| Rare packages | `NETWARE_AUTHENTICATION_PACKAGE_V1_0`, `Wave`, `Setuid`, `ACRONIS_RELOGON_AUTHENTICATION_PACKAGE`, `CygwinLsa`, `TivoliAP` | 1 to 911 each | dropped by the human filter |
+| `N` | One value cut to a single character (1 `LogOn` row, day 15); its type cannot be recovered | 1 | becomes `?` |
 
 **`logon_type`:** `Network` (from another host, 845,706,092 raw rows), `Service`, `Unlock`, `Interactive`
 (at the keyboard), `Batch` (scheduled task), `NewCredentials`, `NetworkCleartext`, `RemoteInteractive` (RDP),
@@ -143,12 +144,20 @@ learn the answer from it; join `redteam` only when evaluating.
 | `src_comp` | VARCHAR | Host the logon started from |
 | `dst_comp` | VARCHAR | Host logged on to |
 | `is_local` | BOOLEAN | `src_comp = dst_comp` (47,998 edges, 23.5M logons); keep them out of lateral-movement counts |
-| `first_time` | BIGINT | Second of the first logon on this (user, source, destination) path. A "new edge" in this project is the first logon of a user to a host from any source: take `min(first_time)` per (`src_user`, `dst_comp`) |
+| `first_time` | BIGINT | Second of the first logon on this (user, source, destination) path. A "new edge" in this project is the first remote logon of a user to a host: take `min(first_time)` per (`src_user`, `dst_comp`) over rows with `NOT is_local` |
 | `first_day` | BIGINT | Day of `first_time` |
 | `last_day` | BIGINT | Day of the last logon |
 | `n_days` | BIGINT | Number of days with at least one logon on this edge |
 | `n_logon` | BIGINT | Number of logons (sums to 124,409,154 = all `LogOn` rows of the clean layer) |
 | `n_ntlm` | BIGINT | Of those, logons with `auth_type = NTLM` (70,220 edges have at least one); use it to report results with and without NTLM |
+
+**New edge: group first.** Counting the rows of `edge` gives about 9 times more new edges, because one row is a single
+source host. Grouped per (`src_user`, `dst_comp`) without local logons
+(`SELECT src_user, dst_comp, min(first_time) AS first_time FROM edge WHERE NOT is_local GROUP BY ALL`), the median is
+about 650 new edges per day from day 4 and about 1,100 on days 4..30, the plan's figures.
+
+**User = `src_user`.** On 1,110,301 clean `LogOn` rows `dst_user` differs from `src_user`; only 3,152 of them are remote
+logons, and every red team step has `src_user = dst_user`.
 
 `edge_day` is the same table per day (3,779,984 rows): it has `day` and `last_time` (the first and last logon of that
 day) instead of `first_day`, `last_day` and `n_days`. For "new edges per day", group by (`src_user`, `dst_comp`)
@@ -168,6 +177,18 @@ first, as above.
 Auth columns are always measured (auth has 58 days; 0 means no remote logon). The two flow columns are **NULL when
 `flow_coverage = 'none'`** (no flows that day), so "not measured" is never confused with 0. On `partial` and `sparse`
 days a 0 only means none were seen in the thin log; Q5 uses days 1..23 (`full` and `partial`).
+
+### host_day_rank: rank of the SMB/RPC fan-out of one host on one day, days 1..23 (Q5, 200,696 rows)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `day`, `host` | INTEGER, VARCHAR | Key |
+| `flow_coverage` | VARCHAR | `full` (days 1..15) or `partial` (days 16..23); other days are not ranked |
+| `n_flows_out`, `fanout_smb_rpc` | BIGINT | As in `host_day`; never NULL here |
+| `rank_all` | DOUBLE | `percent_rank` of `fanout_smb_rpc` among all hosts of the day (hosts without flows count as 0). Same as `src_fanout_rank_pct` in the TV4 alerts |
+| `rank_active` | DOUBLE | The same among hosts with `n_flows_out > 0`; NULL for the other hosts |
+
+Explained in [q5_fanout.md](q5_fanout.md). It names hosts, so it stays in `<LANL_OUT>`; `reports/q5/group_summary.csv` holds counts only.
 
 ### flow_coverage: how complete the flows are, one row per day (58 rows)
 
@@ -229,6 +250,7 @@ flows only). The role uses all 58 days; treat it as a hint for reading alerts, n
 | `edge` | curated | `curated/edge.parquet` | 435,282 | all | TV3 | same |
 | `dim_user` | curated | `curated/dim_user.parquet` | 11,442 | all | TV3 | same |
 | `dim_host` | curated | `curated/dim_host.parquet` | 15,574 | all | TV3 | same |
+| `host_day_rank` | Q5 | `q5/host_day_rank.parquet` | 200,696 | 23 (1..23) | TV3 | `pipeline/run_q5.py` |
 
 - Raw is read-only.
 - `flows`, `dns`, `proc` and `redteam` have no separate clean copy: they contain no `?` and no NULL, so clean equals raw.
@@ -248,13 +270,15 @@ Same 10 columns as raw. Four steps, one SQL file each in `pipeline/clean/`, each
 | Step | File | Rule | Rows after (58 days) |
 |---|---|---|---|
 | 0 | - | Raw | 1,051,430,459 |
-| 1 | `auth_01_filter_human.sql` | Keep `Success` only; drop machine accounts (`...$`), SYSTEM, LOCAL SERVICE, NETWORK SERVICE, ANONYMOUS LOGON and user `?` in `src_user` (same as `HUMAN_OK`) | 331,860,902 |
+| 1 | `auth_01_filter_human.sql` | Keep `Success` only; drop machine accounts (`...$`), SYSTEM, LOCAL SERVICE, NETWORK SERVICE, ANONYMOUS LOGON and user `?` in `src_user` (same as `HUMAN_OK`). Failed events of human accounts (9,831,543, of which 1,476,135 `LogOn`) stay in raw only (see below) | 331,860,902 |
 | 2 | `auth_02_na_by_event.sql` | `?` in `auth_type` / `logon_type` becomes `N/A` unless the event is `LogOn` | 331,860,902 (values change, rows do not) |
 | 3 | `auth_03_merge_auth_type.sql` | Merge truncated `MICROSOFT_AUTHENTICATION_PACKAGE_V1_0` spellings; a one-character `auth_type` becomes `?` | 331,860,902 (values change, rows do not) |
 | 4 | `auth_04_dedupe.sql` | Drop rows identical in every column (none found) | 331,860,902 |
 
 Result: 68.4% of raw rows removed (all in step 1), 0 duplicates, 0 failures, 0 machine or system accounts in `src_user`,
 3 `LogOn` rows with `?` (1 in `auth_type`, 2 in `logon_type`). `dst_user` can still be a machine account.
+Check it with `python pipeline/check_clean.py --out <LANL_OUT>`: it recomputes the clean layer from raw auth and also
+checks `?`, NULL, `time`/`day` and duplicates in `flows`, `dns`, `proc` and `redteam`.
 Failed logons stay in raw only. Read them from raw `auth` with `outcome = 'Fail' AND NOT NOISE_USER_SQL`
 (`checks/lanl_check.py`); for a failure rate, divide by the rows that pass `NOT NOISE_USER_SQL` (both outcomes).
 Do not use `HUMAN_OK` here: it keeps `Success` only.
@@ -275,14 +299,15 @@ Six SQL files in `pipeline/curated/` (steps 0 and 3-5 run once over all days, st
 
 Checked: keys are unique, totals equal the clean layer, `fanout_smb_rpc` and `n_flows_out` equal a recount from raw flows
 for every host and day (0 mismatches), no NULL except the flow columns of `host_day` on days without flows.
-Of the 749 red team steps, 735 find their edge in `edge` (the 14 others have no row in raw `auth` either, the same 735
-as in the clean layer); for all 735 of them the edge has NTLM logons.
+Of the 749 red team steps, 735 find their edge in `edge` (the same 735 as in raw `auth` and in the clean layer); for
+all 735 of them the edge has NTLM logons. The other 14, all from C17693, are in raw `auth` at the same second, account
+and source host, NTLM and successful, but to another destination host (`reports/q4/label_match.csv`).
 
 ## Known traps
 
-- **Use `LogOn` only** for host, edge and fan-out tables. `TGS` rows can have `dst_comp` = `TGT` or a user ID
-  (4,639,357 rows), and `AuthMap` rows have a machine account as `dst_user` (3,285,366 rows). `LogOn` rows have neither problem
-  (57 machine `dst_user` rows, no non-host `dst_comp`).
+- **Use `LogOn` only** for host, edge and fan-out tables. Counts in the clean layer: `TGS` rows can have `dst_comp` =
+  `TGT` or a user ID (4,639,357 rows), and `AuthMap` rows can have a machine or built-in account as `dst_user`
+  (3,285,366 rows: 3,135,371 machine accounts, 149,995 SYSTEM, NETWORK SERVICE or LOCAL SERVICE). `LogOn` rows have neither problem (57 machine `dst_user` rows, no non-host `dst_comp`).
 - **Coverage differs by source.** `auth` and `proc` are complete. `flows` is complete on days 1..15, partial on 16..23
   (about 1/6) and almost absent after that; `dns` is sparse on days 1..26. Questions that need flows (Q1, Q5)
   use days 1..23 only.

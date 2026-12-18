@@ -1,0 +1,22 @@
+{
+  "auth": {
+    "use": "Backbone of Q1-Q6 on all 58 days, through the clean layer (successful logons of human accounts).",
+    "limits": "Clean keeps {auth_kept_pct}% of raw rows: machine and service accounts and failed logons are dropped. Red team is 100% NTLM against 3% of normal events: report results with and without NTLM."
+  },
+  "flows": {
+    "use": "Q1 network rhythm and Q5 fan-out, on days 1-23 only. A hint about a host's behaviour, not proof.",
+    "limits": "Full on days 1-15, about 1/6 on days 16-23, almost empty after. Only {redteam_flow_pct}% of red team steps have a flow within 5 minutes, so flows cannot confirm single alerts."
+  },
+  "dns": {
+    "use": "Judging coverage only (Q7). Not used to answer Q1-Q6.",
+    "limits": "Thin on days 1-24, missing on days 25-26, full from day 27."
+  },
+  "proc": {
+    "use": "Process tab of V4 (TV6).",
+    "limits": "All 58 days, but machine accounts are not filtered yet (TV6). Days 15 and 51 have about twice the usual rows with no duplicates; cause unknown."
+  },
+  "redteam": {
+    "use": "Answer key for checking alerts. Not a collection, so no coverage measure.",
+    "limits": "749 steps on 18 days between day 2 and 30, from 4 source hosts, one host in most of them: never use the source host ID as a feature. {redteam_dups} duplicate rows are kept on purpose (the count the team uses)."
+  }
+}

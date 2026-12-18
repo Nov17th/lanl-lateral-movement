@@ -1,0 +1,52 @@
+"""Local dashboard shell; individual project views will be added by their owners."""
+
+import streamlit as st
+
+from dashboard import clock
+from dashboard.views import (
+    activity_heatmap,
+    data_quality,
+    entity_profile,
+    example,
+    integration_rehearsal,
+    network_rhythm,
+    scaling,
+    spread_graph,
+)
+
+
+VIEWS = {
+    "Example view": example.render,
+    "Integration rehearsal (synthetic)": integration_rehearsal.render,
+    "V1 · Network rhythm": network_rhythm.render,
+    "V2 · Activity heatmap": activity_heatmap.render,
+    "V3 · Alert queue": None,
+    "V4 · Entity profile": entity_profile.render,
+    "V5 · Spread graph": spread_graph.render,
+    "V6 · Host clusters (optional)": None,
+    "V7 · Threshold selection": None,
+    "V8 · Data quality": data_quality.render,
+    "V9 · Scaling": scaling.render,
+}
+
+
+def main() -> None:
+    st.set_page_config(page_title="LANL investigation dashboard", layout="wide", initial_sidebar_state="collapsed")
+    title, controls = st.columns([1.3, 1], vertical_alignment="center")
+    title.title("LANL investigation dashboard")
+    with controls:
+        clock.header()
+    labels = {"Example": "Example view", "Rehearsal": "Integration rehearsal (synthetic)"}
+    labels.update({name.split(" · ")[0]: name for name in VIEWS if " · " in name})
+    tab = st.radio("Dashboard view", list(labels), horizontal=True, key="dashboard_view", label_visibility="collapsed")
+    selected = labels[tab]
+    render = VIEWS[selected]
+    if render is None:
+        st.header(selected)
+        st.info("This view has not been integrated yet.")
+    else:
+        render()
+
+
+if __name__ == "__main__":
+    main()

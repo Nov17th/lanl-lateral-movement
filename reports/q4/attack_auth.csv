@@ -1,0 +1,3 @@
+auth_type,logon_type,auth_orient,outcome,steps
+NTLM,Network,LogOn,Success,735
+NTLM,Network,LogOn,Fail,4

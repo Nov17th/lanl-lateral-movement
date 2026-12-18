@@ -1,0 +1,4 @@
+unit,group,total,with_flow,with_smb,with_rpc
+host pair-days,red team,355,35,35,1
+host pair-days,other remote logons,628799,66053,60616,19372
+"steps, flow within 60 s",red team,636,5,2,0

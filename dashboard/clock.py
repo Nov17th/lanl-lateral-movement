@@ -1,0 +1,133 @@
+"""The dashboard's simulated clock. The LANL data is history, so time is simulated: the clock runs on its own at a
+chosen speed (Play), can be paused, set to a day and hour, or stepped by an hour or a day. Every view shows only what
+was known at the clock's time, as an analyst on shift would see it. Pausing is a feature of the simulation only; the
+views offer what real tools offer instead (a live view that follows the clock, or a fixed moment). The shell draws the
+clock once in the header with header(); views read it with ensure(), which draws it if the shell has not.
+
+The clock reads "day N hh:00": every logon up to that moment is known, nothing after it. Hour 24 is the end of the
+day, so the last hour of the data can be reached too.
+"""
+import time
+
+import streamlit as st
+
+DAY, HOUR, LAST_DAY = 86400, 3600, 58
+VALUE_KEY, DAY_KEY, HOUR_KEY, SHELL_KEY = "clock_value", "clock_day", "clock_hour", "clock_in_shell"
+PLAY_KEY, SPEED_KEY, TICKED_KEY = "clock_playing", "clock_speed", "clock_ticked"
+TICK_S = 2  # seconds of real time between two steps while playing
+SPEEDS = {"1 h": HOUR, "3 h": 3 * HOUR, "6 h": 6 * HOUR, "1 day": DAY}  # simulated time per step
+
+
+def moment(t):
+    """A clock value (every logon up to second t) in words: 'end of day 2' at a day's end, else 'day 3 06:00'."""
+    t = int(t)
+    if t % DAY == 0 and t > 0:
+        return f"end of day {t // DAY}"
+    return f"day {t // DAY + 1} {t % DAY // HOUR:02d}:{t % HOUR // 60:02d}"
+
+
+def value(day, hour):
+    """The clock value for 'day N hh:00': the last second known."""
+    return (int(day) - 1) * DAY + int(hour) * HOUR
+
+
+def day_hour(t):
+    """(day, hour) for the first whole hour at or after t; the end of a day is hour 24 of that day."""
+    t = -(-min(max(int(t), 0), LAST_DAY * DAY) // HOUR) * HOUR
+    if t == 0:
+        return 1, 0
+    day = (t - 1) // DAY + 1
+    return day, (t - (day - 1) * DAY) // HOUR
+
+
+def set_to(t):
+    """Move the clock to the first whole hour at or after t. The clock's value is kept apart from its widgets, so it
+    can change while they are on the page (the running clock moves it between two runs of the page)."""
+    st.session_state[VALUE_KEY] = value(*day_hour(t))
+
+
+def _from_inputs():
+    """Set the clock to the day and hour typed. Streamlit can call this when the inputs have no state: Clear caches
+    in the app's menu clears session state too, and on the next run the inputs' values from the browser count as
+    changes before the inputs exist again. Then there is nothing to read, and header() starts the clock afresh."""
+    day, hour = st.session_state.get(DAY_KEY), st.session_state.get(HOUR_KEY)
+    if day is None or hour is None:
+        return
+    st.session_state[VALUE_KEY] = value(*day_hour(value(day, hour)))
+
+
+def _step(seconds):
+    set_to(now() + seconds)
+
+
+def _toggle():
+    st.session_state[PLAY_KEY] = not st.session_state.get(PLAY_KEY, False)
+    st.session_state[TICKED_KEY] = time.monotonic()  # the first step comes one tick after Play
+
+
+def _tick():
+    """While playing, move the clock one step every TICK_S seconds and rerun the whole page, so every view follows.
+    Stops at the end of the data."""
+    if not st.session_state.get(PLAY_KEY):
+        return
+    # The fragment also runs within every full run of the page; step only when a tick has really passed, or each
+    # rerun would step again at once and the clock would race.
+    if time.monotonic() - st.session_state.get(TICKED_KEY, 0) < TICK_S * 0.9:
+        return
+    st.session_state[TICKED_KEY] = time.monotonic()
+    if now() >= LAST_DAY * DAY:
+        st.session_state[PLAY_KEY] = False
+        return
+    _step(SPEEDS[st.session_state.get(SPEED_KEY, "1 h")])
+    st.rerun()
+
+
+def now():
+    """The clock value, or None if no clock has been drawn yet."""
+    return st.session_state.get(VALUE_KEY)
+
+
+def header(owner="shell"):
+    """Draw the clock and controls in the current container, starting at day 1 00:00."""
+    if owner == "shell":
+        st.session_state[SHELL_KEY] = True
+    st.session_state.setdefault(VALUE_KEY, value(1, 0))
+    # The inputs show the clock. Day N hour 0 and day N-1 hour 24 are the same moment: keep the one typed, so the
+    # inputs do not jump from what the user entered.
+    shown = (st.session_state.get(DAY_KEY), st.session_state.get(HOUR_KEY))
+    if None in shown or value(*shown) != now():
+        st.session_state[DAY_KEY], st.session_state[HOUR_KEY] = day_hour(now())
+    st.session_state.setdefault(PLAY_KEY, False)
+    st.session_state.setdefault(SPEED_KEY, "1 h")
+    playing = st.session_state[PLAY_KEY]
+    time_col, play_col, settings_col = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
+    day, hour = day_hour(now())
+    time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
+    play_col.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle, key="clock_toggle")
+    with settings_col.popover("⚙ Time settings"):
+        st.caption("LANL uses relative days; there is no calendar date.")
+        st.selectbox("Day", range(1, LAST_DAY + 1), key=DAY_KEY, disabled=playing,
+                     format_func=lambda d: f"Day {d}", on_change=_from_inputs)
+        st.number_input("Hour", 0, 24, key=HOUR_KEY, disabled=playing, on_change=_from_inputs,
+                        help="24 is the end of the day.")
+        st.selectbox("Step", list(SPEEDS), key=SPEED_KEY,
+                     help=f"Simulated time per step; one step every {TICK_S} s while playing.")
+        b1, b2 = st.columns(2)
+        b1.button("+1 h", on_click=_step, args=(HOUR,), disabled=playing)
+        b2.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)
+        st.caption(f"Known: every logon up to {moment(now())}.")
+    st.fragment(run_every=TICK_S if playing else None)(_tick)()
+    return now()
+
+
+def ensure():
+    """The clock value; draws the controls in the current container if the shell does not."""
+    if not st.session_state.get(SHELL_KEY):
+        return header(owner="view")
+    return now()
+
+
+def sidebar(owner="shell"):
+    """Compatibility entry point for existing standalone views."""
+    with st.sidebar:
+        return header(owner=owner)
