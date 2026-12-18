@@ -15,8 +15,9 @@ Questions from the plan:
 | V6 (adjacency matrix, lectures 10 and 14) | Which machine groups has the taken-over account touched? (Q4) | Isolate the whole group, not only the hosts seen |
 | V4 process tab | After the takeover, what did the attacker run on the hosts it reached? (adds to Q4) | A rare process right after the logon is grounds to isolate the host and check the account |
 
-Screenshots, before and after, with the same alert and clock: `reports/tv6/dashboard/{v6,process_tab}_{before,after}.png`.
-Slide crops (the finding plus the chart): `reports/tv6/dashboard/{v6,process_tab}_slide.png`.
+Screenshots, before and after, with the same alert and clock (`{v6,process_tab}_{before,after}.png`), and slide crops
+(the finding plus the chart, `{v6,process_tab}_slide.png`) are kept with the slides, outside the repo: they show host
+and account IDs, and the team's `reports/` hold counts only.
 
 ## V6 · Machine groups reached
 

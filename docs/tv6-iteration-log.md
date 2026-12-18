@@ -106,7 +106,7 @@ Nothing in §1 was changed after the results.
 - Not changed: b1/b2 outputs, TV4's code and outputs, red team data, TV4's evaluation definitions.
 - Verified by running: b3 (10/10 PASS, 990 fits, 289 s), b6 (5/5 PASS; it reproduces TV4's own curves
   with max abs diff 0), dashboard tests 25 pass, V7 rendered and looked at
-  (`reports/tv6/evaluate_ml/v7_*.png`).
+  (screenshots kept outside the repo since 18/12: the reports hold counts only).
 
 ## 5. Update 13/12: TV4 pushed `00b2cbc` and `57d5308` (b5 review, R1 comparison)
 
@@ -153,7 +153,7 @@ Nothing in §1 was changed after the results.
 |---|---|---|
 | What a group is | Hosts that the same accounts work on (source or destination of their logons) | No host names, subnets or asset list in LANL. "Isolate the group" only makes sense if a group is how people use machines |
 | Left out of grouping | TV3's servers (156); accounts on > 55 hosts (99th percentile, from the data) | Everyone uses the servers, and admin-like accounts touch everything, so either would glue all groups into one. Servers get their own column in V6 |
-| Pair weight | each account on k hosts adds 1/(k-1) per pair; `ROUND(.., 9)` | A personal account links its few hosts strongly; a busy one adds little. Rounding keeps the parallel SUM order-independent (TV4's features show the problem, see tv6-notes-for-tv4.md) |
+| Pair weight | each account on k hosts adds 1/(k-1) per pair; `ROUND(.., 9)` | A personal account links its few hosts strongly; a busy one adds little. Rounding keeps the parallel SUM order-independent (TV4's features show the problem; noted to TV4) |
 | Algorithm | Louvain, NetworkX 3.6.1, seed 0 | Standard community method for weighted graphs (lecture 10); fast (1-2 s) |
 | Resolution rule | smallest of {1, 2, 3, 5, 8} with largest group <= 500 hosts and pairwise seed ARI >= 0.7 | A group must be small enough to isolate as one action, and must not depend on the seed. Labels play no part |
 | Minimum group | 5 hosts | Smaller ones are "ungrouped" in V6 |
@@ -229,7 +229,7 @@ TV6's work moved from the local `tv6/` folder into the repo layout (`pipeline/`,
   snapshot taken before the move (b1 60, b2 61, b3 3, b4 3, b6 1); every check list has the same ids and statuses;
   regenerated reports differ only in paths, timestamps and fit times. 35 dashboard tests pass; V6 runs in Streamlit
   (AppTest) standalone and from a V3 context.
-- Also fixed while moving: the catalog rows proposed to TV2 (`docs/tv6-handoff-tv2.md`) had unquoted commas in the
+- Also fixed while moving: the catalog rows proposed to TV2 (in the hand-off note for TV2) had unquoted commas in the
   grain column ("One (host, process)"), which broke them as CSV; they are now valid 13-column rows.
 
 ## 7. Code cleanup (14/12)
@@ -319,7 +319,7 @@ Change ledger
   window; evidence moved to an expander.
 - Tests: the process tab view's tests skip until main's modules are there, like V6's; new tests that nothing after the
   clock shows (period, host counts, logon windows, axis, V6 flag).
-- Docs: `docs/tv6-dashboard-for-tv5.md`, `docs/tv6.md`, `docs/tv6-data-dictionary.md`.
+- Docs: the integration note for TV5, `docs/tv6.md`, `docs/tv6-data-dictionary.md`.
 - Not changed: every data output of b1-b6, the machine groups, the ML evaluation.
 - Verified: on main plus TV6's files, 97 tests pass (33 of them TV6's); on TV5's branch plus TV6's files (the preview),
   42 pass; on this branch alone, 15 pass and 3 files skip. On the full data, no process start, logon or host count after
@@ -364,7 +364,8 @@ Change ledger
 On 17/12 the leader merged TV5's PR #4 into main. That PR moved the clock into the page header
 (`clock.header()`, `ensure()` unchanged) and added `docs/migrations.md`, which asks TV6 to agree the V4 process-tab
 interface and V6's selection, time cutoff and spread contract. The user agreed to TV5's rules; both views now follow
-them. The rule-by-rule table and the two lines TV5 adds are in `docs/tv6-dashboard-for-tv5.md`.
+them. The rule-by-rule table and the two lines that wire the views into the app went to TV5 and the leader as a note
+(the leader adds the two lines when merging).
 
 | TV5's rule | Before | Now |
 |---|---|---|
@@ -375,7 +376,7 @@ them. The rule-by-rule table and the two lines TV5 adds are in `docs/tv6-dashboa
 | Tests in the team's runner (`python -m unittest discover -s tests`) | pytest only, and pytest is not in `requirements.txt`: the 5 TV6 files would fail to import there, or be skipped without a word | `unittest.TestCase` (pytest still runs them) |
 
 - Not changed: what either view shows, its parameters, or its rules on the clock (§8–§10). TV5's and the leader's files
-  are not changed; their two lines are in the doc above.
+  are not changed; their two lines are in that note.
 - Data paths unchanged. Locally `LANL_DATA` still points to the TV6 copy; in the team's folder no variable is needed.
 
 Change ledger
@@ -398,3 +399,38 @@ Change ledger
   "8 processes never run on C9945 before started within 3 min after U8946@DOM1 logged on from C17693 (day 9 10:11)"), V4
   host C9945, the clock moved back to day 9 12:00, V6 for C17693 at day 2 17:00 and day 9 11:00 (21 hosts, 9 groups),
   and both views without TV6's tables. There were no exceptions.
+
+## 12. Before merging PR #6: team versions, counts-only reports, English docs (18/12)
+
+The leader's review of PR #6 asked for these before the merge. The changes that depend on TV4's last commit
+(`e14f2c8`) wait until TV4 is on main.
+
+- Team versions. b1, b2 and b4 were rerun with the team's `requirements.txt` and `requirements-dashboard.txt` plus
+  scikit-learn 1.9.1 and networkx 3.6.1 (duckdb 2.0.0, pandas 3.1.1, pyarrow 26.0.1, streamlit 1.68.0), into a separate
+  data folder first and compared with the earlier run (duckdb 2.0.1, pandas 3.0.2) before replacing it. Every table has
+  the same rows (each compared both ways, per day for the day folders: `clean/proc` 335,842,571, `logon_proc`
+  100,879,723, `host_proc`, `proc_rarity`, `proc_new_flags`, `host_hour_proc`, `user_hour_proc`, `host_group`,
+  `group_summary`, `c17693_hosts.csv`); every `checks.json` and report CSV is byte-identical; `b4_summary.json` is
+  equal apart from timings. Only the Parquet bytes differ, so the sha256 in the three manifests and in the hand-off to
+  TV2 changed; TV2's validator passes 58/58 days on the new files. b2 took 2,312 s with duckdb 2.0.0 against 134 s with
+  2.0.1.
+- b3 and b6 were not rerun: they still come from the earlier environment and TV4's `57d5308`. b3's manifest points to
+  the sha256 of b2's manifest, which no longer matches (b2's manifest changed on 18/12, first when the per-host table
+  moved, then with this rerun); the b3 and b6 rerun after TV4's merge restores the link.
+- Counts only in `reports/`, as the rest of the team: `c17693_hosts.csv` (534 hosts with their red team label) is
+  written to `curated/tv6/` in the data folder; the 8 screenshots (6 of V6 and the process tab, 2 of V7) are kept with
+  the slides, outside the repo, because they show host and account IDs and the V7 ones go stale with the b6 rerun.
+- `requirements.txt` is main's again; the run guide lists the extra packages and the versions behind each report, and
+  pins TV4's `57d5308` for b3 and b6.
+- Docs in English: `docs/tv6.md` and `docs/tv6-data-dictionary.md` translated (numbers checked line by line against
+  the Vietnamese text). The notes for TV4, the hand-off for TV2 and the integration note for TV5 left the repo: they
+  are messages to one person each, sent directly.
+
+Change ledger
+- `pipeline/run_logon_proc.py`: the per-host C17693 table goes to `<data>/curated/tv6/` (and into the manifest and the
+  report's output table) instead of `reports/`. Nothing it computes changed.
+- `reports/tv6/{clean_proc,logon_proc,machine_groups}/`: regenerated by the scripts (versions, timings, sha256 and the
+  run's repo commit differ; every count is unchanged). `reports/tv6/handoff/`: regenerated, new sha256 only.
+- Not changed: any parameter, SQL, model or evaluation code; b3 and b6 outputs and reports.
+- Verified: on main (`868408a`) plus TV6's files, `python -m unittest discover -s tests` runs 199 tests in the team
+  environment and all pass.

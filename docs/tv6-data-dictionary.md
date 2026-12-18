@@ -4,147 +4,154 @@ Merged on 13/12 from the per-step files (oldest step first). Paths are the repo 
 
 ---
 
-## Data dictionary – proc (phần của TV6, gửi TV3 ghép vào data dictionary chung)
+## Data dictionary – proc (TV6's part, for TV3 to merge into the shared data dictionary)
 
 - **Owner/steward:** TV6
-- **Sinh bởi:** `pipeline/run_clean_proc.py` + `pipeline/clean/proc_01_start_only.sql`, `proc_01_host_proc.sql`, `proc_02_proc_rarity.sql`
-- **Nguồn:** `data/processed/out/proc` (Parquet từ `convert --only proc` của trưởng nhóm, 426.045.096 dòng, 58 ngày)
-- **Kết quả kiểm tra:** `reports/tv6/clean_proc/report.md` (24 PASS, 0 FAIL); lineage và sha256 trong `reports/tv6/clean_proc/manifest.json`
-- **Thời gian:** giây tương đối như mọi file LANL; ngày `d = (time - 1) div 86400 + 1` (ngày 1 = giây 1..86400)
-- **Chạy lại:** cho ra file giống hệt từng byte (đã thử 2 lần)
+- **Produced by:** `pipeline/run_clean_proc.py` + `pipeline/clean/proc_01_start_only.sql`, `proc_01_host_proc.sql`, `proc_02_proc_rarity.sql`
+- **Source:** `data/processed/out/proc` (Parquet from the leader's `convert --only proc`, 426,045,096 rows, 58 days)
+- **Checks:** `reports/tv6/clean_proc/report.md` (24 PASS, 0 FAIL); lineage and sha256 in `reports/tv6/clean_proc/manifest.json`
+- **Time:** relative seconds, like every LANL file; day `d = (time - 1) div 86400 + 1` (day 1 = seconds 1..86400)
+- **Rerun:** byte-identical files with the same library versions (tried twice). Rerun on 18/12 with the team's versions
+  (duckdb 2.0.0, pandas 3.1.1): the same rows in every table, other Parquet bytes, so the sha256 in the manifest changed
 
-## 1. proc_clean (tầng clean, nạp lên HDFS)
+## 1. proc_clean (clean layer, loaded into HDFS)
 
-`data/clean/proc/day=N/data_0.parquet`, 58 file, 335.842.571 dòng, 685 MB (zstd). Mỗi file xếp theo `(comp, time)`.
+`data/clean/proc/day=N/data_0.parquet`, 58 files, 335,842,571 rows, 685 MB (zstd). Each file is sorted by `(comp, time)`.
 
-| Cột | Kiểu | Ý nghĩa | Ví dụ |
+| Column | Type | Meaning | Example |
 |---|---|---|---|
-| `time` | int64 | Lúc tiến trình bắt đầu (giây tương đối) | 5402 |
-| `comp` | string | Máy chạy tiến trình | C1 |
-| `user` | string | Tài khoản chạy tiến trình, dạng `tên@miền`, giữ nguyên như raw | `C1$@DOM1`, `U66@DOM1`, `LOCAL SERVICE@C1` |
-| `proc` | string | Tên tiến trình đã ẩn danh (P + số), 62.938 tên | P10 |
+| `time` | int64 | When the process started (relative seconds) | 5402 |
+| `comp` | string | Host running the process | C1 |
+| `user` | string | Account running the process, `name@domain`, kept as in raw | `C1$@DOM1`, `U66@DOM1`, `LOCAL SERVICE@C1` |
+| `proc` | string | Anonymised process name (P + number), 62,938 names | P10 |
 | `acct_kind` | string | `machine` (C…$), `user` (U…), `service` (LOCAL SERVICE, NETWORK SERVICE, SYSTEM) | machine |
-| `day` | int | Cột hive lấy từ tên thư mục `day=N`, không nằm trong file | 9 |
+| `day` | int | Hive column from the folder name `day=N`, not stored in the file | 9 |
 
-Quy tắc làm sạch:
+Cleaning rules:
 
-| Quy tắc | Số dòng | Lý do |
+| Rule | Rows | Reason |
 |---|---|---|
-| Chỉ giữ `Start`, bỏ cột `start_end` | bỏ 90.202.525 End | End chỉ có 90 triệu so với 336 triệu Start, không tính được thời lượng (vòng 10) |
-| Giữ mọi loại tài khoản | không bỏ dòng nào | Kế hoạch vòng 10: không lọc tiến trình theo tài khoản đăng nhập; chỉ khoảng 10% tiến trình sau đăng nhập của red team chạy dưới đúng tài khoản đó |
-| Null, "?", dòng trùng, định dạng tên, thời gian lệch ngày | 0 dòng mỗi loại | Đã kiểm trên cả 58 ngày (K12–K18), không có gì phải sửa |
+| Keep only `Start`, drop the `start_end` column | drops 90,202,525 End | There are only 90 million End against 336 million Start, so durations cannot be computed (round 10) |
+| Keep every kind of account | no row dropped | Plan, round 10: do not filter processes by the logged-on account; only about 10% of the processes after red team logons run under that same account |
+| Nulls, "?", duplicate rows, name format, time outside its day | 0 rows of each | Checked on all 58 days (K12–K18), nothing to fix |
 
-**Khác tầng clean của auth (TV3 b1):** auth bỏ tài khoản máy và SYSTEM, proc thì giữ. Ai ghép proc với auth cần biết điều này: lọc `acct_kind = 'user'` sẽ chỉ còn 10,4% số Start.
+**Differs from the clean auth layer (TV3 b1):** auth drops machine accounts and SYSTEM, proc keeps them. Anyone joining proc with auth needs to know this: filtering `acct_kind = 'user'` leaves only 10.4% of the Starts.
 
-Phân bố `acct_kind`: machine 86,60% (290.842.155), user 10,42% (34.986.891), service 2,98% (10.013.525). SYSTEM chỉ có trên 6 dòng End nên không còn trong clean.
+`acct_kind` split: machine 86.60% (290,842,155), user 10.42% (34,986,891), service 2.98% (10,013,525). SYSTEM appears only on 6 End rows, so it is not in clean.
 
-## 2. host_proc (tầng curated): bảng tiến trình theo máy
+## 2. host_proc (curated layer): processes per host
 
-`data/curated/tv6/host_proc.parquet`, 1.806.662 dòng, mỗi dòng một cặp (máy, tiến trình), 11.959 máy.
+`data/curated/tv6/host_proc.parquet`, 1,806,662 rows, one per (host, process) pair, 11,959 hosts.
 
-| Cột | Kiểu | Ý nghĩa |
+| Column | Type | Meaning |
 |---|---|---|
-| `comp`, `proc` | string | Khoá |
-| `first_time`, `last_time` | int64 | Lần Start đầu và cuối của tiến trình này trên máy này |
-| `first_day`, `last_day` | int64 | Ngày của hai thời điểm trên |
-| `n_starts` | int64 | Số lần Start |
-| `n_days` | int64 | Số ngày có Start |
-| `n_users` | int64 | Số tài khoản khác nhau đã chạy nó trên máy này |
-| `host_first_day` | int64 | Ngày đầu tiên máy có bất kỳ Start nào |
+| `comp`, `proc` | string | Key |
+| `first_time`, `last_time` | int64 | First and last Start of this process on this host |
+| `first_day`, `last_day` | int64 | Days of those two times |
+| `n_starts` | int64 | Number of Starts |
+| `n_days` | int64 | Days with a Start |
+| `n_users` | int64 | Distinct accounts that ran it on this host |
+| `host_first_day` | int64 | First day the host has any Start |
 
-Dùng cho b2: một Start là "tiến trình mới trên máy" khi `time = first_time` của cặp đó.
+Used by b2: a Start is a "process new on the host" when `time = first_time` of its pair.
 
-## 3. proc_rarity (tầng curated)
+## 3. proc_rarity (curated layer)
 
-`data/curated/tv6/proc_rarity.parquet`, 62.938 dòng, mỗi dòng một tiến trình.
+`data/curated/tv6/proc_rarity.parquet`, 62,938 rows, one per process.
 
-| Cột | Kiểu | Ý nghĩa |
+| Column | Type | Meaning |
 |---|---|---|
-| `proc` | string | Khoá |
-| `n_hosts` | int64 | Số máy từng chạy tiến trình này |
-| `n_starts`, `n_days`, `n_users` | int64 | Số lần Start, số ngày, số tài khoản |
-| `first_time`, `first_day` | int64 | Lần đầu xuất hiện trong toàn mạng |
+| `proc` | string | Key |
+| `n_hosts` | int64 | Hosts that ever ran this process |
+| `n_starts`, `n_days`, `n_users` | int64 | Starts, days, accounts |
+| `first_time`, `first_day` | int64 | First seen anywhere in the network |
 
-Phân bố: 39.590 tiến trình (63%) chỉ chạy trên 1 máy nhưng chỉ chiếm 0,37% số Start; 373 tiến trình chạy trên hơn 500 máy chiếm 84,7% số Start.
+Distribution: 39,590 processes (63%) run on a single host but make up only 0.37% of the Starts; 373 processes run on more than 500 hosts and make up 84.7% of the Starts.
 
-Bảng này đếm trên cả 58 ngày, nên từ 16/12 tab tiến trình của V4 không đọc nó nữa: số máy đã chạy một tiến trình được
-đếm tới mốc "now" từ `proc_new_flags` (mỗi dòng là lần Start đầu tiên của một tiến trình trên một máy; tới cuối
-ngày 58 thì đúng bằng `n_hosts` ở đây, đã kiểm cả 62.938 tiến trình).
+This table counts over all 58 days, so since 16/12 V4's process tab no longer reads it: the number of hosts that have
+run a process is counted up to the clock's "now" from `proc_new_flags` (each row is the first Start of a process on a
+host; at the end of day 58 it equals `n_hosts` here, checked for all 62,938 processes).
 
-## 4. Giới hạn đã biết
+## 4. Known limits
 
-1. **Không có thời lượng tiến trình** (thiếu End).
-2. **Tên tiến trình ẩn danh:** chỉ đánh giá được qua độ hiếm hoặc độ mới, không biết đó là chương trình gì.
-3. **34 tài khoản máy chạy trên máy khác tên** (5.764.266 Start, 1,98% Start của tài khoản máy). Mỗi tài khoản chỉ ở đúng 1 máy; 98% là `C3552$` trên `C15888` (ngày 28–58), mà `C15888` không có Start nào dưới tài khoản `C15888$` của chính nó. Có vẻ máy có tên khác với tài khoản máy của nó. Giữ nguyên, không sửa; đừng nối "tài khoản máy" sang "tên máy" bằng cách bỏ dấu `$`.
-4. **Warm-up của "tiến trình mới":** ngày đầu một máy xuất hiện thì 100% cặp là mới, ngày thứ 2 là 19%, ngày thứ 3 là 11%. Sau tuần đầu vẫn còn khoảng 1–12% mỗi ngày, riêng tuổi 14 ngày lên 22% vì rollout ngày 15 (`reports/tv6/clean_proc/warmup_by_host_age.csv`). b2 phải bỏ cửa sổ warm-up của từng máy, không chỉ bỏ ngày 1–3 của cả tập.
-5. **Rollout:** có ngày một tiến trình mới xuất hiện trên hàng nghìn máy cùng lúc (ngày 15: khoảng 134 nghìn cặp mới). Trên máy đã hơn 7 ngày tuổi, 51,7% số cặp mới thuộc kiểu này (K30). Đặc trưng "tiến trình mới" ở b2 nên tách "mới trên máy nhưng phổ biến trong mạng hôm đó" ra khỏi "mới và hiếm".
-6. **1 máy chỉ có End:** có trong raw (11.960 máy) nhưng không có trong clean (11.959 máy).
+1. **No process duration** (End is missing).
+2. **Anonymised process names:** only rarity or novelty can be judged, not what the program is.
+3. **34 machine accounts run on a host with another name** (5,764,266 Starts, 1.98% of machine-account Starts). Each account is on exactly one host; 98% is `C3552$` on `C15888` (days 28–58), and `C15888` has no Start under its own account `C15888$`. The host seems to have a name different from its machine account. Kept as is; do not map "machine account" to "host name" by dropping the `$`.
+4. **Warm-up of "new process":** on a host's first day 100% of pairs are new, on its 2nd day 19%, on its 3rd day 11%. After the first week about 1–12% a day remain, with age 14 days at 22% because of the day-15 rollout (`reports/tv6/clean_proc/warmup_by_host_age.csv`). b2 must drop each host's own warm-up window, not only days 1–3 of the whole dataset.
+5. **Rollouts:** on some days a new process appears on thousands of hosts at once (day 15: about 134 thousand new pairs). On hosts older than 7 days, 51.7% of new pairs are of this kind (K30). b2's "new process" feature should separate "new on the host but common in the network that day" from "new and rare".
+6. **One host has only End:** it is in raw (11,960 hosts) but not in clean (11,959 hosts).
 
 ---
 
-## Data dictionary – TV6 b2 (ghép proc với auth; gửi TV3 ghép vào data dictionary chung)
+## Data dictionary – TV6 b2 (proc joined with auth; for TV3 to merge into the shared data dictionary)
 
 - **Owner/steward:** TV6
-- **Sinh bởi:** `pipeline/run_logon_proc.py` + `pipeline/curated/logon_proc_00_logons.sql` … `logon_proc_07_user_hour_proc.sql`
-- **Kiểm tra:** `reports/tv6/logon_proc/report.md` (11 PASS, 0 FAIL); lineage và sha256 trong `reports/tv6/logon_proc/manifest.json`
-- **Auth:** tầng clean của TV3 (`<LANL_OUT>/clean/auth`, `pipeline/run_clean_auth.py`, commit `0abb087`), chỉ LogOn, máy nguồn khác máy đích (`logon_proc_00_logons.sql`). Trước 10/12 dùng bản tạm (lọc HUMAN_OK trên auth thô); đổi sang tầng clean cho kết quả giống hệt từng byte.
-- **Tham số:** cửa sổ 600 giây sau đăng nhập (như TV1), warm-up 3 ngày tính theo từng máy.
-- **Không có nhãn** trong các bảng này; đánh giá thì tự ghép với `redteam`.
+- **Produced by:** `pipeline/run_logon_proc.py` + `pipeline/curated/logon_proc_00_logons.sql` … `logon_proc_07_user_hour_proc.sql`
+- **Checks:** `reports/tv6/logon_proc/report.md` (12 PASS, 0 FAIL); lineage and sha256 in `reports/tv6/logon_proc/manifest.json`
+- **Auth:** TV3's clean layer (`<LANL_OUT>/clean/auth`, `pipeline/run_clean_auth.py`, commit `0abb087`), LogOn only, source host different from destination (`logon_proc_00_logons.sql`). Before 10/12 a stand-in was used (HUMAN_OK filter on raw auth); moving to the clean layer gave byte-identical results.
+- **Parameters:** a 600-second window after the logon (as TV1), a 3-day warm-up counted per host.
+- **No labels** in these tables; an evaluation joins `redteam` itself.
 
-## 1. proc_new_flags (curated): mở rộng host_proc của b1
+## 1. proc_new_flags (curated): extends b1's host_proc
 
-`data/curated/tv6/proc_new_flags.parquet`, 1.806.662 dòng, mỗi dòng một cặp (máy, tiến trình). Mọi cột chỉ dùng thông tin đã biết tại `first_time` (không nhìn tương lai).
+`data/curated/tv6/proc_new_flags.parquet`, 1,806,662 rows, one per (host, process) pair. Every column uses only what is known at `first_time` (no look-ahead).
 
-| Cột | Kiểu | Ý nghĩa |
+| Column | Type | Meaning |
 |---|---|---|
-| `comp`, `proc`, `first_time`, `first_day`, `host_first_day` | | Như `host_proc` |
-| `host_age_days` | int64 | Số ngày từ ngày đầu máy có proc tới ngày tiến trình này lần đầu xuất hiện trên máy |
-| `n_hosts_new_24h` | int64 | Số máy mà tiến trình này lần đầu xuất hiện trong 24 giờ tính tới `first_time` (gồm cả máy này). Lớn = rollout phần mềm |
+| `comp`, `proc`, `first_time`, `first_day`, `host_first_day` | | As in `host_proc` |
+| `host_age_days` | int64 | Days from the host's first day with proc data to the day this process first appears on it |
+| `n_hosts_new_24h` | int64 | Hosts on which this process first appeared in the 24 hours up to `first_time` (this host included). Large = software rollout |
 
-## 2. logon_proc (curated): bảng sự kiện ghép
+## 2. logon_proc (curated): the joined event table
 
-`data/curated/tv6/logon_proc/day=N/data_0.parquet`, 58 file, 100.879.723 dòng, 536 MB. Mỗi dòng một lần đăng nhập; các cột `n_*_10m` đếm số lần Start trên **máy đích** trong [time, time + 600 giây], tính cả hai đầu, kể cả khi cửa sổ vắt qua nửa đêm.
+`data/curated/tv6/logon_proc/day=N/data_0.parquet`, 58 files, 100,879,723 rows, 536 MB. One row per logon; the `n_*_10m` columns count the Starts on the **destination host** in [time, time + 600 seconds], both ends included, also when the window crosses midnight.
 
-| Cột | Kiểu | Ý nghĩa |
+| Column | Type | Meaning |
 |---|---|---|
-| `time`, `src_user`, `src_comp`, `dst_comp`, `auth_type`, `logon_type` | | Từ tầng clean của auth (TV3) |
-| `day` | int | Cột hive từ thư mục |
-| `dst_proc_day` | int | 1 nếu máy đích có ít nhất một Start trong ngày; 0 thì mọi cột đếm là NULL (không biết, không phải 0). 9,66% số đăng nhập |
-| `n_proc_10m` | int64 | Mọi tiến trình bắt đầu |
-| `n_new_10m` | int64 | Tiến trình lần đầu xuất hiện trên máy (định nghĩa của TV1) |
-| `n_new_mature_10m` | int64 | Như trên, và máy đã có ≥ 3 ngày dữ liệu proc |
-| `n_new_lt10_10m`, `_lt50_`, `_lt100_`, `_lt500_` | int64 | Như trên, và tiến trình xuất hiện mới trên < 10 / 50 / 100 / 500 máy trong 24 giờ (không phải rollout). Giữ cả 4 để so; chưa chốt ngưỡng |
-| `n_same_user_10m` | int64 | Tiến trình chạy dưới đúng tài khoản vừa đăng nhập |
+| `time`, `src_user`, `src_comp`, `dst_comp`, `auth_type`, `logon_type` | | From TV3's clean auth layer |
+| `day` | int | Hive column from the folder |
+| `dst_proc_day` | int | 1 if the destination has at least one Start that day; 0 makes every count column NULL (unknown, not 0). 0 for 9.66% of logons |
+| `n_proc_10m` | int64 | Every process start |
+| `n_new_10m` | int64 | Processes seen for the first time on the host (TV1's definition) |
+| `n_new_mature_10m` | int64 | As above, and the host already has ≥ 3 days of proc data |
+| `n_new_lt10_10m`, `_lt50_`, `_lt100_`, `_lt500_` | int64 | As above, and the process newly appeared on < 10 / 50 / 100 / 500 hosts in 24 hours (not a rollout). All 4 kept for comparison; no cut-off chosen yet |
+| `n_same_user_10m` | int64 | Processes run under the account that just logged on |
 
-## 3. host_hour_proc (curated): đặc trưng tiến trình mới theo máy-giờ (đầu ra b2 trong plan)
+## 3. host_hour_proc (curated): new-process features per host-hour (b2's output in the plan)
 
-`data/curated/tv6/host_hour_proc.parquet`, 7.989.634 dòng. `hour = (time - 1) div 3600` tính từ đầu tập dữ liệu, `day = hour div 24 + 1`.
+`data/curated/tv6/host_hour_proc.parquet`, 7,989,634 rows. `hour = (time - 1) div 3600` counted from the start of the dataset, `day = hour div 24 + 1`.
 
-| Cột | Ý nghĩa |
+| Column | Meaning |
 |---|---|
-| `comp`, `hour`, `day` | Khoá |
-| `proc_day` | 1 nếu máy có Start trong ngày; 0 thì 4 cột tiến trình là NULL |
-| `n_starts`, `n_new`, `n_new_mature`, `n_new_lt100` | Số Start trong giờ, số tiến trình mới (các mức như trên) |
-| `n_logons_in`, `n_logons_in_covered`, `n_users_in` | Số đăng nhập từ xa vào máy, số có dữ liệu proc, số user khác nhau |
-| `n_logons_new_mature`, `n_logons_new_lt100` | Số đăng nhập vào máy mà trong 10 phút sau có tiến trình mới |
+| `comp`, `hour`, `day` | Key |
+| `proc_day` | 1 if the host has a Start that day; 0 makes the 4 process columns NULL |
+| `n_starts`, `n_new`, `n_new_mature`, `n_new_lt100` | Starts in the hour, new processes (levels as above) |
+| `n_logons_in`, `n_logons_in_covered`, `n_users_in` | Remote logons to the host, those with proc data, distinct users |
+| `n_logons_new_mature`, `n_logons_new_lt100` | Logons to the host followed within 10 minutes by a new process |
 
-## 4. user_hour_proc (curated): ĐỀ XUẤT cho bảng user-giờ của TV4 (đầu vào b3)
+## 4. user_hour_proc (curated): PROPOSAL for TV4's user-hour table (b3's input)
 
-`data/curated/tv6/user_hour_proc.parquet`, 6.384.239 dòng, khoá (`src_user`, `hour`). Chỉ gồm đăng nhập từ xa; TV4 left-join và tự quyết cách điền dòng thiếu. Khoá và cột cần chốt với TV4.
+`data/curated/tv6/user_hour_proc.parquet`, 6,384,239 rows, key (`src_user`, `hour`). Remote logons only; TV4 left-joins it and decides how to fill missing rows. Key and columns to be agreed with TV4.
 
-| Cột | Ý nghĩa |
+| Column | Meaning |
 |---|---|
-| `n_logons_remote`, `n_logons_covered` | Số đăng nhập từ xa trong giờ, số có dữ liệu proc ở máy đích |
-| `n_logons_new_mature`, `n_logons_new_lt100` | Số đăng nhập mà máy đích chạy tiến trình mới trong 10 phút sau |
-| `n_dst_new_mature` | Số máy đích khác nhau có tiến trình mới |
-| `n_logons_same_user` | Số đăng nhập có tiến trình chạy dưới đúng tài khoản đó |
+| `n_logons_remote`, `n_logons_covered` | Remote logons in the hour, those with proc data on the destination |
+| `n_logons_new_mature`, `n_logons_new_lt100` | Logons whose destination ran a new process within the next 10 minutes |
+| `n_dst_new_mature` | Distinct destinations with a new process |
+| `n_logons_same_user` | Logons followed by a process run under that same account |
 
-## 5. Giới hạn đã biết
+## 5. c17693_hosts.csv (data folder only, not committed)
 
-1. Phụ thuộc tầng clean của TV3: nếu TV3 đổi luật làm sạch thì chạy lại b2 (kiểm tra K1–K2 sẽ báo nếu số dòng đổi).
-2. Tín hiệu đứng một mình quá ồn: khoảng 5.000 đăng nhập/ngày bị đánh dấu (ngưỡng lan < 100), so với 158 cảnh báo/ngày của luật sàn. Dùng làm đặc trưng hoặc ngữ cảnh, không làm cảnh báo riêng.
-3. Ngưỡng "lan < K máy" chưa chốt: K = 100 cho tỉ lệ red team/thường cao nhất nhưng chọn ngưỡng bằng nhãn là dò trên nhãn; chốt ở b6 bằng đường cong của TV4.
-4. 14 sự kiện red team không có trong auth (D2) nên không bao giờ có trong bảng này.
+`data/curated/tv6/c17693_hosts.csv`, 534 rows, one per host that C17693 logged on to: `comp`, `labelled` (a red team
+destination), `has_proc`, `n_logons`, `n_logons_new_mature`, `n_logons_new_lt100`, `first_day`, `last_day`. It names
+hosts and carries the red team label, so it stays in the data folder; `reports/tv6/logon_proc/report.md` has its counts.
+
+## 6. Known limits
+
+1. Depends on TV3's clean layer: if TV3 changes its cleaning rules, rerun b2 (checks K1–K2 flag a change in row counts).
+2. The signal alone is too noisy: about 5,000 logons a day are flagged (spread < 100), against 158 alerts a day for the floor rule. Use it as a feature or as context, not as an alert of its own.
+3. The "spread < K hosts" cut-off is not settled: K = 100 gives the highest red team/normal ratio, but choosing a cut-off with the labels is tuning on the labels; settle it in b6 with TV4's curves.
+4. 14 red team events are not in auth (D2), so they never appear in these tables.
 
 ---
 
@@ -154,7 +161,7 @@ Produced by `analysis/isolation_forest.py` and `analysis/evaluate_ml.py`. Paths 
 the team's `LANL_OUT`, next to the team layers, unless `LANL_DATA` points to a separate copy. Time is LANL relative seconds;
 `day = (time - 1) div 86400 + 1`, `hour_bin = (time - 1) div 3600`, `hour_of_day = hour_bin mod 24`.
 
-Inputs: TV4's `<LANL_OUT>/tv4/features_user_hour.parquet` (branch `hung-dev`, commit `2cd9c7e`,
+Inputs: TV4's `<LANL_OUT>/tv4/features_user_hour.parquet` (branch `hung-dev`, commit `57d5308`,
 `analysis/run_features.py`) and TV6 b2's `curated/tv6/logon_proc`. Labels are not in any b3 table; b6
 joins them at evaluation time with TV4's `attach_redteam_labels`.
 
@@ -225,62 +232,63 @@ the lines stay comparable.
 
 ---
 
-## Data dictionary – TV6 b4 (nhóm máy cho V6; gửi TV3 ghép vào data dictionary chung)
+## Data dictionary – TV6 b4 (machine groups for V6; for TV3 to merge into the shared data dictionary)
 
 - **Owner/steward:** TV6
-- **Sinh bởi:** `analysis/machine_groups.py` + `analysis/sql/groups_01_user_host.sql`, `groups_02_host_pairs.sql`
-- **Kiểm tra:** `reports/tv6/machine_groups/report.md` (8 PASS); lineage và sha256 trong `reports/tv6/machine_groups/manifest.json`
-- **Đầu vào:** `curated/edge_day` và `curated/dim_host` của TV3 (`<LANL_OUT>/curated`, commit `0abb087`).
-- **Ý nghĩa:** nhóm máy được **đoán từ hành vi**: hai máy cùng nhóm khi cùng những tài khoản làm việc trên cả
-  hai. LANL không có tên máy, subnet hay danh mục tài sản, nên đây là gợi ý để đọc đường lan, không phải sự thật.
-  Giống `dim_host.role` của TV3: dùng cả 58 ngày, nên **không dùng làm đặc trưng cho mô hình**. V6 coi bản đồ này
-  là danh mục máy có sẵn (như danh sách tài sản của SOC), không phải thứ biết được ở mốc "now"; chỉ cây lan của V6
-  đi theo đồng hồ chung.
-- **Nhãn:** không bảng nào có nhãn. Phần đánh giá với red team chỉ chạy sau khi bản đồ đã ghi xong, và chỉ nằm
-  trong báo cáo.
+- **Produced by:** `analysis/machine_groups.py` + `analysis/sql/groups_01_user_host.sql`, `groups_02_host_pairs.sql`
+- **Checks:** `reports/tv6/machine_groups/report.md` (8 PASS); lineage and sha256 in `reports/tv6/machine_groups/manifest.json`
+- **Inputs:** TV3's `curated/edge_day` and `curated/dim_host` (`<LANL_OUT>/curated`, commit `0abb087`).
+- **Meaning:** the machine groups are **inferred from behaviour**: two hosts are in the same group when the same
+  accounts work on both. LANL has no host names, subnets or asset list, so this is a hint for reading the spread, not
+  ground truth. Like TV3's `dim_host.role` it uses all 58 days, so it is **not used as a model feature**. V6 treats
+  this map as an existing host inventory (like a SOC's asset list), not as something known at the "now" mark; only
+  V6's spread tree follows the shared clock.
+- **Labels:** no table has labels. The evaluation against the red team runs only after the map is written, and is
+  only in the report.
 
-## Cách dựng (cố định trước khi xem kết quả red team)
+## How it is built (fixed before looking at red team results)
 
-1. Tài khoản → các máy nó dùng, là máy nguồn hoặc máy đích của đăng nhập (`analysis/sql/groups_01_user_host.sql`).
-2. Cặp máy có trọng số theo số tài khoản dùng chung: mỗi tài khoản dùng k máy góp 1/(k−1) cho mỗi cặp. Bỏ máy
-   server (role của TV3) và tài khoản "rộng", tức dùng nhiều máy hơn phân vị 99 (55 máy), vì hai loại này nối
-   mọi nhóm lại với nhau (`analysis/sql/groups_02_host_pairs.sql`).
-3. Louvain (NetworkX 3.6.1, seed 0). Resolution là giá trị nhỏ nhất trong {1, 2, 3, 5, 8} thỏa hai điều kiện:
-   nhóm lớn nhất ≤ 500 máy (đủ nhỏ để cô lập trong một lần) và ba seed 0/1/2 khớp nhau (ARI từng cặp ≥ 0,7).
-   Kết quả: **3**. Nhóm dưới 5 máy tính là "chưa có nhóm".
-4. Bản đồ phụ chỉ dùng ngày 31–58 (không có red team trong nhãn), để kiểm tra độ bền.
+1. Account → the hosts it uses, as source or destination of its logons (`analysis/sql/groups_01_user_host.sql`).
+2. Host pairs weighted by shared accounts: each account using k hosts adds 1/(k−1) to each pair. Server hosts
+   (TV3's role) and "wide" accounts, i.e. those using more hosts than the 99th percentile (55 hosts), are left out,
+   because both tie every group together (`analysis/sql/groups_02_host_pairs.sql`).
+3. Louvain (NetworkX 3.6.1, seed 0). The resolution is the smallest value in {1, 2, 3, 5, 8} that meets two
+   conditions: the largest group has ≤ 500 hosts (small enough to isolate at once) and seeds 0/1/2 agree (pairwise
+   ARI ≥ 0.7). Result: **3**. Groups under 5 hosts count as "no group".
+4. A second map from days 31–58 only (no red team in the labels), to check robustness.
 
-## `curated/tv6/b4/host_group.parquet`: mỗi máy trong `dim_host` một dòng (15.574)
+## `curated/tv6/b4/host_group.parquet`: one row per host in `dim_host` (15,574)
 
-| Cột | Kiểu | Ý nghĩa |
+| Column | Type | Meaning |
 |---|---|---|
-| `host` | varchar | Máy (khóa) |
-| `role` | varchar | `server` / `workstation` / `other`, chép từ `dim_host` của TV3 |
-| `kind` | varchar | `group` (thuộc nhóm ≥ 5 máy; 11.497 máy), `server` (156), `small` (nhóm 2–4 máy; 867), `single` (không chung tài khoản với máy nào; 2.714), `no_logons` (không có đăng nhập thành công của người; 340) |
-| `group_id` | varchar | `G001`…`G114`, đánh số theo kích thước giảm dần; NULL nếu `kind` khác `group` |
-| `group_size` | int | Số máy trong nhóm |
-| `kind_q31_58`, `group_id_q31_58` | varchar | Như trên, cho bản đồ chỉ dùng ngày 31–58 (mã `Q…`). ARI so với bản đồ chính: 0,38 |
+| `host` | varchar | Host (key) |
+| `role` | varchar | `server` / `workstation` / `other`, copied from TV3's `dim_host` |
+| `kind` | varchar | `group` (in a group of ≥ 5 hosts; 11,497 hosts), `server` (156), `small` (a group of 2–4 hosts; 867), `single` (shares no account with any other host; 2,714), `no_logons` (no successful human logon; 340) |
+| `group_id` | varchar | `G001`…`G114`, numbered by decreasing size; NULL when `kind` is not `group` |
+| `group_size` | int | Hosts in the group |
+| `kind_q31_58`, `group_id_q31_58` | varchar | As above, for the map built on days 31–58 only (codes `Q…`). ARI against the main map: 0.38 |
 
-## `curated/tv6/b4/group_summary.parquet`: mỗi nhóm một dòng (114)
+## `curated/tv6/b4/group_summary.parquet`: one row per group (114)
 
-| Cột | Ý nghĩa |
+| Column | Meaning |
 |---|---|
-| `group_id` | Khóa |
-| `n_hosts`, `n_workstation`, `n_other` | Số máy, chia theo role của TV3 (nhóm không chứa server) |
-| `n_accounts` | Số tài khoản (không tính tài khoản rộng) dùng ít nhất một máy trong nhóm |
+| `group_id` | Key |
+| `n_hosts`, `n_workstation`, `n_other` | Hosts, split by TV3's role (groups hold no servers) |
+| `n_accounts` | Accounts (wide accounts left out) using at least one host in the group |
 
 ## `curated/tv6/b4/b4_summary.json`
 
-Gồm tham số, thống kê của bản đồ, số máy đích red team theo `kind`, và kết quả đánh giá. V6 trích phần
-`evaluation_by_groups_touched` của bản đồ ngày 31–58 (bản thận trọng).
+Parameters, statistics of the map, red team destinations by `kind`, and the evaluation results. V6 quotes the
+`evaluation_by_groups_touched` part of the days 31–58 map (the cautious one).
 
-## V6 đọc thêm
+## What V6 also reads
 
-- `$LANL_OUT/analysis/spread/remote_logon.parquet` (`analysis/spread.py` của nhóm, cùng cây với V5): bước 1 là mọi
-  đăng nhập từ xa từ máy bị báo (hoặc bằng tài khoản bị báo), từ 24 giờ trước cảnh báo; từ bước 2 chỉ theo cạnh mới
-  trong 24 giờ sau khi máy nguồn bị chạm; mỗi máy lấy lần bị chạm sớm nhất; cắt ở mốc "now" của đồng hồ chung.
-- `curated/tv6/logon_proc` (b2): cột tiến trình mới của lần đăng nhập đã chạm tới mỗi máy. Bảng có đúng
-  100.879.723 đăng nhập từ xa của người, bằng số dòng của `remote_logon.parquet`.
-- `curated/tv6/proc_new_flags.parquet` (b2): ngày đầu có dữ liệu proc của mỗi máy. Máy còn trong 3 ngày
-  warm-up, hoặc không có proc hôm đó, hoặc lần đăng nhập chạm tới máy chưa qua đủ 10 phút tính tới mốc "now", thì
-  cột "tiến trình mới" là *không biết*, không phải *không*.
+- `$LANL_OUT/analysis/spread/remote_logon.parquet` (the team's `analysis/spread.py`, the same tree as V5): hop 1 is
+  every remote logon from the alerted host (or by the alerted account) from 24 hours before the alert; from hop 2 on,
+  only new edges within 24 hours after the source host was touched; each host takes its earliest touch; cut at the
+  shared clock's "now".
+- `curated/tv6/logon_proc` (b2): the new-process columns of the logon that reached each host. The table has exactly
+  100,879,723 human remote logons, the same as the rows of `remote_logon.parquet`.
+- `curated/tv6/proc_new_flags.parquet` (b2): each host's first day with proc data. When a host is still in its 3-day
+  warm-up, has no proc data that day, or the logon that reached it has not yet had its full 10 minutes at the "now"
+  mark, the "new process" column is *unknown*, not *no*.
