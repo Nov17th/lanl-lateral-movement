@@ -141,4 +141,6 @@ reports/     outputs worth keeping, never raw data
 prototype run on 9 Dec 2026. `reports/clean/` and `reports/curated/` have the row counts per day of the clean and
 curated layer runs. `reports/q4/` has the check of Q4 against the red team labels (`analysis/evaluate_spread.py`):
 how the labelled steps match auth, the labelled targets each tree reaches, and how high the check order puts them.
+`analysis/attack_evidence.py` adds the counts behind the ATT&CK techniques of Q4 (`reports/q4/attack_*.csv`): the kind
+of account, the authentication fields and the flows of the red team steps.
 The findings are summarised as rounds 1–10 of the iteration log in the project plan.
