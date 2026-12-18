@@ -96,8 +96,7 @@ def _score_single_day_robust_z(
     out["s_peer"] = np.clip(s_peer, 0.0, 4.0).astype(np.float32)
 
     drop_tmp = log_names + [f"{lc}_med" for lc in log_names] + [f"{lc}_mad" for lc in log_names]
-    out.drop(columns=drop_tmp, inplace=True)
-    return out
+    return out.drop(columns=drop_tmp)
 
 
 def _build_user_reason(row: pd.Series) -> str:
