@@ -16,8 +16,8 @@ from dashboard.views.network_rhythm import completed_hours, history_status, abov
 
 
 class RhythmChecks(unittest.TestCase):
-    def test_day_two_minimum_band_and_limited_history(self):
-        frame = pd.DataFrame({"hour_bin": [0, 24, 48, 72], "hour": [0] * 4,
+    def test_week_two_minimum_band_and_limited_history(self):
+        frame = pd.DataFrame({"hour_bin": [0, 168, 336, 504], "hour": [0] * 4,
                               "value": [100., 120., 200., 1000.], "coverage": ["full"] * 4})
         result = add_band(frame, "value", "coverage")
         self.assertTrue(pd.isna(result.loc[0, "value_median"]))
@@ -30,7 +30,7 @@ class RhythmChecks(unittest.TestCase):
                          ["No history", "Limited history", "Limited history", "Established history"])
 
     def test_thirty_percent_boundary_is_inclusive(self):
-        frame = pd.DataFrame({"hour_bin": [0, 1, 24, 25], "hour": [0, 1, 0, 1],
+        frame = pd.DataFrame({"hour_bin": [0, 1, 168, 169], "hour": [0, 1, 0, 1],
                               "value": [100., 100., 130., 131.], "coverage": ["full"] * 4})
         result = add_band(frame, "value", "coverage")
         self.assertEqual(above_reference(result, "value").tolist(), [False, False, False, True])
@@ -55,10 +55,19 @@ class RhythmChecks(unittest.TestCase):
                                       review_hours(after, "auth_logons"))
 
     def frame(self):
-        hours = np.arange(10 * 24)
+        hours = np.arange(42 * 24)
         return pd.DataFrame({"hour_bin": hours, "hour": hours % 24,
-                             "value": np.repeat([100.] * 4 + [5.] * 6, 24),
-                             "coverage": np.repeat(["full"] * 4 + ["partial"] * 6, 24)})
+                             "value": np.repeat([100.] * 14 + [5.] * 28, 24),
+                             "coverage": np.repeat(["full"] * 14 + ["partial"] * 28, 24)})
+
+    def test_weekly_reference_limits_lookback_and_excludes_other_cycle_positions(self):
+        frame = pd.DataFrame({"hour_bin": [0, 24, 168, 336, 504, 672, 840],
+                              "hour": [0] * 7, "coverage": ["full"] * 7,
+                              "value": [9999., 100000., 10., 20., 30., 40., 50.]})
+        result = add_band(frame, "value", "coverage")
+        self.assertTrue(result.loc[result.hour_bin < 168, "value_median"].isna().all())
+        self.assertEqual(result.loc[6, "value_median"], 25.)
+        self.assertEqual(result.loc[6, "value_history"], 4)
 
     def test_band_does_not_use_future(self):
         data = self.frame()
@@ -69,8 +78,8 @@ class RhythmChecks(unittest.TestCase):
 
     def test_band_never_mixes_collection_regimes(self):
         result = add_band(self.frame(), "value", "coverage")
-        self.assertTrue(result.loc[result.hour_bin == 4 * 24, "value_median"].isna().all())
-        self.assertEqual(result.loc[result.hour_bin == 7 * 24, "value_median"].iloc[0], 5)
+        self.assertTrue(result.loc[result.hour_bin == 14 * 24, "value_median"].isna().all())
+        self.assertEqual(result.loc[result.hour_bin == 21 * 24, "value_median"].iloc[0], 5)
 
     def test_missing_observation_has_no_band(self):
         data = self.frame();data.loc[9 * 24, "value"] = np.nan
@@ -89,8 +98,8 @@ class RhythmChecks(unittest.TestCase):
         figure = timeline(frame, "auth_logons", "LogOn")
         fills = [trace for trace in figure.data if trace.fill == "tonexty"]
         self.assertEqual(len(fills), 2)
-        self.assertLess(max(fills[0].x), 5)
-        self.assertGreaterEqual(min(fills[1].x), 6)
+        self.assertLess(max(fills[0].x), 15)
+        self.assertGreaterEqual(min(fills[1].x), 22)
 
     def test_review_hours_excludes_missing_ranges_and_shows_distinct_days(self):
         data = pd.DataFrame({

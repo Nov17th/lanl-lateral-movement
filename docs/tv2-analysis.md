@@ -67,12 +67,13 @@ and provenance remain in the external `inputs.json` manifest.
   No-data days have NULL flow metrics; a zero on a thin day means no rows were
   observed, rather than proof that the network was idle.
 - Each metric has `_median`, `_lower`, `_upper`, `_history` fields. For a given
-  hour, only the previous seven days at the same relative hour and collection
-  regime enter its reference band. A comparison starts with one earlier
-  observation, allowing day 2 to be compared with day 1.
+  hour, up to four previous weeks at the same relative hour, position in the
+  7-day cycle and collection regime enter its reference band. For day 15
+  at hour 10, the history contains day 1 and day 8 at hour 10. Days 1–7
+  show observed activity, with the first comparisons available from day 8.
   The half-width is max(3×1.4826×MAD, 30%×median), with the lower bound clipped
   at zero. The 30% floor applies at every history length.
-  Comparisons with 1–2 previous observations carry a Limited history label
+  Comparisons with 1–2 previous matching weeks carry a Limited history label
   in the review table and marker hover text.
 
 The band is descriptive, not a fitted confidence interval or an attack score.
@@ -80,7 +81,9 @@ It does not require a supposedly benign training period; potential attacks can
 be present in the history. Baselines are computed before display filters and
 never use future values. When coverage changes at day 16, previous full days
 are not mixed with partial days to explain the collection drop as unusual
-network activity. Hours with no prior same-hour observation retain NULL bounds.
+network activity. Hours with no prior weekly match retain NULL bounds.
+After a flow coverage change, the reference waits for a weekly match within
+the new coverage regime. Cycle positions are relative to the anonymized data.
 The dashboard recalculates the reference columns using this method when
 loading a package produced by an earlier version.
 

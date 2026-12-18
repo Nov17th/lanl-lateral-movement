@@ -15,18 +15,19 @@ import pandas as pd
 from statsmodels.tsa.stattools import acf
 from analysis.tv2_common import input_files, duckdb_workload
 
-BAND_METHOD = ("Previous 7 days at the same relative hour and coverage regime; "
+BAND_METHOD = ("Previous 4 weeks at the same relative hour, 7-day cycle position and coverage regime; "
                "median +/- max(3*1.4826*MAD, 0.30*median), lower bound clipped at zero; "
-               "at least 1 previous observation; Limited history for 1-2 previous observations")
+               "first comparison from day 8; Limited history for 1-2 previous matching weeks")
 
 
 def add_band(data, metric, regime):
-    """Previous seven days at the same hour/regime, with a 30% minimum half-width."""
+    """Compare the same hour of the 7-day cycle across up to four previous weeks."""
     result = data.copy()
     for name in ("median", "lower", "upper", "history"):
         result[metric + "_" + name] = np.nan
     for i, row in result.iterrows():
-        history = data[(data.hour_bin < row.hour_bin) & (data.hour_bin >= row.hour_bin - 168)
+        history = data[(data.hour_bin < row.hour_bin) & (data.hour_bin >= row.hour_bin - 4 * 168)
+                       & ((row.hour_bin - data.hour_bin) % 168 == 0)
                        & (data.hour == row.hour) & (data[regime] == row[regime])][metric].dropna()
         if history.empty or pd.isna(row[metric]):
             continue

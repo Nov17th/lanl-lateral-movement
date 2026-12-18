@@ -20,8 +20,8 @@ FLOW_PERIODS = {
 
 
 @st.cache_data(show_spinner=False)
-def reference_data(data, metric):
-    """Apply the current reference method to older and newly built data packages."""
+def weekly_reference_data(data, metric):
+    """Recalculate the weekly reference when loading each data package."""
     regime = "auth_coverage" if metric == "auth_logons" else "flow_coverage"
     return add_band(data, metric, regime)
 
@@ -125,7 +125,7 @@ def render():
     st.sidebar.subheader("V1 controls")
     choice = st.sidebar.selectbox("Metric", list(METRICS))
     metric, label = METRICS[choice]
-    known = completed_hours(reference_data(data, metric), now)
+    known = completed_hours(weekly_reference_data(data, metric), now)
     if known.empty:
         st.info("The first hourly total appears at day 1 01:00. Advance the shared clock to begin.")
         return
@@ -156,10 +156,14 @@ def render():
                "The shared clock controls the latest visible hour.")
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
                "Small dots mark every hour above the upper bound. Large rings mark the hours in the table.")
+    st.caption("Reference · Same relative hour and position in the 7-day cycle across up to four previous weeks.")
+    if selected[metric + "_upper"].isna().all():
+        st.info("Collecting weekly history · Comparisons begin once a matching hour from a previous week "
+                "with the same collection coverage is available. The first seven days show observed activity.")
     limited = history_status(selected, metric).eq("Limited history").sum()
     if limited:
-        st.info(f"Limited history · {limited} visible hours use only 1–2 previous observations "
-                "at the same relative hour. The reference range has a minimum half-width of 30% of its median.")
+        st.info(f"Limited history · {limited} visible hours use only 1–2 previous matching weeks. "
+                "The reference range has a minimum half-width of 30% of its median.")
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
@@ -212,8 +216,9 @@ def render():
     with st.expander("Source, coverage and reference method"):
         st.write({"Source": meta["source"], "Completed hours shown": len(selected),
                   "As of": clock.moment(now)})
-        st.write("The reference uses up to seven previous days at the same relative hour and coverage level. "
+        st.write("The reference uses the same relative hour and position in the 7-day cycle "
+                 "across up to four previous weeks with matching collection coverage. "
                  "Its half-width is the larger of 3 × 1.4826 × MAD and 30% of the median. "
-                 "The lower bound is clipped at zero. Comparisons start with one previous observation. "
-                 "Limited history marks comparisons with 1–2 previous observations.")
+                 "The lower bound is clipped at zero. The first comparison is available from day 8. "
+                 "Limited history marks comparisons with 1–2 previous matching weeks.")
         st.write("Flow coverage labels compare recorded daily counts with those from days 1–15.")
