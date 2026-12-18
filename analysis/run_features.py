@@ -66,7 +66,7 @@ def run_pipeline(
     threads: int | None = None,
     memory_limit: str | None = None,
     rebuild: bool = False,
-) -> tuple[Path, Path]:
+) -> Path:
     validate_registry()
     tv4_dir = out_dir / "tv4"
     tv4_dir.mkdir(parents=True, exist_ok=True)
@@ -149,27 +149,8 @@ def run_pipeline(
     )
     t_user = time.time() - t1
 
-    # 3. Materialize features_host_hour.parquet in 10-day chunks
-    host_out = tv4_dir / "features_host_hour.parquet"
-    host_chunks_dir = tv4_dir / "_host_chunks"
-    if host_chunks_dir.is_dir():
-        shutil.rmtree(host_chunks_dir)
-    host_chunks_dir.mkdir(parents=True, exist_ok=True)
-    host_template = (SQL_DIR / "03_host_hour_features.sql").read_text(encoding="utf-8").strip().rstrip(";")
-    t2 = time.time()
-    for d_lo in range(1, int(max_days) + 1, 10):
-        d_hi = min(int(max_days), d_lo + 9)
-        cp = host_chunks_dir / f"days_{d_lo:02d}_{d_hi:02d}.parquet"
-        q = host_template.replace("{DAY_LO}", str(d_lo)).replace("{DAY_HI}", str(d_hi))
-        con.execute(f"COPY ({q}) TO '{sql_path(cp)}' (FORMAT PARQUET, COMPRESSION ZSTD)")
-    con.execute(
-        f"COPY (SELECT * FROM read_parquet('{sql_path(host_chunks_dir)}/*.parquet') ORDER BY day, hour_of_day, dst_comp) "
-        f"TO '{sql_path(host_out)}' (FORMAT PARQUET, COMPRESSION ZSTD)"
-    )
-    t_host = time.time() - t2
-
-    # 4. Validate schemas & print sanity checks
-    for table_key, path, elapsed in (("user_hour", user_out, t_user), ("host_hour", host_out, t_host)):
+    # 3. Validate schemas & print sanity checks
+    for table_key, path, elapsed in (("user_hour", user_out, t_user),):
         cols = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{sql_path(path)}')").fetchall()]
         missing = validate_columns(cols, table_key)
         if missing:
@@ -180,7 +161,7 @@ def run_pipeline(
         size_mb = path.stat().st_size / (1024 * 1024)
         print(f"[b2] PASS {path.name}: {rows:,} rows, days {d0}..{d1}, {size_mb:.1f} MB ({elapsed:.1f}s)")
 
-    # 5. Red team alignment check
+    # 4. Red team alignment check
     rt_dir = out_dir / "redteam"
     if rt_dir.is_dir():
         rt_glob = sql_path(rt_dir / "day=*" / "*.parquet")
@@ -205,7 +186,7 @@ def run_pipeline(
         print(f"[b2] Red team user-hour alignment: {rt_uh_matched}/{rt_uh_total} matched in features_user_hour.parquet")
 
     con.close()
-    return user_out, host_out
+    return user_out
 
 
 def main() -> None:

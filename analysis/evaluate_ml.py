@@ -271,8 +271,7 @@ def main() -> int:
     zs_post = pd.read_parquet(post_p) if has_post else None
     zs_uh_post = pd.read_parquet(post_h, columns=["user_id", "day", "hour_of_day"] + zs_cols) if has_post else None
 
-    ud, _ = attach_redteam_labels(lanl, ud, pd.DataFrame({"dst_comp": pd.Series(dtype=str),
-                                                          "day": pd.Series(dtype="int64")}))
+    ud = attach_redteam_labels(lanl, ud)
     rt = ev.load_redteam(lanl)
     rt_eval = rt[rt["day"].between(*EVAL_DAYS)]
     rt_first = ev.rt_first_by(rt_eval, "user_id")

@@ -46,7 +46,7 @@ ABLATION_SETS: dict[str, frozenset[str]] = {
 }
 
 FORBIDDEN_SCORING_COLS = frozenset(
-    {"user_id", "src_user", "dst_user", "src_comp", "dst_comp", "primary_src_comp", "top_dst_comp", "sample_new_user"}
+    {"user_id", "src_user", "dst_user", "src_comp", "dst_comp", "primary_src_comp", "top_dst_comp"}
 )
 
 
@@ -64,9 +64,6 @@ class FeatureDef:
 
 USER_HOUR_KEYS = ("user_id", "day", "hour_of_day", "hour_bin")
 USER_HOUR_CONTEXT_COLS = ("primary_src_comp", "top_dst_comp")
-
-HOST_HOUR_KEYS = ("dst_comp", "day", "hour_of_day", "hour_bin")
-HOST_HOUR_CONTEXT_COLS = ("sample_new_user",)
 
 USER_HOUR_FEATURES: tuple[FeatureDef, ...] = (
     FeatureDef(
@@ -211,72 +208,8 @@ USER_HOUR_FEATURES: tuple[FeatureDef, ...] = (
     ),
 )
 
-HOST_HOUR_FEATURES: tuple[FeatureDef, ...] = (
-    FeatureDef(
-        name="n_new_users_to_host",
-        table="host_hour",
-        dtype="INTEGER",
-        group="unfamiliar_user",
-        ablation_tag="base",
-        question="Q3",
-        formula="COUNT(DISTINCT user_id where hour_bin = first_seen(user_id, dst_comp))",
-        rationale="Direct Q3 signal: unfamiliar accounts logging on to a target host",
-    ),
-    FeatureDef(
-        name="new_user_ratio",
-        table="host_hour",
-        dtype="DOUBLE",
-        group="unfamiliar_user",
-        ablation_tag="base",
-        question="Q3",
-        formula="n_new_users_to_host / n_distinct_users_to_host",
-        rationale="Separates shared servers with many regular users from hosts suddenly hit by strangers",
-    ),
-    FeatureDef(
-        name="n_distinct_users_to_host",
-        table="host_hour",
-        dtype="INTEGER",
-        group="host_volume",
-        ablation_tag="base",
-        question="Q3",
-        formula="COUNT(DISTINCT user_id)",
-        rationale="Hourly baseline of distinct accounts entering the host",
-    ),
-    FeatureDef(
-        name="n_distinct_src_comps",
-        table="host_hour",
-        dtype="INTEGER",
-        group="host_volume",
-        ablation_tag="base",
-        question="Q3",
-        formula="COUNT(DISTINCT src_comp)",
-        rationale="Tracks breadth of inbound source hosts",
-    ),
-    FeatureDef(
-        name="prev_users_on_host",
-        table="host_hour",
-        dtype="INTEGER",
-        group="host_rarity",
-        ablation_tag="base",
-        question="Q3",
-        formula="Cumulative distinct human users on dst_comp on days < day",
-        rationale="Causal host popularity: a new user on a 1-user workstation is far rarer than on a DC",
-    ),
-    FeatureDef(
-        name="host_ntlm_ratio",
-        table="host_hour",
-        dtype="DOUBLE",
-        group="auth_type",
-        ablation_tag="ntlm",
-        question="Q3/Q6",
-        formula="AVG(auth_type = 'NTLM') on inbound LogOn rows",
-        rationale="Inbound NTLM share; excluded in no_ntlm evaluation",
-    ),
-)
-
 TABLES: dict[str, tuple[tuple[str, ...], tuple[FeatureDef, ...], tuple[str, ...]]] = {
     "user_hour": (USER_HOUR_KEYS, USER_HOUR_FEATURES, USER_HOUR_CONTEXT_COLS),
-    "host_hour": (HOST_HOUR_KEYS, HOST_HOUR_FEATURES, HOST_HOUR_CONTEXT_COLS),
 }
 
 
@@ -401,7 +334,7 @@ def _print_summary(evidence: dict[str, object]) -> None:
             )
         print()
 
-    for table in ("user_hour", "host_hour"):
+    for table in TABLES:
         keys, features, ctx = TABLES[table]
         print(f"Table: features_{table} ({len(get_expected_columns(table))} cols: "
               f"{len(keys)} keys, {len(features)} scoring features, {len(ctx)} context cols)")

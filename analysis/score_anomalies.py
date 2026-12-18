@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TV4 b3: Causal 7-day rolling anomaly scoring with explainable reasons (Q2, Q3).
+"""TV4 b3: Causal 7-day rolling anomaly scoring with explainable reasons (Q2).
 
 Scoring design (no clean baseline period in LANL):
   1. Strictly causal 7-day rolling window [d-7, d-1] per entity (never uses future days 31-58).
@@ -9,7 +9,7 @@ Scoring design (no clean baseline period in LANL):
      an entity whose own baseline is already noisy (e.g. C17693).
   4. Warm-up flag is_eval_day = (day >= 4) excluding days 1-3 from Q6 evaluation.
   5. Streaming day-by-day window keeps peak RAM under ~500 MB on 6.38M user-hour rows.
-  6. Outputs 4 user ablation scores + Q3 host scores + English reason_text + TV5 InvestigationContext fields.
+  6. Outputs 4 user ablation scores + English reason_text + TV5 InvestigationContext fields.
   7. Hour tables keep hours with score >= alerting.MIN_SCORE (or a new edge), so the alert hour under any
      threshold can be found later (analysis/alerting.py).
 
@@ -45,7 +45,6 @@ Z_CAP = 10.0
 ROLLING_DAYS = 7
 
 USER_LOG_COLS = ("n_new_user_dst", "n_new_src_dst", "n_new_user_src", "n_dst_hosts", "n_logon_success")
-HOST_LOG_COLS = ("n_new_users_to_host", "n_distinct_users_to_host", "n_distinct_src_comps")
 
 
 def _score_single_day_robust_z(
@@ -128,25 +127,6 @@ def _build_user_reason(row: pd.Series) -> str:
         reasons.append(
             f"Burst of {int(row['n_logon_success'])} logons to {int(row['n_dst_hosts'])} hosts in 1 hour"
         )
-    return "; ".join(reasons[:3])
-
-
-def _build_host_reason(row: pd.Series) -> str:
-    reasons: list[str] = []
-    n_new = int(row["n_new_users_to_host"])
-    prev_u = int(row["prev_users_on_host"])
-    ratio = float(row["new_user_ratio"]) * 100.0
-    if n_new >= 1:
-        reasons.append(
-            f"Host {row['dst_comp']} ({prev_u} past users) got {n_new} new accounts ({ratio:.0f}% of this hour's users)"
-        )
-    if pd.notna(row["sample_new_user"]) and str(row["sample_new_user"]).strip():
-        reasons.append(f"Example new account: {row['sample_new_user']}")
-    if float(row["peer_pct"]) >= 0.99:
-        top_pct = max(0.05, (1.0 - float(row["peer_pct"])) * 100.0)
-        reasons.append(f"Top {top_pct:.1f}% most unusual hosts over the past 7 days")
-    if not reasons:
-        reasons.append(f"Burst of {int(row['n_distinct_users_to_host'])} accounts logging on to the host in 1 hour")
     return "; ".join(reasons[:3])
 
 
@@ -262,88 +242,6 @@ def score_user_features(df_user: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
     return alerts_hour, alerts_day
 
 
-def score_host_features(df_host: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Stream day-by-day scoring of host-hour table (Q3); return (host-hour, host-day) alerts."""
-    df_h = df_host.copy()
-    df_h["_host_new_rarity"] = df_h["n_new_users_to_host"].to_numpy(dtype=np.float32) / (
-        1.0 + df_h["prev_users_on_host"].to_numpy(dtype=np.float32)
-    )
-    log_names = [f"_log_{c}" for c in HOST_LOG_COLS]
-    for c, lc in zip(HOST_LOG_COLS, log_names):
-        df_h[lc] = np.log1p(df_h[c].to_numpy(dtype=np.float32).clip(min=0.0))
-
-    days = sorted(df_h["day"].unique().tolist())
-    by_day = {d: grp for d, grp in df_h.groupby("day", sort=True)}
-    hist_ring: dict[int, pd.DataFrame] = {}
-    day_parts: list[pd.DataFrame] = []
-    hour_parts: list[pd.DataFrame] = []
-    hour_cols = ["dst_comp", "day", "hour_of_day", "n_new_users_to_host", "new_user_ratio", "prev_users_on_host",
-                 "sample_new_user", "score_host_q3", "score_host_q3_no_ntlm", "reason_text", "is_eval_day"]
-
-    out_cols = [
-        "entity_type", "entity_id", "dst_comp", "day", "peak_hour", "peak_time_seconds",
-        "sample_new_user", "n_new_users_to_host", "n_new_users_day",
-        "new_user_ratio", "prev_users_on_host", "host_ntlm_ratio", "peer_pct",
-        "score_host_q3", "score_host_q3_no_ntlm",
-        "reason_text", "is_eval_day",
-    ]
-
-    for d in days:
-        cur_raw = by_day.pop(d)
-        hist_frames = [hist_ring[hd] for hd in range(max(1, d - ROLLING_DAYS), d) if hd in hist_ring]
-        scored = _score_single_day_robust_z(
-            cur_raw,
-            hist_frames=hist_frames,
-            entity_col="dst_comp",
-            log_cols=HOST_LOG_COLS,
-            peer_signal_col="_host_new_rarity",
-        )
-        hist_ring[d] = cur_raw[["dst_comp", "_host_new_rarity"] + log_names]
-        evict_d = d - ROLLING_DAYS
-        if evict_d in hist_ring:
-            del hist_ring[evict_d]
-
-        host_rarity = 1.0 / (1.0 + scored["prev_users_on_host"].to_numpy(dtype=np.float32))
-        has_new = (scored["n_new_users_to_host"].to_numpy() > 0).astype(np.float32)
-
-        scored["score_host_q3_no_ntlm"] = (
-            1.8 * scored["z_n_new_users_to_host"].to_numpy(dtype=np.float32)
-            + 1.5 * scored["new_user_ratio"].to_numpy(dtype=np.float32) * has_new
-            + 2.5 * host_rarity * has_new
-            + 0.4 * scored["z_n_distinct_users_to_host"].to_numpy(dtype=np.float32)
-            + 1.2 * scored["s_peer"].to_numpy(dtype=np.float32)
-        ).astype(np.float32)
-        scored["score_host_q3"] = (
-            scored["score_host_q3_no_ntlm"].to_numpy()
-            + 1.8 * scored["host_ntlm_ratio"].to_numpy(dtype=np.float32) * has_new
-        ).astype(np.float32)
-        scored["is_eval_day"] = bool(d > WARMUP_DAYS)
-        keep_mask = (scored["score_host_q3"] >= MIN_SCORE) | (scored["n_new_users_to_host"] > 0)
-        kept = scored.loc[keep_mask].copy()
-        kept["reason_text"] = kept.apply(_build_host_reason, axis=1) if len(kept) else ""
-        hour_parts.append(kept[hour_cols])
-
-        idx_peak = scored.groupby("dst_comp", sort=False)["score_host_q3"].idxmax()
-        peak = scored.loc[idx_peak].copy()
-        daily_new = scored.groupby("dst_comp", sort=False)["n_new_users_to_host"].sum().rename("n_new_users_day").reset_index()
-
-        ah = peak.merge(daily_new, on="dst_comp", how="left")
-        ah["reason_text"] = ah.apply(_build_host_reason, axis=1)
-        ah["entity_type"] = "host"
-        ah["entity_id"] = ah["dst_comp"]
-        ah["peak_hour"] = ah["hour_of_day"].astype(np.int32)
-        ah["peak_time_seconds"] = (
-            (ah["day"].astype(np.int64) - 1) * DAY_SECONDS
-            + ah["peak_hour"].astype(np.int64) * HOUR_SECONDS
-            + 1
-        )
-        day_parts.append(ah[out_cols])
-
-    alerts_host = pd.concat(day_parts, ignore_index=True)
-    alerts_host = alerts_host.sort_values(["day", "score_host_q3"], ascending=[True, False]).reset_index(drop=True)
-    return pd.concat(hour_parts, ignore_index=True), alerts_host
-
-
 def resolve_curated_dir(out_dir: Path, curated_dir: str | None) -> Path | None:
     if curated_dir:
         p = Path(curated_dir)
@@ -357,16 +255,14 @@ def resolve_curated_dir(out_dir: Path, curated_dir: str | None) -> Path | None:
 def enrich_with_curated(
     curated_dir: Path | None,
     alerts_user_day: pd.DataFrame,
-    alerts_host_day: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> pd.DataFrame:
     """Attach TV3 curated context: dim_host.role and host_day SMB/RPC fan-out rank (days 1-23)."""
     if curated_dir is None:
         alerts_user_day["dst_role"] = "unknown"
         alerts_user_day["src_fanout_smb_rpc"] = pd.NA
         alerts_user_day["src_fanout_rank_pct"] = np.nan
         alerts_user_day["src_flow_coverage"] = "none"
-        alerts_host_day["host_role"] = "unknown"
-        return alerts_user_day, alerts_host_day
+        return alerts_user_day
 
     con = duckdb.connect()
     dim_host_p = curated_dir / "dim_host.parquet"
@@ -376,10 +272,8 @@ def enrich_with_curated(
         ).df()
         role_map = dict(zip(dh["host"], dh["role"]))
         alerts_user_day["dst_role"] = alerts_user_day["top_dst_comp"].map(role_map).fillna("unknown")
-        alerts_host_day["host_role"] = alerts_host_day["dst_comp"].map(role_map).fillna("unknown")
     else:
         alerts_user_day["dst_role"] = "unknown"
-        alerts_host_day["host_role"] = "unknown"
 
     host_day_dir = curated_dir / "host_day"
     if host_day_dir.is_dir():
@@ -420,26 +314,91 @@ def enrich_with_curated(
 
     con.close()
     print(f"[b3] Enriched alerts with TV3 curated tables from {curated_dir}")
-    return alerts_user_day, alerts_host_day
+    return alerts_user_day
+
+
+FANOUT_COLS = ("src_fanout_smb_rpc", "src_fanout_rank_pct", "src_flow_coverage")
+
+
+def fanout_so_far(flows_dir: Path, curated_dir: Path | None, alerts_user_hour: pd.DataFrame) -> pd.DataFrame:
+    """Attach the SMB/RPC fan-out of each hour's source host, counted from 00:00 to the end of that hour.
+
+    Same definition as TV3's host_day.fanout_smb_rpc and its rank_all (distinct dst on port 135/139/445,
+    percent_rank among all host_day hosts of the day, days with flow_coverage full/partial only), but cut at
+    hour h so an alert raised at the end of hour h sees no later flow. At hour 23 it equals the whole-day value.
+    """
+    hd_dir = curated_dir / "host_day" if curated_dir is not None else None
+    if hd_dir is None or not hd_dir.is_dir() or not flows_dir.is_dir():
+        out = alerts_user_hour.copy()
+        out["src_fanout_smb_rpc"] = pd.NA
+        out["src_fanout_rank_pct"] = np.nan
+        out["src_flow_coverage"] = "none"
+        return out
+    hd_glob = str(hd_dir / "day=*" / "*.parquet").replace("\\", "/")
+    fl_glob = str(flows_dir / "day=*" / "*.parquet").replace("\\", "/")
+    con = duckdb.connect()
+    con.register("uh", alerts_user_hour.assign(_row=np.arange(len(alerts_user_hour))))
+    out = con.execute(
+        f"""
+        WITH fl AS (
+            SELECT CAST(day AS INTEGER) AS day, src_comp, dst_comp, dst_port,
+                   CAST(((time - 1) % {DAY_SECONDS}) // {HOUR_SECONDS} AS INTEGER) AS h
+            FROM read_parquet('{fl_glob}', hive_partitioning = true)
+        ),
+        pair AS (   -- first hour of each (source, destination) on SMB/RPC that day
+            SELECT day, src_comp AS host, dst_comp, min(h) AS h FROM fl
+            WHERE dst_port IN ('135', '139', '445') GROUP BY ALL
+        ),
+        new_dst AS (SELECT day, host, h, count(*) AS n FROM pair GROUP BY ALL),
+        hd AS (
+            SELECT CAST(day AS INTEGER) AS day, host, flow_coverage
+            FROM read_parquet('{hd_glob}', hive_partitioning = true)
+        ),
+        grid AS (   -- every host of a covered day, at every hour: distinct destinations so far
+            SELECT hd.day, hd.host, hrs.range::INTEGER AS h,
+                   sum(coalesce(new_dst.n, 0)) OVER (PARTITION BY hd.day, hd.host ORDER BY hrs.range) AS n_so_far
+            FROM hd CROSS JOIN range(24) AS hrs
+            LEFT JOIN new_dst ON new_dst.day = hd.day AND new_dst.host = hd.host AND new_dst.h = hrs.range
+            WHERE hd.flow_coverage IN ('full', 'partial')
+        ),
+        ranked AS (
+            SELECT day, host, h, n_so_far,
+                   percent_rank() OVER (PARTITION BY day, h ORDER BY n_so_far) AS rank_so_far
+            FROM grid
+        )
+        SELECT uh.*,
+               ranked.n_so_far::BIGINT AS src_fanout_smb_rpc,
+               ranked.rank_so_far AS src_fanout_rank_pct,
+               coalesce(hd.flow_coverage, 'none') AS src_flow_coverage
+        FROM uh
+        LEFT JOIN ranked ON ranked.day = uh.day AND ranked.host = uh.primary_src_comp
+                        AND ranked.h = uh.hour_of_day
+        LEFT JOIN hd ON hd.day = uh.day AND hd.host = uh.primary_src_comp
+        ORDER BY uh._row
+        """
+    ).df().drop(columns="_row")
+    con.close()
+    if len(out) != len(alerts_user_hour):
+        raise AssertionError("fan-out join changed the number of alert hours")
+    print(f"[b3] SMB/RPC fan-out up to each alert hour from {flows_dir}")
+    return out
 
 
 def attach_redteam_labels(
     out_dir: Path,
     alerts_user_day: pd.DataFrame,
-    alerts_host_day: pd.DataFrame,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Attach ground-truth red team flags strictly AFTER scoring for internal Q6/Q3 verification."""
+) -> pd.DataFrame:
+    """Attach ground-truth red team flags strictly AFTER scoring for internal Q6 verification."""
     rt_dir = out_dir / "redteam"
     if not rt_dir.is_dir():
         alerts_user_day["is_redteam"] = False
         alerts_user_day["rt_event_count"] = 0
-        alerts_host_day["is_redteam_target"] = False
-        return alerts_user_day, alerts_host_day
+        return alerts_user_day
 
     rt_glob = str(rt_dir / "day=*" / "*.parquet").replace("\\", "/")
     con = duckdb.connect()
     rt = con.execute(
-        f'SELECT CAST(time AS BIGINT) AS time, "user" AS user_id, src_comp, dst_comp, CAST(day AS INTEGER) AS day '
+        f'SELECT "user" AS user_id, CAST(day AS INTEGER) AS day '
         f"FROM read_parquet('{rt_glob}', hive_partitioning = true)"
     ).df()
     con.close()
@@ -449,24 +408,14 @@ def attach_redteam_labels(
     alerts_user_day = alerts_user_day.merge(rt_ud, on=["user_id", "day"], how="left")
     alerts_user_day["is_redteam"] = alerts_user_day["is_redteam"].eq(True)
     alerts_user_day["rt_event_count"] = alerts_user_day["rt_event_count"].fillna(0).astype(np.int32)
-
-    rt_hd = rt[["dst_comp", "day"]].drop_duplicates()
-    rt_hd["is_redteam_target"] = True
-    alerts_host_day = alerts_host_day.merge(rt_hd, on=["dst_comp", "day"], how="left")
-    alerts_host_day["is_redteam_target"] = alerts_host_day["is_redteam_target"].eq(True)
-
-    return alerts_user_day, alerts_host_day
+    return alerts_user_day
 
 
-def check_finite(alerts_user_day: pd.DataFrame, alerts_host_day: pd.DataFrame) -> None:
+def check_finite(alerts_user_day: pd.DataFrame) -> None:
     """Fail on NaN/Inf scores. Recall and latency come from evaluate_q6.py (causal per-day threshold)."""
-    for name, df, cols in (
-        ("alerts_user_day", alerts_user_day, ["score_full", "score_no_ntlm", "score_no_offhours", "score_no_srchost"]),
-        ("alerts_host_day", alerts_host_day, ["score_host_q3", "score_host_q3_no_ntlm"]),
-    ):
-        for c in cols:
-            if not np.isfinite(df[c].to_numpy()).all():
-                raise AssertionError(f"Non-finite values detected in {name}.{c}")
+    for c in ("score_full", "score_no_ntlm", "score_no_offhours", "score_no_srchost"):
+        if not np.isfinite(alerts_user_day[c].to_numpy()).all():
+            raise AssertionError(f"Non-finite values detected in alerts_user_day.{c}")
     print("[b3] PASS finite-score check (0 NaN / 0 Inf across all score columns)")
 
 
@@ -485,43 +434,32 @@ def main() -> None:
     curated_dir = resolve_curated_dir(out_dir, args.curated_dir)
 
     user_feat_p = tv4_dir / "features_user_hour.parquet"
-    host_feat_p = tv4_dir / "features_host_hour.parquet"
-    if not user_feat_p.is_file() or not host_feat_p.is_file():
+    if not user_feat_p.is_file():
         sys.exit(f"Missing b2 feature files in {tv4_dir}. Run analysis/run_features.py first.")
 
     t0 = time.time()
     df_user = pd.read_parquet(user_feat_p)
-    df_host = pd.read_parquet(host_feat_p)
     miss_u = validate_columns(df_user.columns, "user_hour")
-    miss_h = validate_columns(df_host.columns, "host_hour")
-    if miss_u or miss_h:
-        raise AssertionError(f"Feature schema mismatch: user missing={miss_u}, host missing={miss_h}")
-    print(f"[b3] Loaded features: user_hour={len(df_user):,}, host_hour={len(df_host):,} ({time.time() - t0:.1f}s)")
+    if miss_u:
+        raise AssertionError(f"Feature schema mismatch: user missing={miss_u}")
+    print(f"[b3] Loaded features: user_hour={len(df_user):,} ({time.time() - t0:.1f}s)")
 
     t1 = time.time()
     alerts_user_hour, alerts_user_day = score_user_features(df_user)
     print(f"[b3] Scored user alerts: hour={len(alerts_user_hour):,}, day={len(alerts_user_day):,} ({time.time() - t1:.1f}s)")
 
-    t2 = time.time()
-    alerts_host_hour, alerts_host_day = score_host_features(df_host)
-    print(f"[b3] Scored host Q3 alerts: hour={len(alerts_host_hour):,}, day={len(alerts_host_day):,} ({time.time() - t2:.1f}s)")
-
-    alerts_user_day, alerts_host_day = enrich_with_curated(curated_dir, alerts_user_day, alerts_host_day)
-    alerts_user_day, alerts_host_day = attach_redteam_labels(out_dir, alerts_user_day, alerts_host_day)
+    alerts_user_day = enrich_with_curated(curated_dir, alerts_user_day)
+    alerts_user_hour = fanout_so_far(out_dir / "flows", curated_dir, alerts_user_hour)
+    alerts_user_day = attach_redteam_labels(out_dir, alerts_user_day)
 
     p_uh = tv4_dir / "alerts_user_hour.parquet"
     p_ud = tv4_dir / "alerts_user_day.parquet"
-    p_hd = tv4_dir / "alerts_host_day.parquet"
-    p_hh = tv4_dir / "alerts_host_hour.parquet"
-    alerts_host_hour.to_parquet(p_hh, index=False, compression="zstd")
     alerts_user_hour.to_parquet(p_uh, index=False, compression="zstd")
     alerts_user_day.to_parquet(p_ud, index=False, compression="zstd")
-    alerts_host_day.to_parquet(p_hd, index=False, compression="zstd")
     print(f"[b3] Wrote {p_uh.name} ({p_uh.stat().st_size / 1e6:.1f} MB), "
-          f"{p_ud.name} ({p_ud.stat().st_size / 1e6:.1f} MB), "
-          f"{p_hd.name} ({p_hd.stat().st_size / 1e6:.1f} MB), {p_hh.name} ({p_hh.stat().st_size / 1e6:.1f} MB)")
+          f"{p_ud.name} ({p_ud.stat().st_size / 1e6:.1f} MB)")
 
-    check_finite(alerts_user_day, alerts_host_day)
+    check_finite(alerts_user_day)
     print("[b3] Next: python analysis/apply_exclusions.py --apply-rules, then analysis/evaluate_q6.py")
 
 
