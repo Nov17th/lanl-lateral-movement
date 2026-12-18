@@ -189,6 +189,23 @@ standalone Parquet bytes also differed slightly from the Mac-mirrored input.
 
 ## Engine decision and next trigger
 
+### Completed three-configuration comparison, 18 Dec
+
+The remaining two-worker Spark loads at 2×, 4× and 8× completed nine valid
+runs, with medians of 36.13, 39.76 and 51.87 seconds respectively. They
+matched the V1 output hash and completed tasks on both physical workers with
+zero task failures. Together with the earlier results, the comparison now
+has 54 correct runs and all six load levels for each configuration.
+
+At 32×, the four-thread DuckDB baseline took 53.53 seconds, Spark with one
+Mac worker took 323.16 seconds, and Spark with Mac and Windows workers took
+122.10 seconds. The second worker reduced Spark's median by 62.2% (2.65×
+speedup). DuckDB on one Mac completed every measured load sooner than either
+Spark configuration. Every configuration completed within the experiment's
+600-second timeout. Measurements span two sessions with uncontrolled cache
+and host load. Full ranges and the comparison table are in
+[`docs/tv2-v9-three-config.md`](../../docs/tv2-v9-three-config.md).
+
 First agree on a refresh deadline and host resource budget. A 60-second full
 refresh was proposed for comparing the two available machines; it is not a
 requirement of the original plan. If the actual workload later misses that

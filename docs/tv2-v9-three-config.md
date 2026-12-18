@@ -65,12 +65,37 @@ runs at 1×, 16× and 32× were already measured with these settings. Run only
 the missing 2×, 4× and 8× levels, then combine all rows with
 `analysis/build_v9_three_config.py`.
 
-The preview recorded 45 correct runs. DuckDB and one-worker Spark cover all
-six loads. The two-worker curve has measurements at 1×, 16× and 32× from the
-earlier session. Use `--allow-missing` when building the preview before the
-remaining two-worker results are available. At 32× the observed medians were
-53.5 s for DuckDB, 323.2 s for one-worker Spark and 122.1 s for two-worker Spark.
-Spark runs from separate sessions may reflect changes in OS cache and host load.
+The complete experiment recorded 54 correct runs, three at each load for each
+configuration. The missing two-worker levels were measured on 18 Dec 2026
+using Mac `192.168.0.107` and Windows `192.168.0.108`. All nine new runs
+matched the expected V1 output hash and executed successful tasks on both
+workers with zero failed tasks. Windows used Java 21.0.13.1 and Spark 4.3.0.
+
+| Input copies | DuckDB, 1 Mac | Spark, 1 Mac | Spark, Mac + Windows |
+| --- | ---: | ---: | ---: |
+| 1× | 1.67 s | 37.19 s | 22.66 s |
+| 2× | 3.47 s | 40.06 s | 36.13 s |
+| 4× | 6.58 s | 74.69 s | 39.76 s |
+| 8× | 12.80 s | 71.87 s | 51.87 s |
+| 16× | 27.18 s | 193.62 s | 83.78 s |
+| 32× | 53.53 s | 323.16 s | 122.10 s |
+
+Values are fresh-process wall-time medians. The line plot shows all six
+measured doubling levels and min–max whiskers. Adding the second Spark worker
+reduced the median time at 32× by 62.2%, giving a 2.65× speedup. DuckDB on
+one Mac completed every tested level sooner than either Spark configuration.
+The observed one-worker Spark range at 32× was 204.15–356.75 s, showing
+substantial variation across three repeats. OS cache and host load were
+uncontrolled, and the measurements span sessions on 17 and 18 Dec.
+
+The dashboard reads `three_config_results.parquet` (54 rows) and
+`spark_cluster_results.parquet` (18 rows) from `curated/tv2/`. Their matching
+metadata records the worker budgets and measurement sessions. The
+`v9-three-config-trend.html` figure is a standalone interactive plot.
+The [complete result package](https://drive.google.com/file/d/1UDz1TYmd9ApnxMgLvClB8Dzp_H-fBqah/view?usp=drivesdk)
+contains the plot, combined tables, source run records, per-run logs and the
+new two-worker event logs. The [shared TV2 data folder](https://drive.google.com/drive/folders/1XeEV7K1GEAWDooSE0RoUiPcZoJsWwsub)
+contains the updated dashboard Parquet and metadata files.
 
 ## Reading the result
 

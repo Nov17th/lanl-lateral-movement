@@ -214,10 +214,14 @@ The optional new view products are `capacity_results.parquet`,
 `capacity_metadata.json`, `scale_results.parquet`, `scale_metadata.json`,
 `tuned_scale_results.parquet`, `tuned_scale_metadata.json`,
 `windows_scale_summary.parquet`, `windows_scale_metadata.json`,
-`spark_cluster_results.parquet`, and `spark_cluster_metadata.json`.
+`spark_cluster_results.parquet`, `spark_cluster_metadata.json`,
+`three_config_results.parquet`, and `three_config_metadata.json`.
 A physical Spark cluster with one Mac and one Windows worker was measured at
-1×/16×/32×; all nine runs matched the expected hash and used both workers.
-No crossover was observed through 32×. The [cluster runbook](tv2-spark-cluster-benchmark.md)
+1×/2×/4×/8×/16×/32×. All 18 runs matched the expected hash and used both workers.
+The [three-configuration results](tv2-v9-three-config.md) compare all six
+levels with four-thread DuckDB and four-core Spark on one Mac, with 54 correct
+runs in total. One Mac running DuckDB was faster at every measured level.
+The [cluster runbook](tv2-spark-cluster-benchmark.md)
 records the mirrored-input setup and reproducible command. The Windows host
 was also tested separately with DuckDB at 1×/8×/16×/32×; the Mac 4/8-thread
 tuning results are in the V9 capacity report. The
