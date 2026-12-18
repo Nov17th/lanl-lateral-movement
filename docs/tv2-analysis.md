@@ -97,9 +97,10 @@ the review table. The sidebar selects a metric and start day, with the end
 following the clock. Flow count and bytes retain separate collection periods
 for days 1–15 and 16–23.
 
-Small dots mark every completed hour outside its past reference range. Large
-rings identify the top five table entries, ranked by distance beyond the range
-and limited to one hour per day. The hour-of-day profile takes medians over
+Small dots mark every completed hour above its reference upper bound. Large
+rings identify the top five table entries, ranked by the amount above that
+bound and limited to one hour per day. These elevated periods guide a review
+of source hosts, destinations and logon paths. The hour-of-day profile takes medians over
 the visible completed hours and leaves unavailable hours empty. The ACF chart
 recomputes from the completed prefix of the selected collection period.
 The shared live-chart component updates all three figures in place as the

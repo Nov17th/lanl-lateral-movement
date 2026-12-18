@@ -12,7 +12,7 @@ import pandas as pd
 from analysis.network_rhythm import add_band, acf_rows
 from analysis.scaling_worker import compute
 from analysis.tv2_common import result_hash
-from dashboard.views.network_rhythm import completed_hours, history_status, outside_reference, review_hours, timeline
+from dashboard.views.network_rhythm import completed_hours, history_status, above_reference, review_hours, timeline
 
 
 class RhythmChecks(unittest.TestCase):
@@ -33,7 +33,7 @@ class RhythmChecks(unittest.TestCase):
         frame = pd.DataFrame({"hour_bin": [0, 1, 24, 25], "hour": [0, 1, 0, 1],
                               "value": [100., 100., 130., 131.], "coverage": ["full"] * 4})
         result = add_band(frame, "value", "coverage")
-        self.assertEqual(outside_reference(result, "value").tolist(), [False, False, False, True])
+        self.assertEqual(above_reference(result, "value").tolist(), [False, False, False, True])
 
     def test_live_hours_appear_only_after_hour_end(self):
         frame = pd.DataFrame({"hour_bin": [0, 1, 23, 24, 1391]})
@@ -94,15 +94,19 @@ class RhythmChecks(unittest.TestCase):
 
     def test_review_hours_excludes_missing_ranges_and_shows_distinct_days(self):
         data = pd.DataFrame({
-            "hour_bin": [0, 1, 24, 48], "day": [1, 1, 2, 3], "hour": [0, 1, 0, 0],
-            "auth_logons": [15., 20., 2., 100.],
-            "auth_logons_lower": [5., 5., 5., np.nan],
-            "auth_logons_upper": [10., 10., 10., np.nan],
+            "hour_bin": [0, 1, 24, 48, 72], "day": [1, 1, 2, 3, 4], "hour": [0, 1, 0, 0, 0],
+            "auth_logons": [15., 20., 2., 100., 18.],
+            "auth_logons_lower": [5., 5., 5., np.nan, 5.],
+            "auth_logons_upper": [10., 10., 10., np.nan, 10.],
+            "auth_logons_median": [7.] * 5,
         })
         result = review_hours(data, "auth_logons")
-        self.assertEqual(result.hour_bin.tolist(), [1, 24])
-        self.assertEqual(result.direction.tolist(), ["Above", "Below"])
-        self.assertEqual(result.gap.tolist(), [10., 3.])
+        self.assertEqual(result.hour_bin.tolist(), [1, 72])
+        self.assertEqual(result.direction.tolist(), ["Above", "Above"])
+        self.assertEqual(result.gap.tolist(), [10., 8.])
+        traces = {trace.name: trace for trace in timeline(data, "auth_logons", "Logons").data}
+        self.assertEqual(list(traces["Above upper bound"].y), [15., 20., 18.])
+        self.assertEqual(list(traces["Top hours for review"].y), [20., 18.])
 
 
 class WorkloadChecks(unittest.TestCase):

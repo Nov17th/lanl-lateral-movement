@@ -39,20 +39,18 @@ def completed_hours(data, now):
     return data.loc[(data.hour_bin + 1) * clock.HOUR <= now].copy()
 
 
-def outside_reference(data, metric):
-    """Mask hours with an observation outside a complete reference range."""
+def above_reference(data, metric):
+    """Mask observed hours above the reference upper bound."""
     upper = data[metric + "_upper"]
-    lower = data[metric + "_lower"]
     value = data[metric]
-    return ((value > upper) | (value < lower)) & value.notna() & upper.notna() & lower.notna()
+    return (value > upper) & value.notna() & upper.notna()
 
 
 def review_hours(data, metric, limit=5):
-    """Rank the largest departures, keeping one hour per day."""
-    rows = data.loc[outside_reference(data, metric)].copy()
-    above = rows[metric] > rows[metric + "_upper"]
-    rows["gap"] = (rows[metric] - rows[metric + "_upper"]).where(above, rows[metric + "_lower"] - rows[metric])
-    rows["direction"] = above.map({True: "Above", False: "Below"})
+    """Rank the largest upper-bound exceedances, keeping one hour per day."""
+    rows = data.loc[above_reference(data, metric)].copy()
+    rows["gap"] = rows[metric] - rows[metric + "_upper"]
+    rows["direction"] = "Above"
     return rows.sort_values(["gap", "hour_bin"], ascending=[False, True]).drop_duplicates("day").head(limit)
 
 
@@ -71,14 +69,14 @@ def timeline(data, metric, label, highlights=None):
     figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash", "width": 2}, name="Past median"))
     figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#2563eb", "width": 2.5}, name="Observed",
                                customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
-    outside = data.loc[outside_reference(data, metric)]
-    if not outside.empty:
-        details = outside[["day", "hour"]].assign(history=history_status(outside, metric))
+    elevated = data.loc[above_reference(data, metric)]
+    if not elevated.empty:
+        details = elevated[["day", "hour"]].assign(history=history_status(elevated, metric))
         figure.add_trace(go.Scatter(
-            x=outside.hour_bin / 24 + 1, y=outside[metric], mode="markers",
+            x=elevated.hour_bin / 24 + 1, y=elevated[metric], mode="markers",
             marker={"size": 5, "color": "#b45309", "opacity": 0.7},
-            name="Outside reference range", customdata=details,
-            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>Observed: %{y:,.0f}<br>%{customdata[2]}<extra>Outside range</extra>"))
+            name="Above upper bound", customdata=details,
+            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>Observed: %{y:,.0f}<br>%{customdata[2]}<extra>Above upper bound</extra>"))
     if highlights is None:
         highlights = review_hours(data, metric)
     if not highlights.empty:
@@ -122,7 +120,7 @@ def render():
     except FileNotFoundError:
         st.info("The V1 aggregate data package is missing. Prepare the data before opening this view.")
         return
-    st.caption("For SOC leads · Find recurring activity and choose relative periods for closer review.")
+    st.caption("For SOC leads · Find elevated activity and prioritize periods for lateral-movement review.")
     st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
     st.sidebar.subheader("V1 controls")
     choice = st.sidebar.selectbox("Metric", list(METRICS))
@@ -157,7 +155,7 @@ def render():
     st.caption(f"Showing completed hours in days {days[0]}–{days[1]}. "
                "The shared clock controls the latest visible hour.")
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
-               "Small dots mark every hour outside the reference range. Large rings mark the hours in the table.")
+               "Small dots mark every hour above the upper bound. Large rings mark the hours in the table.")
     limited = history_status(selected, metric).eq("Limited history").sum()
     if limited:
         st.info(f"Limited history · {limited} visible hours use only 1–2 previous observations "
@@ -165,21 +163,21 @@ def render():
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
-        st.info("No measured hour outside its past reference range in this selection, or too little prior history to compare.")
+        st.info("No hour with an available reference exceeds the upper bound in this selection.")
     else:
-        st.markdown("**Top 5 hours for review** · Ranked by distance beyond the reference range, "
+        st.markdown("**Top 5 elevated hours for review** · Ranked by amount above the upper bound, "
                     "with at most one hour per day.")
         unit = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "bytes"}[metric]
         formatted = lambda values: [f"{value:,.0f}" for value in values]
         table = pd.DataFrame({
             "Relative time": [f"Day {day}, {hour:02d}:00" for day, hour in zip(candidates.day, candidates.hour)],
-            "Direction": candidates.direction.to_numpy(),
             f"Observed ({unit})": formatted(candidates[metric]),
             f"Past median ({unit})": formatted(candidates[metric + "_median"]),
-            f"Outside range by ({unit})": formatted(candidates.gap),
+            f"Above upper bound by ({unit})": formatted(candidates.gap),
             "History": history_status(candidates, metric).to_numpy(),
         })
         st.dataframe(table, hide_index=True, width="stretch")
+        st.caption("Review the source hosts, destinations and logon paths behind these activity increases.")
     total_label = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "flow bytes"}[metric]
     st.caption(f"Total observed {total_label} in days {days[0]}–{days[1]}: {selected[metric].sum():,.0f}. "
                "The current day includes completed hours through the shared clock.")
