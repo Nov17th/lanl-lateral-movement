@@ -15,19 +15,23 @@ import pandas as pd
 from statsmodels.tsa.stattools import acf
 from analysis.tv2_common import input_files, duckdb_workload
 
+BAND_METHOD = ("Previous 7 days at the same relative hour and coverage regime; "
+               "median +/- max(3*1.4826*MAD, 0.30*median), lower bound clipped at zero; "
+               "at least 1 previous observation; Limited history for 1-2 previous observations")
+
 
 def add_band(data, metric, regime):
-    """Previous seven days at the same relative hour/regime, at least 3 observations."""
+    """Previous seven days at the same hour/regime, with a 30% minimum half-width."""
     result = data.copy()
     for name in ("median", "lower", "upper", "history"):
         result[metric + "_" + name] = np.nan
     for i, row in result.iterrows():
         history = data[(data.hour_bin < row.hour_bin) & (data.hour_bin >= row.hour_bin - 168)
                        & (data.hour == row.hour) & (data[regime] == row[regime])][metric].dropna()
-        if len(history) < 3 or pd.isna(row[metric]):
+        if history.empty or pd.isna(row[metric]):
             continue
         median = float(history.median())
-        spread = 3 * 1.4826 * float((history - median).abs().median())
+        spread = max(3 * 1.4826 * float((history - median).abs().median()), 0.30 * median)
         result.loc[i, [metric + "_median", metric + "_lower", metric + "_upper", metric + "_history"]] = [median, max(0, median - spread), median + spread, len(history)]
     return result
 
@@ -84,7 +88,7 @@ def build(root, out):
             "input_files": len(items), "input_rows": input_rows, "clean_logons": int(data.auth_logons.sum()),
             "flow_rows_all_days": int(data.flow_count.sum()), "flow_rows_days_1_23": int(data.loc[data.day <= 23, "flow_count"].sum()),
             "relative_hours": len(data), "flow_coverage_days": pd.Series(regimes).value_counts().to_dict(),
-            "band": "Past 7 days, same relative hour and coverage regime; median +/- 3*1.4826*MAD; at least 3 previous values; descriptive, not a confidence interval or attack score",
+            "band": BAND_METHOD,
             "flow_display_days": [1, 23], "time": "One-based anonymized seconds; no calendar dates or timezone inference",
             "acf_at_24_168": [r for r in correlations if r["lag_hours"] in (24, 168)],
             "peak_relative_hours": data.groupby("hour").auth_logons.median().nlargest(8).index.astype(int).tolist()}

@@ -68,15 +68,21 @@ and provenance remain in the external `inputs.json` manifest.
   observed, rather than proof that the network was idle.
 - Each metric has `_median`, `_lower`, `_upper`, `_history` fields. For a given
   hour, only the previous seven days at the same relative hour and collection
-  regime enter its reference band. At least three earlier observations are
-  required. The band is median ± 3×1.4826×MAD, truncated at zero below.
+  regime enter its reference band. A comparison starts with one earlier
+  observation, allowing day 2 to be compared with day 1.
+  The half-width is max(3×1.4826×MAD, 30%×median), with the lower bound clipped
+  at zero. The 30% floor applies at every history length.
+  Comparisons with 1–2 previous observations carry a Limited history label
+  in the review table and marker hover text.
 
 The band is descriptive, not a fitted confidence interval or an attack score.
 It does not require a supposedly benign training period; potential attacks can
 be present in the history. Baselines are computed before display filters and
 never use future values. When coverage changes at day 16, previous full days
 are not mixed with partial days to explain the collection drop as unusual
-network activity. Initial insufficient-history bands remain NULL.
+network activity. Hours with no prior same-hour observation retain NULL bounds.
+The dashboard recalculates the reference columns using this method when
+loading a package produced by an earlier version.
 
 V1 displays auth on days 1–58 and flows on days 1–23. Run-sequence plots show
 actual counts plus the reference band. The hour-of-day profile uses the median

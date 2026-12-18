@@ -12,10 +12,29 @@ import pandas as pd
 from analysis.network_rhythm import add_band, acf_rows
 from analysis.scaling_worker import compute
 from analysis.tv2_common import result_hash
-from dashboard.views.network_rhythm import completed_hours, review_hours, timeline
+from dashboard.views.network_rhythm import completed_hours, history_status, outside_reference, review_hours, timeline
 
 
 class RhythmChecks(unittest.TestCase):
+    def test_day_two_minimum_band_and_limited_history(self):
+        frame = pd.DataFrame({"hour_bin": [0, 24, 48, 72], "hour": [0] * 4,
+                              "value": [100., 120., 200., 1000.], "coverage": ["full"] * 4})
+        result = add_band(frame, "value", "coverage")
+        self.assertTrue(pd.isna(result.loc[0, "value_median"]))
+        self.assertEqual(result.loc[1, "value_median"], 100.)
+        self.assertEqual(result.loc[1, "value_lower"], 70.)
+        self.assertEqual(result.loc[1, "value_upper"], 130.)
+        self.assertEqual(result.loc[2, "value_median"], 110.)
+        self.assertAlmostEqual(result.loc[2, "value_upper"], 110. + 3 * 1.4826 * 10)
+        self.assertEqual(history_status(result, "value").tolist(),
+                         ["No history", "Limited history", "Limited history", "Established history"])
+
+    def test_thirty_percent_boundary_is_inclusive(self):
+        frame = pd.DataFrame({"hour_bin": [0, 1, 24, 25], "hour": [0, 1, 0, 1],
+                              "value": [100., 100., 130., 131.], "coverage": ["full"] * 4})
+        result = add_band(frame, "value", "coverage")
+        self.assertEqual(outside_reference(result, "value").tolist(), [False, False, False, True])
+
     def test_live_hours_appear_only_after_hour_end(self):
         frame = pd.DataFrame({"hour_bin": [0, 1, 23, 24, 1391]})
         for now, expected in [(0, []), (3599, []), (3600, [0]),
@@ -71,7 +90,7 @@ class RhythmChecks(unittest.TestCase):
         fills = [trace for trace in figure.data if trace.fill == "tonexty"]
         self.assertEqual(len(fills), 2)
         self.assertLess(max(fills[0].x), 5)
-        self.assertGreaterEqual(min(fills[1].x), 8)
+        self.assertGreaterEqual(min(fills[1].x), 6)
 
     def test_review_hours_excludes_missing_ranges_and_shows_distinct_days(self):
         data = pd.DataFrame({

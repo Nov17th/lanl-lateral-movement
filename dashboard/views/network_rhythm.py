@@ -7,7 +7,7 @@ import streamlit as st
 from dashboard.style import style_figure
 from dashboard import clock, tv2_data
 from dashboard.live_chart import live_chart
-from analysis.network_rhythm import acf_rows
+from analysis.network_rhythm import acf_rows, add_band
 
 METRICS = {"Successful human logons": ("auth_logons", "Logons per hour"),
            "Flow count": ("flow_count", "Flows per hour"),
@@ -17,6 +17,21 @@ FLOW_PERIODS = {
     "Higher coverage · days 1–15": (1, 15, "full_days_1_15"),
     "Partial coverage · days 16–23": (16, 23, "partial_days_16_23"),
 }
+
+
+@st.cache_data(show_spinner=False)
+def reference_data(data, metric):
+    """Apply the current reference method to older and newly built data packages."""
+    regime = "auth_coverage" if metric == "auth_logons" else "flow_coverage"
+    return add_band(data, metric, regime)
+
+
+def history_status(data, metric):
+    counts = data.get(metric + "_history", pd.Series(index=data.index, dtype=float))
+    status = pd.Series("No history", index=data.index)
+    status.loc[counts >= 3] = "Established history"
+    status.loc[counts.between(1, 2)] = "Limited history"
+    return status
 
 
 def completed_hours(data, now):
@@ -58,19 +73,21 @@ def timeline(data, metric, label, highlights=None):
                                customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
     outside = data.loc[outside_reference(data, metric)]
     if not outside.empty:
+        details = outside[["day", "hour"]].assign(history=history_status(outside, metric))
         figure.add_trace(go.Scatter(
             x=outside.hour_bin / 24 + 1, y=outside[metric], mode="markers",
             marker={"size": 5, "color": "#b45309", "opacity": 0.7},
-            name="Outside reference range", customdata=outside[["day", "hour"]],
-            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>Observed: %{y:,.0f}<extra>Outside range</extra>"))
+            name="Outside reference range", customdata=details,
+            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>Observed: %{y:,.0f}<br>%{customdata[2]}<extra>Outside range</extra>"))
     if highlights is None:
         highlights = review_hours(data, metric)
     if not highlights.empty:
+        details = highlights[["day", "hour", "direction"]].assign(history=history_status(highlights, metric))
         figure.add_trace(go.Scatter(
             x=highlights.hour_bin / 24 + 1, y=highlights[metric], mode="markers",
             marker={"symbol": "circle-open", "size": 13, "color": "#92400e", "line": {"width": 2}},
-            name="Top hours for review", customdata=highlights[["day", "hour", "direction"]],
-            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{customdata[2]} past range: %{y:,.0f}<extra></extra>"))
+            name="Top hours for review", customdata=details,
+            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{customdata[2]} past range: %{y:,.0f}<br>%{customdata[3]}<extra></extra>"))
     figure.update_traces(connectgaps=False)
     style_figure(figure)
     figure.update_layout(title=f"Observed {label.lower()} vs recent history", xaxis_title="Relative day", yaxis_title=label,
@@ -110,7 +127,7 @@ def render():
     st.sidebar.subheader("V1 controls")
     choice = st.sidebar.selectbox("Metric", list(METRICS))
     metric, label = METRICS[choice]
-    known = completed_hours(data, now)
+    known = completed_hours(reference_data(data, metric), now)
     if known.empty:
         st.info("The first hourly total appears at day 1 01:00. Advance the shared clock to begin.")
         return
@@ -141,6 +158,10 @@ def render():
                "The shared clock controls the latest visible hour.")
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
                "Small dots mark every hour outside the reference range. Large rings mark the hours in the table.")
+    limited = history_status(selected, metric).eq("Limited history").sum()
+    if limited:
+        st.info(f"Limited history · {limited} visible hours use only 1–2 previous observations "
+                "at the same relative hour. The reference range has a minimum half-width of 30% of its median.")
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
@@ -156,6 +177,7 @@ def render():
             f"Observed ({unit})": formatted(candidates[metric]),
             f"Past median ({unit})": formatted(candidates[metric + "_median"]),
             f"Outside range by ({unit})": formatted(candidates.gap),
+            "History": history_status(candidates, metric).to_numpy(),
         })
         st.dataframe(table, hide_index=True, width="stretch")
     total_label = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "flow bytes"}[metric]
@@ -192,7 +214,8 @@ def render():
     with st.expander("Source, coverage and reference method"):
         st.write({"Source": meta["source"], "Completed hours shown": len(selected),
                   "As of": clock.moment(now)})
-        st.write("The past variation range is the median ± 3 × 1.4826 × MAD from up to seven previous days "
-                 "at the same relative hour and coverage level. It summarizes past variation and needs "
-                 "at least three observations.")
+        st.write("The reference uses up to seven previous days at the same relative hour and coverage level. "
+                 "Its half-width is the larger of 3 × 1.4826 × MAD and 30% of the median. "
+                 "The lower bound is clipped at zero. Comparisons start with one previous observation. "
+                 "Limited history marks comparisons with 1–2 previous observations.")
         st.write("Flow coverage labels compare recorded daily counts with those from days 1–15.")
