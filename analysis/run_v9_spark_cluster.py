@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark V9 Spark SQL on two physical workers with mirrored Parquet inputs."""
+"""Benchmark V9 Spark SQL on physical workers with mirrored Parquet inputs."""
 
 import argparse
 from collections import Counter
@@ -211,7 +211,7 @@ def main():
         print(f"{index}/{len(jobs)} {copies}x repeat {repeat}: {row['status']}; "
               f"{row['wall_seconds']:.2f}s", flush=True)
     metadata = {"generated_at": datetime.now(timezone.utc).isoformat(),
-                "scope": "Physical Spark Standalone cluster: one Mac worker and one Windows worker",
+                "scope": f"Spark Standalone on {len(args.required_hosts)} physical worker(s)",
                 "master": args.master, "required_hosts": args.required_hosts,
                 "uri_root": args.uri_root, "storage": "Identical projected Parquet mirrored locally on both hosts; staging excluded from wall time",
                 "input_manifest_sha256": hashlib.sha256((args.inputs / "inputs.json").read_bytes()).hexdigest(),

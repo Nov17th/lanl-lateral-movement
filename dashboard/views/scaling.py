@@ -88,6 +88,43 @@ def decision_chart(tuned, cluster):
     return figure, summary
 
 
+def three_config_chart(runs):
+    """Compare measured load trends with a fixed per-worker core/heap budget."""
+    labels = ("DuckDB · 1 Mac", "Spark · 1 Mac", "Spark · Mac + Windows")
+    colors = (BLUE, "#64748b", AMBER)
+    loads = (1, 2, 4, 8, 16, 32)
+    figure = go.Figure()
+    summary = {}
+    for label, color in zip(labels, colors):
+        valid = runs[(runs.configuration == label) & (runs.status == "ok")]
+        grouped = valid.groupby("copies").wall_seconds.agg(["median", "min", "max", "count"])
+        grouped = grouped.reindex(loads)
+        summary[label] = grouped
+        figure.add_scatter(
+            name=label, mode="lines+markers", x=[f"{load}×" for load in loads],
+            y=grouped["median"], connectgaps=False,
+            line={"color": color, "width": 3}, marker={"size": 9},
+            error_y={"type": "data", "array": grouped["max"] - grouped["median"],
+                     "arrayminus": grouped["median"] - grouped["min"], "visible": True},
+            customdata=[[load, int(row["count"]), row["min"], row["max"]]
+                        for load, row in grouped.fillna({"count": 0}).iterrows()],
+            hovertemplate=("%{fullData.name}<br>Load: %{customdata[0]}×"
+                           "<br>Median: %{y:.2f} s<br>Range: %{customdata[2]:.2f}–%{customdata[3]:.2f} s"
+                           "<br>Correct runs: %{customdata[1]}/3<extra></extra>"),
+        )
+    style_figure(figure)
+    missing = [f"{load}×" for load, median in summary[labels[2]]["median"].items()
+               if pd.isna(median)]
+    title = (f"Runtime by input size · Spark two workers pending at {', '.join(missing)}"
+             if missing else "Runtime as the repeated input grows from 1× to 32×")
+    figure.update_layout(title=title,
+                         xaxis_title="Copies of the 58-day snapshot (each step doubles load)",
+                         yaxis_title="Median total runtime (seconds)", height=500,
+                         margin={"l": 25, "r": 25, "t": 65, "b": 75})
+    figure.update_yaxes(rangemode="tozero")
+    return figure, summary
+
+
 def load_chart(data, windows=None, tuned=None, cluster=None):
     ok = data[data.status == "ok"]
     summary = ok.groupby("copies", as_index=False).agg(
@@ -162,9 +199,32 @@ def render():
     scaled = optional_table("scale_results.parquet")
     tuned = optional_table("tuned_scale_results.parquet")
     cluster = optional_table("spark_cluster_results.parquet")
+    three = optional_table("three_config_results.parquet")
     windows = optional_table("windows_scale_summary.parquet")
     concurrent = optional_table("capacity_results.parquet")
     real_duck = data[(data.engine == "duckdb") & (data.days == 58) & (data.status == "ok")]
+
+    if three is not None:
+        st.subheader("How one-host and two-host runtimes change with load")
+        trend, trend_summary = three_config_chart(three)
+        st.plotly_chart(trend, width="stretch")
+        at_32 = {label: frame.loc[32, "median"] for label, frame in trend_summary.items()}
+        if all(pd.notna(seconds) for seconds in at_32.values()):
+            duck, one, two = at_32.values()
+            direction = "lower" if two < one else "higher"
+            st.info(f"At 32×, one Mac took {duck:.1f} s with DuckDB and {one:.1f} s "
+                    f"with Spark. Spark on two workers took {two:.1f} s, "
+                    f"{abs(one - two) / one * 100:.0f}% {direction} than Spark on one worker. "
+                    "This tests the value of adding a worker; no one-host capacity failure "
+                    "has been inferred from a line crossing.")
+        st.caption("Three correct fresh-process runs per point; markers are medians and whiskers "
+                   "show the observed min–max range. Lines connect measured doubling levels only. "
+                   "DuckDB used four threads and a 3 GiB memory limit on one Mac. Spark used four "
+                   "executor cores and 3 GiB heap per worker in Standalone mode, with one or two "
+                   "physical workers. Driver and worker overhead add to Spark's heap budget.")
+        st.caption("The 2×–32× inputs repeat and time-shift the same 58-day observations. "
+                   "Spark times exclude staging the mirrored data. The 1×, 16× and 32× "
+                   "two-worker points come from an earlier session with the same worker settings.")
 
     chart, direct = (decision_chart(tuned, cluster)
                      if tuned is not None and cluster is not None else (None, None))
