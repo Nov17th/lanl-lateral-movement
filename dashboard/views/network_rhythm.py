@@ -17,20 +17,20 @@ FLOW_PERIODS = {
 }
 
 
-def review_hours(data, metric, limit=5):
-    """Largest measured departures from a past-only reference, for review only."""
+def outside_reference(data, metric):
+    """Mask hours with an observation outside a complete reference range."""
     upper = data[metric + "_upper"]
     lower = data[metric + "_lower"]
     value = data[metric]
-    above = value > upper
-    below = value < lower
-    rows = data.loc[(above | below) & value.notna() & upper.notna() & lower.notna()].copy()
-    if rows.empty:
-        return rows.assign(gap=pd.Series(dtype=float), direction=pd.Series(dtype=str))
-    rows["gap"] = rows.apply(
-        lambda row: row[metric] - row[metric + "_upper"] if row[metric] > row[metric + "_upper"]
-        else row[metric + "_lower"] - row[metric], axis=1)
-    rows["direction"] = rows[metric].gt(rows[metric + "_upper"]).map({True: "Above", False: "Below"})
+    return ((value > upper) | (value < lower)) & value.notna() & upper.notna() & lower.notna()
+
+
+def review_hours(data, metric, limit=5):
+    """Rank the largest departures, keeping one hour per day."""
+    rows = data.loc[outside_reference(data, metric)].copy()
+    above = rows[metric] > rows[metric + "_upper"]
+    rows["gap"] = (rows[metric] - rows[metric + "_upper"]).where(above, rows[metric + "_lower"] - rows[metric])
+    rows["direction"] = above.map({True: "Above", False: "Below"})
     return rows.sort_values(["gap", "hour_bin"], ascending=[False, True]).drop_duplicates("day").head(limit)
 
 
@@ -49,11 +49,20 @@ def timeline(data, metric, label, highlights=None):
     figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash", "width": 2}, name="Past median"))
     figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#2563eb", "width": 2.5}, name="Observed",
                                customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
-    if highlights is not None and not highlights.empty:
+    outside = data.loc[outside_reference(data, metric)]
+    if not outside.empty:
+        figure.add_trace(go.Scatter(
+            x=outside.hour_bin / 24 + 1, y=outside[metric], mode="markers",
+            marker={"size": 5, "color": "#b45309", "opacity": 0.7},
+            name="Outside reference range", customdata=outside[["day", "hour"]],
+            hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>Observed: %{y:,.0f}<extra>Outside range</extra>"))
+    if highlights is None:
+        highlights = review_hours(data, metric)
+    if not highlights.empty:
         figure.add_trace(go.Scatter(
             x=highlights.hour_bin / 24 + 1, y=highlights[metric], mode="markers",
-            marker={"symbol": "circle-open", "size": 11, "color": "#b45309", "line": {"width": 2}},
-            name="Hours for review", customdata=highlights[["day", "hour", "direction"]],
+            marker={"symbol": "circle-open", "size": 13, "color": "#92400e", "line": {"width": 2}},
+            name="Top hours for review", customdata=highlights[["day", "hour", "direction"]],
             hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{customdata[2]} past range: %{y:,.0f}<extra></extra>"))
     figure.update_traces(connectgaps=False)
     style_figure(figure)
@@ -111,13 +120,14 @@ def render():
                    "Compare activity within the chosen coverage period. Fewer recorded flows can reflect gaps in collection.")
     selected = data[data.day.between(*days)]
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
-               "Open circles highlight observations outside the past range for review.")
+               "Small dots mark every hour outside the reference range. Large rings mark the hours in the table.")
     candidates = review_hours(selected, metric)
     st.plotly_chart(timeline(selected, metric, label, candidates), width="stretch")
     if candidates.empty:
         st.info("No measured hour outside its past reference range in this selection, or too little prior history to compare.")
     else:
-        st.markdown("**Days furthest outside past variation** · The table shows the largest departure for each listed day.")
+        st.markdown("**Top 5 hours for review** · Ranked by distance beyond the reference range, "
+                    "with at most one hour per day.")
         unit = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "bytes"}[metric]
         formatted = lambda values: [f"{value:,.0f}" for value in values]
         table = pd.DataFrame({
