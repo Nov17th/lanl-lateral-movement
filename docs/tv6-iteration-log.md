@@ -6,19 +6,19 @@ outside the repo; file paths below are rewritten to repo paths. Paths that still
 
 ---
 
-## Nhật ký vòng lặp – dòng của TV6 b1 (chép vào nhật ký chung; số vòng do nhóm đánh lại)
+## Iteration log: TV6 b1 row (to copy into the team's log; the team renumbers the rounds)
 
-| Vòng | Câu hỏi cần | Kiểm tra | Thấy gì | Xử lý | Kiểm tra lại |
+| Round | Question it serves | Check | Found | Action | Re-check |
 |---|---|---|---|---|---|
-| 11 (TV6 b1, 08/12) | Q4 (phần TV6): proc đã đủ sạch để ghép vào auth (b2) chưa; "tiến trình mới trên máy" có đo được không | `pipeline/run_clean_proc.py` trên cả 58 ngày: null, "?", dòng trùng, định dạng tên, thời gian lệch ngày; số dòng so với `report_proc.md` và `proc_coverage_by_day.csv`; tỷ lệ cặp (máy, tiến trình) mới theo tuổi máy | Không có null, "?", dòng trùng; 335.842.571 Start khớp từng ngày. 86,6% Start chạy dưới tài khoản máy. 34 tài khoản máy chạy trên máy khác tên (2% Start của tài khoản máy, phần lớn là C3552$ trên C15888). Tuổi máy 0 ngày thì 100% cặp là mới, 1 ngày 19%, 2 ngày 11%, sau tuần đầu vẫn 1–12%/ngày (22% ở tuổi 14 ngày do rollout). 51,7% cặp mới trên máy hơn 7 ngày tuổi đến từ rollout (một tiến trình mới trên ≥100 máy cùng ngày; lớn nhất ngày 15) | Chỉ giữ Start; giữ mọi loại tài khoản và thêm cột `acct_kind`; không bỏ dòng nào khác; xếp theo (comp, time). Thêm bảng `host_proc` (bảng tiến trình theo máy) và `proc_rarity`. Ghi cảnh báo warm-up và rollout cho b2 | 24/24 kiểm tra PASS (`reports/tv6/clean_proc/report.md`); chạy lại cho file giống hệt từng byte. b2 chọn cửa sổ warm-up và cách xử lý rollout từ `b1_warmup_by_host_age.csv`, `b1_new_pairs_by_day.csv` |
+| 11 (TV6 b1, 08/12) | Q4 (TV6's part): is proc clean enough to join with auth (b2), and can "a process new on the host" be measured | `pipeline/run_clean_proc.py` over all 58 days: nulls, "?", duplicate rows, name formats, times outside their day; row counts against `report_proc.md` and `proc_coverage_by_day.csv`; share of new (host, process) pairs by host age | No nulls, "?" or duplicate rows; 335,842,571 Start rows, matching day by day. 86.6% of Starts run under machine accounts. 34 machine accounts run on a host with another name (2% of machine-account Starts, mostly C3552$ on C15888). At host age 0 days 100% of pairs are new, at 1 day 19%, at 2 days 11%, and after the first week still 1-12% a day (22% at age 14 days, a rollout). 51.7% of new pairs on hosts older than 7 days come from rollouts (a process new on >= 100 hosts the same day; the largest on day 15) | Keep only Start; keep every account kind and add the column `acct_kind`; drop no other row; sort by (comp, time). Add the tables `host_proc` (processes per host) and `proc_rarity`. Note the warm-up and rollout caveats for b2 | 24/24 checks PASS (`reports/tv6/clean_proc/report.md`); a rerun with the same library versions gives byte-identical files (on the team's versions: the same rows, §12). b2 picks its warm-up window and its rollout handling from `warmup_by_host_age.csv` and `new_pairs_by_day.csv` |
 
 ---
 
-## Nhật ký vòng lặp – dòng của TV6 b2 (chép vào nhật ký chung; số vòng do nhóm đánh lại)
+## Iteration log: TV6 b2 row (to copy into the team's log; the team renumbers the rounds)
 
-| Vòng | Câu hỏi cần | Kiểm tra | Thấy gì | Xử lý | Kiểm tra lại |
+| Round | Question it serves | Check | Found | Action | Re-check |
 |---|---|---|---|---|---|
-| 12 (TV6 b2, 10/12) | Q4 (phần TV6): máy bị đăng nhập chạy gì; tín hiệu "tiến trình mới" có giữ trên toàn bộ đăng nhập không, và có thấy ở máy ngoài nhãn không | `pipeline/run_logon_proc.py`: ghép 100,9 triệu đăng nhập từ xa với proc trong 10 phút sau; so với vòng 10 của TV1; thử warm-up theo máy và ngưỡng lan 24 giờ; soát 534 máy C17693 chạm | Tái lập đúng số của TV1 (724 lần; 82,3 / 9,8 / 36,0%); trên toàn bộ đăng nhập thường: 47,1 / 0,2 / 0,7%. Warm-up theo máy gần như không đổi kết quả (34,3% so với 0,645%). Lọc rollout (lan < 100 máy/24 giờ): red team 31,8%, thường 0,389% (gấp 82 lần). Đứng một mình vẫn đánh dấu ~5.000 đăng nhập/ngày. 61/220 máy ngoài nhãn có tín hiệu (15,1% số lần C17693 đăng nhập vào, thường 0,65%), chỉ vào ngày 9, 13–16; 56/61 máy có chung tiến trình mới với máy trong nhãn. P8920, P14583, P14582, P8881 gần như chỉ mới ở máy C17693 chạm (P14583: 73/73 máy) | Ghép theo thời gian, không cắt ở nửa đêm (0,49% đăng nhập); counts = NULL khi máy đích không có proc trong ngày; giữ 4 ngưỡng lan để so, chưa chốt; dùng tiến trình mới làm đặc trưng/ngữ cảnh, không làm cảnh báo riêng; gửi TV1 danh sách 61 máy và các tiến trình nghi là công cụ của kẻ tấn công để soát tay (câu 8 checklist) | 12 PASS, 0 FAIL (`reports/tv6/logon_proc/report.md`); đếm bằng tổng tích luỹ khớp ghép trực tiếp trên 18.268 đăng nhập mẫu. Lần đầu chạy trên bản tạm (lọc HUMAN_OK trên auth thô); chạy lại trên tầng clean của TV3 (commit 0abb087): cùng 100.879.723 đăng nhập, mọi file đầu ra giống hệt từng byte. Chốt ngưỡng lan ở b6 trên V7 |
+| 12 (TV6 b2, 10/12) | Q4 (TV6's part): what runs on a host after a logon; does the "new process" signal hold over all logons, and does it show on hosts outside the labels | `pipeline/run_logon_proc.py`: joins 100.9 million remote logons with the process starts in the 10 min after each; compared with TV1's round 10; tried a per-host warm-up and 24-hour spread cut-offs; checked the 534 hosts C17693 reached | Reproduces TV1's numbers exactly (724 events; 82.3 / 9.8 / 36.0%); over all ordinary logons: 47.1 / 0.2 / 0.7%. A per-host warm-up barely changes the result (34.3% vs 0.645%). Rollout filter (spread < 100 hosts in 24 h): red team 31.8%, ordinary 0.389% (82 times as often). On its own it still flags ~5,000 logons a day. 61 of 220 hosts outside the labels show the signal (15.1% of C17693's logons to them, against 0.65% normally), only on days 9 and 13-16; 56 of the 61 share a new process with labelled hosts. P8920, P14583, P14582, P8881 are new almost only on hosts C17693 reached (P14583: 73 of 73 hosts) | Join by time, not cut at midnight (0.49% of logons cross it); counts = NULL when the destination has no proc that day; keep the 4 spread cut-offs to compare, none chosen; use "new process" as a feature or as context, not as an alert of its own; sent TV1 the 61 hosts and the processes that look like attacker tools for a manual check (question 8 of the checklist) | 12 PASS, 0 FAIL (`reports/tv6/logon_proc/report.md`); counts by running sums match a direct join on a sample of 18,268 logons. First run on a stopgap (HUMAN_OK filter on raw auth); rerun on TV3's clean layer (commit 0abb087): the same 100,879,723 logons, every output file byte-identical. No cut-off was chosen later either: b3 turns all four into one rarity feature (b3/b6 §1) |
 
 ---
 
@@ -26,18 +26,15 @@ outside the repo; file paths below are rewritten to repo paths. Paths that still
 
 ## 0. Inputs from teammates
 
-TV4 pushed branch `hung-dev` (commit `2cd9c7e`, not merged into main). TV4's three scripts were run locally
-with the team's pinned versions (duckdb 2.0.0, pandas 3.1.1, numpy 2.4.6; pyarrow 26.0.1, needed by
-pandas but missing from the team's requirements). Logs are in `tv6/local/tv4_runs/2cd9c7e/`:
+TV4's code (`analysis/feature_spec.py`, `run_features.py`, `score_anomalies.py`, `alerting.py`, `evaluate_q6.py`) is
+on main since 18/12, and TV6's scripts import it from the repo. Before that, TV6 ran a separate copy of TV4's branch
+`hung-dev` (`2cd9c7e` from 11/12, `57d5308` from 13/12, §5); the switch is in §13. TV4's steps were run locally on
+18/12 in the team environment (duckdb 2.0.0, pandas 3.1.1, numpy 2.4.6, pyarrow 26.0.1, scikit-learn 1.9.1):
 
 - `analysis/run_features.py --source-mode clean`: 100,879,723 logons, an exact match with TV3's
   `curated/edge_day`. `features_user_hour` has 6,384,239 rows; red team user-hours aligned 282/282.
 - `analysis/score_anomalies.py`, then `analysis/evaluate_q6.py` (pre-review). At 20/day, Full catches
-  15.4% of red team user-days and 47.0% of events; No-NTLM catches 14.3% and 45.2%.
-- The only messages were pandas `inplace` deprecation warnings.
-
-TV4's code is kept as `tv6/.deps/tv4_2cd9c7e` (a `git archive` of the commit, git-ignored), so TV6's
-scripts import TV4's registry and evaluation code without checking out their branch.
+  14.9% of red team user-days and 45.7% of events; No-NTLM catches 11.4% and 37.3%.
 
 ## 1. Decided before any result was seen
 
@@ -45,55 +42,64 @@ scripts import TV4's registry and evaluation code without checking out their bra
 |---|---|---|
 | Model | scikit-learn `IsolationForest`, defaults (100 trees, 256 rows per tree, all features, no bootstrap) | Plan: unsupervised second opinion. Defaults, so nothing is tuned on the labels |
 | Training | refit per day on days d-7..d-1, score day d; days 1-3 not scored | Same causal window as TV4. The plan rules out using later days |
-| Feature sets | TV4 registry `no_ntlm` and `full`, each with and without proc | Plan: "có và không có đặc trưng tiến trình mới". D7 requires reporting without NTLM |
+| Feature sets | TV4 registry `no_ntlm` and `full`, each with and without proc | Plan: "with and without the new-process features". D7 requires reporting without NTLM |
 | Proc features | `proc_n_dst_new`, `proc_share_new`, `proc_max_rarity` | b2's "new on host after warm-up" plus rarity over all four b2 spread cut-offs, so no cut-off is picked from the labels |
 | Missing proc | fill 0 | Missing data must never raise a score |
 | Transform | log1p on counts | Heavy tails. TV4 does the same before its z-scores |
 | Unit | user-day = max over hours | V7's unit (TV4) |
 | Seeds | 0 (main), 1, 2 | Report the spread, not one lucky seed |
 | Join | `(user_id, hour_bin)` with b2 logons, not TV4's suggested `(top_dst_comp, day, hour)` | Counts only processes after this account's own logons |
-| Yardstick | TV4's `evaluate_q6.py` functions, unchanged | Lines comparable with TV4's on V7 |
+| Yardstick | TV4's evaluation code (`evaluate_q6.py`; `alerting.py` since 18/12), unchanged | Lines comparable with TV4's on V7 |
 
 ## 2. First results and what was added after seeing them
 
-First b6 run (4 models): the Isolation Forest was far above TV4's score. At 20/day, IF without NTLM caught
-44.6% of red team user-days and 67.7% of events; TV4 No-NTLM caught 14.3% and 45.2%. A gap this large
-needed explaining before it is reported, so two checks were added. Both are labelled as added after the
-first results:
+The first b6 run (4 models) put the Isolation Forest far above the z-score, and that still holds on TV4's code on
+main (numbers from the 18/12 run): at 20/day, IF without NTLM catches 54.9% of red team user-days and 73.2% of events;
+the z-score No-NTLM catches 11.4% and 37.3%. A gap this large needed explaining before it is reported, so two checks
+were added. Both are labelled as added after the first results:
 
-1. **Source-host control** (b3 models `if_no_ntlm_no_srchost[_proc]`). TV4's `max_src_distinct_users`
-   counts users on the source host over the whole day, so it sees later hours. It can also single out
-   C17693, which holds 701/749 events. Without it, IF still catches 37.1% of user-days and 62.2% of
-   events at 20/day; with proc, 41.7% and 67.4%. The gap to TV4 is not that feature.
-2. **How the budget is spent over days** (b6 diagnostic, TV4's yardstick unchanged). TV4's threshold is
-   set on days 4-30 as a whole, and at 20/day TV4 No-NTLM spends 328 of its 540 alerts on day 6. With a
-   fixed N per day, the gap narrows but stays: at 20/day TV4 No-NTLM catches 13.7% of user-days and 40.1%
-   of events; IF + proc catches 27.4% and 54.8%.
+1. **Source-host control** (b3 models `if_no_ntlm_no_srchost[_proc]`). TV4's `max_src_distinct_users` counted the
+   users on the source host over the whole day, so it saw later hours (TV4 changed it on 17/12 to count only up to the
+   hour). It can also single out C17693, which holds 701/749 events. Without the source-host group, the IF still
+   catches 54.9% of user-days and 73.5% of events at 20/day; with proc, 56.0% and 76.5%. The gap to the z-score is
+   not that feature.
+2. **How the budget is spent over the days** (b6 diagnostic). Most alerts of every list fall on day 6: at 20/day,
+   621 of the z-score No-NTLM's 983 alerts on days 4-30, and 675 of IF + proc's 1,453. The first version of this check
+   also ranked user-days within each day (a fixed number of alerts a day); that ranking needs the whole day's scores,
+   the look-ahead TV4 removed, so it was dropped on 18/12, and the per-day threshold X_d now plays its role (§13).
 
-Nothing in §1 was changed after the results.
+Nothing in §1 was changed after the results. The IF's threshold floor, set when TV4's per-day threshold arrived, is
+in §13.
 
 ## 3. Results (main seed; the range over 3 seeds is in brackets, from `reports/tv6/evaluate_ml/report.md`)
 
-| At 20 alerts/day (days 4-30) | User-days | Events | Alerts/day on quiet days 31-58 |
-|---|---|---|---|
-| TV4 No-NTLM | 14.3% | 45.2% | 1.6 |
-| IF, no NTLM | 44.6% (41.7-44.6) | 67.7% (65.9-67.7) | 13.2 |
-| IF + new processes, no NTLM | 49.7% (44.6-49.7) | 71.8% (68.5-72.0) | 18.7 |
+Run of 18/12 on TV4's code on main. The rule is TV4's: a budget B (alerts/day) gives each day d a threshold X_d from
+days d-7..d-1 only; a red team user-day is caught when an hour at or after its first red team hour crosses X_d;
+latency = end of that hour - first red team second. The IF's X_d has no floor (§13).
 
-- **New-process features:** +4.1 points of events at 20/day, and the seed ranges don't overlap.
-  User-days gain 5.1 points, but those ranges touch. The cost is +5.5 alerts/day on quiet days at the same
-  budget. In the source-host control pair the gain is similar (+5.2 events, +4.6 user-days). With NTLM
-  included it is mixed (+1.2 events, -3.4 user-days at 20/day), because NTLM already carries most of
-  the signal.
-- **What the ML adds next to TV4:** at 20/day, the IF + proc list catches 64 red team user-days that
-  TV4's No-NTLM list misses, and misses only 2 of TV4's. It costs 18.2 extra alerts/day, of which 0.26/day
-  are unlabelled alerts from C17693, so most extra alerts are not the known attacker. Both lists together
-  are 38 alerts/day and catch 50.9% of user-days and 73.3% of events.
-- **A different view:** the Spearman correlation between TV4's score and IF + proc on eval user-days is
-  0.50.
-- **The price:** with one fixed threshold, IF raises about 10x more alerts on the quiet days than TV4
-  (TV4 front-loads its alerts onto days 4-30). V7's x-axis counts only days 4-30, so read the quiet-day
-  column next to it.
+| At 20 alerts/day | Alerts/day, days 4-30 | User-days | Events | Alerts/day, quiet days 31-58 | Median latency |
+|---|---|---|---|---|---|
+| Z-score No-NTLM, pre-review | 36.4 | 11.4% | 37.3% | 19.4 | 47 min |
+| Z-score No-NTLM, post-review (V7 main) | 46.3 | 24.6% | 57.6% | 19.6 | 47 min |
+| IF, no NTLM | 58.5 | 54.9% (54.9-57.7) | 73.2% (73.2-75.8) | 18.9 | 31 min |
+| IF + new processes, no NTLM | 53.8 | 60.0% (53.7-60.0) | 79.7% (74.7-79.7) | 19.6 | 33 min |
+
+- **Alerts per day:** on the quiet days every list raises about the budget (18-20/day). On days 4-30 every list raises
+  more than the budget, because those days run hotter than the days before them (day 6 above all: 21-63% of each
+  list's alerts on days 4-30); most IF lists more so. V7's x-axis is the alerts per day on days 4-30, so its lines
+  compare at equal volume. At equal or lower volume the IF still catches more: IF (full) at budget 20 raises 34.5/day
+  and catches 58.9% of user-days and 75.6% of events; the z-score (full, post-review) at budget 20 raises 41.3/day and
+  catches 27.4% and 60.4%.
+- **New-process features:** at 20/day, +6.5 points of events and +5.1 of user-days (no NTLM), at +0.7 alerts/day on
+  quiet days, but the seed ranges overlap, and the gain changes sign across budgets and pairs (no NTLM at 50/day: +1.3
+  events, -1.2 user-days; with NTLM at 20/day: +2.1 events, -1.8 user-days; source-host control at 20/day: +3.0
+  events, +1.1 user-days). The gain is not clear.
+- **What the IF adds next to the z-score:** at 20/day, IF + proc catches 86 red team user-days that the pre-review
+  z-score misses and misses 1 of its 20; against the post-review line, 63 and 1 of 43. It costs 38.4 extra alerts/day
+  on days 4-30 (28.6 against post-review), of which 0.37/day are unlabelled alerts from C17693, so most extra alerts
+  are not the known attacker. Both lists together: 74.9 alerts/day, 60.6% of user-days, 79.8% of events.
+- **A different view:** the Spearman correlation between the z-score (No-NTLM) and IF + proc on eval user-days is 0.50.
+- **Latency:** the IF's median is 31-33 min, the z-score's 47 min (end of the alert hour - first red team second).
 
 ## 4. Change ledger
 
@@ -122,18 +128,18 @@ Nothing in §1 was changed after the results.
 - **b3 rerun on the regenerated features** (`--tv4-src tv6/.deps/tv4_57d5308`): all three outputs have identical
   content to the 11/12 run (0 rows differ in 6,096,663 user-hours); 10/10 PASS. The noise does not reach the IF.
 - TV4's b5 chain was reproduced (export -> `review_evidence.py` -> `apply_exclusions.py --apply-rules` ->
-  `evaluate_q6.py --suffix _post_review`): 48 (a) / 2 (c) labels; the cold-start rule down-weights 13,541
-  user-days (3,563 on days 4-30, 19 of them red team). `review_evidence.py` only finds `clean/` and `curated/` next
+  `evaluate_q6.py --suffix _post_review`). On TV4's code on main (18/12): 45 (a) / 5 (c) labels; the cold-start rule
+  down-weights 13,541 user-days (3,563 on days 4-30, 19 of them red team). `review_evidence.py` only finds `clean/` and `curated/` next
   to `--out`, not inside it (the team layout), so it was run through a scratch folder of symlinks; reported to TV4.
 - **b6 additions** (TV4's yardstick unchanged; `eval_if_curves.parquet` byte-identical):
   1. TV4's post-review curves, now V7's main line, next to the IF (check K4b: recomputed = TV4's file).
-  2. Same-budget comparison with the floor rules (the plan's "mức sàn phải vượt"), `reports/tv6/evaluate_ml/floor.csv`.
-  3. Diagnostic: share of each list's 20/day alerts that are cold-start accounts, `b6_cold_start.csv`.
-- Results at 20/day: TV4 post-review No-NTLM 25.7% user-days / 57.2% events (quiet 7.7/day); IF + new processes
-  (no NTLM) 49.7% / 71.8% (quiet 18.7/day). Next to TV4's post-review list, the IF + proc list adds 49 red team
-  user-days, misses 7 of TV4's, at +12.2 alerts/day. At R1's own 159/day: TV4 Full 59.4% user-days (R1 66.3%);
-  IF full 77.1%, IF full + proc 82.9%, at 111 and 173 quiet alerts/day against R1's 65. Before TV4's review,
-  89% of its 20/day alerts were cold-start accounts (the day-6 flood); the IF lists 5-12%.
+  2. Same-budget comparison with the floor rules (the plan's "the floor to beat"), `reports/tv6/evaluate_ml/floor.csv`.
+  3. Diagnostic: share of each list's 20/day alerts that are cold-start accounts, `reports/tv6/evaluate_ml/cold_start.csv`.
+- What these additions show (numbers from the 18/12 run; the post-review comparison is in §3): with R1's own 159
+  alerts/day as the budget, the z-score Full (post-review) catches 55.4% of user-days (R1: 66.3%), IF full 77.1% and
+  IF full + proc 84.0%, at 150, 160 and 168 alerts/day on the quiet days against R1's 65. At 20/day, 83-86% of the
+  pre-review z-score's alerts on days 4-30 are cold-start accounts (the day-6 flood), 28-34% after TV4's review; the
+  IF lists 29-52%, and they hold 13-17 red team user-days among them, the z-score lists 0-1.
 
 ---
 
@@ -198,7 +204,7 @@ Nothing in §1 was changed after the results.
 - New: `analysis/sql/groups_01_user_host.sql`, `analysis/sql/groups_02_host_pairs.sql`, `analysis/machine_groups.py`, `dashboard/group_data.py`,
   `dashboard/views/host_groups.py`, `tests/test_group_data.py`, `tests/test_host_groups.py`,
   `tv6/local/preview_tv6.sh` (the alias `preview_b5.sh` was removed on 13/12).
-- Environment: `networkx==3.6.1` added to `tv6/.venv` and `tv6/requirements.txt` (now `requirements-tv6.txt`).
+- Environment: `networkx==3.6.1` added to the local environment (in the team's `requirements.txt` since 18/12).
 - Not changed: b1-b3 outputs, TV1's and TV3's code and outputs, TV4's code, red team data.
 - Verified by running: b4 8/8 PASS (20 s); 35 dashboard tests pass in the assembled tree; V6 rendered and looked
   at (24 h and whole campaign); Streamlit AppTest of V6 standalone and from a V3 user context: no exception.
@@ -267,8 +273,8 @@ The team's review (`README_1512.md`, issues 1-3) named four things in V6. Fixed 
 - V6 now also reads `$LANL_OUT/analysis/spread/remote_logon.parquet` (`python analysis/spread.py --out $LANL_OUT`,
   ~10 s; built locally on 16/12 with main's script: 100,879,723 remote logons, the same count as `logon_proc`,
   138,909 new edges). The process columns still come from `logon_proc` (joined on the logon that reached the host).
-- `analysis/spread.py`, `dashboard/spread_data.py` and `dashboard/clock.py` are on main, not on this branch: the V6
-  tests skip themselves until the branch is merged.
+- `analysis/spread.py`, `dashboard/spread_data.py` and `dashboard/clock.py` were on main, not on this branch, so the V6
+  tests skipped themselves; main was merged into the branch on 18/12 and they now run.
 - Check on the review's example (alert on C17693, day 2 hour 17): 3 hosts when the alert is raised (18:00), 19 by the
   end of day 2 through 3 relay hosts, as the review states; 34 by the end of day 3. An alert on account U620@DOM1
   starts from the account (2 hosts by the end of day 2).
@@ -305,7 +311,7 @@ V4 process tab (not named in the review, but V4 is one of the views that must st
 | 3, 4 | process tab | | no change: its logons are remote logons only (`src_comp <> dst_comp`), the population the review's "new edge" uses; it uses neither new edges nor the tree; it reports no evaluation | |
 
 - Not in scope here: rule 4 for the V7 ML line. `analysis/evaluate_ml.py` uses TV4's `evaluate_q6` helpers, so it
-  has the latency and catch rules the review names for TV4; it will be rerun once TV4 changes them.
+  has the latency and catch rules the review names for TV4; it was ported and rerun on TV4's new rules on 18/12 (§13).
 - Example after the change (alert on host C1215, day 9 12:00, shown at 13:00): from day 8 12:00 to day 9 13:00, 391
   process starts, 5 processes new to the host (1 not widespread), no logon followed by a new process.
 
@@ -330,8 +336,8 @@ Change ledger
 
 The leader asked everyone to review their AI-written charts against the lecture slides (6, 7, 8, 10, 11, 14, 17):
 whether the analyst can answer the plan's question at once, and whether an audience sees the point of each plot on a
-slide. Review, principle by principle, with before/after screenshots and advice for the slides:
-`docs/tv6-viz-review.md`, `reports/tv6/dashboard/`.
+slide. Review, principle by principle, with advice for the slides: `docs/tv6-viz-review.md` (the before/after
+screenshots are kept with the slides, outside the repo).
 
 | Lecture point | View | Before | Now |
 |---|---|---|---|
@@ -414,14 +420,13 @@ The leader's review of PR #6 asked for these before the merge. The changes that 
   equal apart from timings. Only the Parquet bytes differ, so the sha256 in the three manifests and in the hand-off to
   TV2 changed; TV2's validator passes 58/58 days on the new files. b2 took 2,312 s with duckdb 2.0.0 against 134 s with
   2.0.1.
-- b3 and b6 were not rerun: they still come from the earlier environment and TV4's `57d5308`. b3's manifest points to
-  the sha256 of b2's manifest, which no longer matches (b2's manifest changed on 18/12, first when the per-host table
-  moved, then with this rerun); the b3 and b6 rerun after TV4's merge restores the link.
+- b3 and b6 were not rerun here: they waited for TV4's merge. b3's manifest pointed to the sha256 of b2's earlier
+  manifest until then; the rerun after the merge (§13) restored the link.
 - Counts only in `reports/`, as the rest of the team: `c17693_hosts.csv` (534 hosts with their red team label) is
   written to `curated/tv6/` in the data folder; the 8 screenshots (6 of V6 and the process tab, 2 of V7) are kept with
   the slides, outside the repo, because they show host and account IDs and the V7 ones go stale with the b6 rerun.
-- `requirements.txt` is main's again; the run guide lists the extra packages and the versions behind each report, and
-  pins TV4's `57d5308` for b3 and b6.
+- `requirements.txt` was main's again at this point; `networkx` was added after the merge (§13), and the run guide now
+  needs only the team's two requirement files.
 - Docs in English: `docs/tv6.md` and `docs/tv6-data-dictionary.md` translated (numbers checked line by line against
   the Vietnamese text). The notes for TV4, the hand-off for TV2 and the integration note for TV5 left the repo: they
   are messages to one person each, sent directly.
@@ -434,3 +439,54 @@ Change ledger
 - Not changed: any parameter, SQL, model or evaluation code; b3 and b6 outputs and reports.
 - Verified: on main (`868408a`) plus TV6's files, `python -m unittest discover -s tests` runs 199 tests in the team
   environment and all pass.
+
+## 13. b3 and b6 on TV4's code on main (18/12)
+
+TV4 reached main on 18/12 (`0f3b354`, then `dbf0a02`); main was merged into this branch (`82efc2e`). TV4's last commit
+(`e14f2c8`) removed three look-aheads (one feature input, the z-score's peer rank, and one threshold ranked over the
+whole evaluation period), so b3 and b6 were rerun on its code and its regenerated outputs, in the team environment.
+
+- TV4's steps, in order: `run_features.py --source-mode clean --rebuild`, `score_anomalies.py`, `evaluate_q6.py`,
+  `export_manual_review.py`, `review_evidence.py`, `apply_exclusions.py --apply-rules`, `evaluate_q6.py --suffix
+  _post_review`: about 1 minute. `review_evidence.py` reads `clean/` and `curated/` next to `$LANL_OUT`; here they sit
+  inside it, so it ran on a folder of links. The earlier `tv4/` folder was kept outside the repo.
+- b3 needed no change to its model: same features (TV4's registry: 12 / 14 / 11 inputs), seeds, trees, window. It now
+  reads TV4's code from this repo (`--src` and the separate copy of TV4's code are gone) and writes the seed scores per
+  user-hour (`if_user_hour_seeds.parquet`, replacing the per-day `if_user_day_seeds.parquet`), because the new catch
+  rule reads hours. 10/10 PASS, 990 fits, 287 s. Its manifest points to b2's current manifest again.
+- b6 was ported to TV4's evaluation: `budget_curves(day_df, hour_df, key, methods, rt_first, unit, run_tag)` for every
+  curve, and `alerting.causal_thresholds` with `first_alert_hour` for TV6's own tables (compare, proc gain, floor rules,
+  diagnostics), so the IF and the z-score go through the same rule: X_d per day from days d-7..d-1, caught only by an
+  hour at or after the first red team hour, latency in minutes.
+- The floor of X_d. TV4 floors X_d at `MIN_SCORE = 1.0` because its hour tables keep only hours scoring >= 1.0. IF
+  scores lie in (0, 1] (maximum 0.873), so with that floor the IF raises no alert at all. Decided with the user before
+  the run: a `min_score` keyword on `causal_thresholds` and `budget_curves` (default 1.0, so TV4's numbers do not move:
+  K4 and K4b recompute TV4's curves with max abs diff 0), and the IF passes 0 because its hour table keeps every hour.
+  Label-free check: the IF's lowest X_d on days 4-30 at the key budgets is 0.595, so a floor of 0.5 would give the same
+  lists.
+- The IF has no score before day 4, so it has no X_d on day 4; no red team user-day falls on day 4.
+- Removed: the diagnostic "a fixed number of alerts every day" (`per_day_budget.csv`). It ranked user-days within the
+  day, which needs the whole day's scores: the look-ahead TV4 removed. The per-day X_d now plays that role.
+
+Results: b3/b6 §3, rewritten with this run (and b3/b6 §0, §2 and §5 with its numbers). They replace the numbers of the earlier
+rule, which used one threshold over the whole period and counted a catch on the day's maximum.
+
+Change ledger
+- `analysis/alerting.py`, `analysis/evaluate_q6.py` (TV4's files): new keyword `min_score` (default `MIN_SCORE`) on
+  `causal_thresholds` and `budget_curves`. Defaults unchanged, so TV4's outputs are unchanged; tell TV4 on the PR.
+- `analysis/evaluate_ml.py`: ported to TV4's API (above); IF `min_score = 0`; recall table adds alerts/day on days
+  4-30, the early-only count and latency in minutes; K4, K4b and K5 compare every curve column; K6 checks the
+  post-review day table; `--src` removed; the per-day ranking diagnostic removed.
+- `analysis/isolation_forest.py`: `--src` removed; seed scores per user-hour. Models and parameters unchanged.
+- `dashboard/views/host_groups.py`, `dashboard/views/process_tab.py`: the "User · Question · Decision" line is gone
+  from the pages (leader, 18/12: it belongs to design, the report and the talk, not to an end-user page); the design
+  notes in the docstrings stay.
+- `requirements.txt`: `networkx==3.6.1` (A1 of the review, after the merge so it does not conflict).
+- New `tests/test_evaluate_ml.py`: the floor keyword, the catch rule, the lists against `budget_curves`, and `main()`
+  end to end on invented data, so a change in TV4's API fails a test instead of a real run.
+- Not changed: IF features, models and parameters; budgets; TV4's feature, scoring and catch definitions; b1, b2 and b4
+  outputs; red team data.
+- Docs: this log's b3/b6 §0, §2, §3 and §5 carry this run's numbers (the earlier ones are gone, not kept next to them); the
+  b1 and b2 round tables are in English.
+- Verified by running: TV4's 7 steps; b3 10/10 PASS; b6 8/8 PASS (K4, K4b, K5 max abs diff 0); V7's loader
+  (`dashboard/ml_overlay.load_ml_curves`) reads the new curves.

@@ -7,12 +7,12 @@ days d-7..d-1 only. Feature sets come from analysis/feature_spec.py (no_ntlm, fu
 source-host group), each with and without the proc features of analysis/sql/if_01_user_hour_proc_features.sql.
 No labels are read here; analysis/evaluate_ml.py evaluates the scores.
 
-    python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite [--src <checkout>]
+    python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite
 
 Reads   <LANL_OUT>/tv4/features_user_hour.parquet, <data>/curated/tv6/logon_proc/
 Writes  <data>/curated/tv6/b3/if_user_hour.parquet       one row per user-hour on days 4-58, one score per model
         <data>/curated/tv6/b3/if_user_day.parquet        max score per user-day, peak hour of the main model
-        <data>/curated/tv6/b3/if_user_day_seeds.parquet  (user, day, model, seed, score) for the seed check
+        <data>/curated/tv6/b3/if_user_hour_seeds.parquet one row per user-hour, one score per model and seed (seed check)
         reports/tv6/isolation_forest/: report.md, checks.json, fits.csv, manifest.json
 """
 import argparse
@@ -63,9 +63,6 @@ def sha256(path: Path) -> str:
 
 
 def code_commit(src: Path) -> str:
-    marker = src / ".commit"
-    if marker.is_file():
-        return marker.read_text().strip()
     try:
         return subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True,
                               text=True, check=True).stdout.strip()
@@ -131,7 +128,6 @@ def main() -> int:
     ap.add_argument("--lanl-out", default=os.environ.get("LANL_OUT"),
                     help="folder holding tv4/features_user_hour.parquet (default: $LANL_OUT)")
     ap.add_argument("--data", required=True, help="data root holding curated/tv6/logon_proc")
-    ap.add_argument("--src", default=str(REPO), help="checkout holding analysis/feature_spec.py (default: this repo)")
     ap.add_argument("--reports", default=str(REPO / "reports" / "tv6" / "isolation_forest"))
     ap.add_argument("--seeds", default="0,1,2", help="random seeds; the first one is the main run")
     ap.add_argument("--n-estimators", type=int, default=100, help="trees per forest (sklearn default)")
@@ -146,10 +142,8 @@ def main() -> int:
         sys.exit("--lanl-out or LANL_OUT is required")
 
     t_start = time.time()
-    lanl, data, src = Path(args.lanl_out), Path(args.data), Path(args.src).resolve()
-    if not (src / "analysis" / "feature_spec.py").is_file():
-        sys.exit(f"analysis/feature_spec.py not found under {src}; pass --src <checkout that has it>")
-    sys.path.insert(0, str(src))
+    lanl, data = Path(args.lanl_out), Path(args.data)
+    sys.path.insert(0, str(REPO))
     from analysis import feature_spec as fs  # feature registry: the single source of feature names
 
     seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
@@ -306,17 +300,13 @@ def main() -> int:
     udays["proc_coverage"] = udays["n_logons_covered"] / udays["n_logons_remote"]
     udays = udays.sort_values(["day", f"score_{MAIN_MODEL}"], ascending=[True, False]).reset_index(drop=True)
 
-    seed_parts = []
+    # every seed per user-hour: the evaluation's catch rule reads the hours, not only the daily max
+    seed_hour = df.loc[keep, ["user_id", "day", "hour_of_day"]].reset_index(drop=True)
     for m in specs:
         for s in seeds:
-            tmp = pd.DataFrame({"user_id": df.loc[keep, "user_id"].to_numpy(), "day": df.loc[keep, "day"].to_numpy(),
-                                "score": scores[(m, s)][keep]})
-            tmp = tmp.groupby(["user_id", "day"], sort=False, as_index=False)["score"].max()
-            tmp["model"], tmp["seed"] = m, s
-            seed_parts.append(tmp)
-    seeds_long = pd.concat(seed_parts, ignore_index=True)[["user_id", "day", "model", "seed", "score"]]
+            seed_hour[f"score_{m}_s{s}"] = scores[(m, s)][keep].astype(np.float32)
 
-    all_cols = list(hour.columns) + list(udays.columns) + list(seeds_long.columns)
+    all_cols = list(hour.columns) + list(udays.columns) + list(seed_hour.columns)
     leaked = sorted({c for c in all_cols if any(w in c.lower() for w in LABEL_WORDS)})
     check("K10", "no label column in any output", not leaked, leaked or "none", "none")
 
@@ -330,7 +320,7 @@ def main() -> int:
     tmp_dir.mkdir(parents=True)
     hour.to_parquet(tmp_dir / "if_user_hour.parquet", index=False, compression="zstd")
     udays.to_parquet(tmp_dir / "if_user_day.parquet", index=False, compression="zstd")
-    seeds_long.to_parquet(tmp_dir / "if_user_day_seeds.parquet", index=False, compression="zstd")
+    seed_hour.to_parquet(tmp_dir / "if_user_hour_seeds.parquet", index=False, compression="zstd")
     if out_dir.exists():
         shutil.rmtree(out_dir)
     tmp_dir.rename(out_dir)
@@ -362,7 +352,7 @@ def main() -> int:
         "inputs": {
             "features_user_hour": {"path": str(feat_p), "rows": int(n_feat), "bytes": feat_p.stat().st_size,
                                    **({} if args.no_hash else {"sha256": sha256(feat_p)})},
-            "scoring_code": {"commit": code_commit(src), "feature_spec_sha256": sha256(src / "analysis" / "feature_spec.py")},
+            "scoring_code": {"commit": code_commit(REPO), "feature_spec_sha256": sha256(REPO / "analysis" / "feature_spec.py")},
             "logon_proc": {"glob": str(logon_proc_glob), "manifest_sha256": sha256(lp_manifest) if lp_manifest.is_file() else None},
             "sql": {"if_01_user_hour_proc_features.sql": sha256(SQL_DIR / "if_01_user_hour_proc_features.sql")},
         },

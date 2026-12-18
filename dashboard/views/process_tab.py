@@ -1,7 +1,7 @@
 """V4 process tab: what did this host start after people logged on, and is any of it new?
 
 Shows only what is known at the dashboard's clock (dashboard/clock.py), like the other investigation views. The tab
-reads top-down: its question, a title that states the finding (which logon was followed by processes never run on the
+reads top-down: a title that states the finding (which logon was followed by processes never run on the
 host before) and a subtitle with the keys written into it, the timeline (zoomed to the new processes by default), then
 the table and the definitions in tabs (V4 may show the tab inside an expander, where expanders cannot nest).
 Inside V4:   render_for_entity(entity_type, entity_id, start_day, end_day): V4's entity ('host' or 'user', as in
@@ -223,11 +223,6 @@ def _root_or_message() -> str | None:
     return str(root)
 
 
-def _purpose() -> None:
-    st.markdown("**User:** SOC analyst · **Question:** what did this host start after people logged on, and is any "
-                "of it new to the host? · **Decision:** isolate the host and check the account, or close.")
-
-
 def render_for_entity(entity_type: str, entity_id: str, start_day: int, end_day: int, key: str = "v4proc",
                       now: int | None = None) -> None:
     """Inside V4: the profile's entity over V4's days (inclusive relative days), cut at the clock. entity_type and
@@ -253,7 +248,6 @@ def render_process_tab(host: str | None, start_day: int, end_day: int, focus_tim
         return
     clock_now = sim_clock.ensure() if now is None else int(now)
     t_lo, t_hi = (int(start_day) - 1) * DAY + 1, min(int(end_day) * DAY, clock_now)
-    _purpose()
     if t_hi < t_lo:
         st.info(f"Day {start_day} has not started at {moment(clock_now)}, so nothing about it is known yet.")
         st.button(f"Set the clock to the end of day {end_day}", on_click=sim_clock.set_to,
@@ -341,7 +335,6 @@ def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
     root = _root_or_message()
     if root is None:
         return
-    _purpose()
     t_alert = int(ctx.time_seconds)
     who = ctx.entity_id if ctx.entity_type == "host" else f"account {ctx.entity_id}"
     clock_now = sim_clock.ensure()

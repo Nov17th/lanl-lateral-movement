@@ -9,7 +9,7 @@ results.
 
 ```bash
 python3.11 -m venv .venv-tv6
-.venv-tv6/bin/pip install -r requirements.txt -r requirements-dashboard.txt scikit-learn==1.9.1 networkx==3.6.1
+.venv-tv6/bin/pip install -r requirements.txt -r requirements-dashboard.txt
 export LANL_OUT=<the team's Parquet folder>   # holds auth/, proc/, redteam/, and TV3's clean/ and curated/
 # export LANL_DATA=<a separate folder>         # optional: keeps clean/proc/ and curated/tv6/ outside LANL_OUT
 ```
@@ -19,21 +19,21 @@ By default TV6's tables (`clean/proc/`, `curated/tv6/`) sit in `$LANL_OUT` itsel
 `${LANL_DATA:-$LANL_OUT}`: the separate folder when `LANL_DATA` is set, else `$LANL_OUT`. Each step deletes and
 rewrites only TV6's own folders (`clean/proc/`, `curated/tv6/...`) and never touches anyone else's data.
 
-scikit-learn and networkx are not yet in the team's `requirements.txt`. b1, b2 and b4 were rerun on 18/12 with these
-versions (duckdb 2.0.0, pandas 3.1.1, pyarrow 26.0.1, networkx 3.6.1): every table has the same rows as in the earlier
-run (duckdb 2.0.1, pandas 3.0.2) and every count in the reports is the same; only the Parquet bytes differ, so the
-sha256 in their manifests and in the hand-off to TV2 changed. b3 and b6 still come from the earlier environment
-(duckdb 2.0.1, pandas 3.0.2, pyarrow 24.0.0, scikit-learn 1.9.1, recorded in their `manifest.json`); they are rerun
-with TV4's code once it is on main (below).
+Every step was run on 18/12 with the team's versions (duckdb 2.0.0, pandas 3.1.1, numpy 2.4.6, pyarrow 26.0.1,
+scikit-learn 1.9.1, networkx 3.6.1; each `manifest.json` records them). b1, b2 and b4 have the same rows and counts as
+the earlier run on duckdb 2.0.1; only the Parquet bytes differ (DuckDB writes its version into each file), so their
+sha256 and the hand-off to TV2 changed.
 
 TV3's clean and curated layers must already be in `$LANL_OUT` (run `pipeline/run_clean_auth.py` and
-`pipeline/run_curated.py`, see the README). b3 and b6 need TV4's code (`analysis/feature_spec.py`,
-`analysis/evaluate_q6.py`, branch `hung-dev`). The numbers in `reports/tv6/isolation_forest/` and
-`reports/tv6/evaluate_ml/` come from commit `57d5308` of that branch (recorded in the two steps' `manifest.json`).
-Until the branch is merged into main, pass `--src <checkout of hung-dev at commit 57d5308>`, and run TV4's commands
-first (see `docs/tv6-iteration-log.md`, section 5). From commit `e14f2c8` (17/12) TV4 changed how the threshold is set,
-how catches and latency are counted, and one feature input, so a run on that version gives other numbers; b3 and b6
-are rerun once TV4's code is on main.
+`pipeline/run_curated.py`, see the README). b3 and b6 use TV4's code on main (`analysis/feature_spec.py`,
+`analysis/alerting.py`, `analysis/evaluate_q6.py`) and TV4's outputs in `$LANL_OUT/tv4/`, so run TV4's steps first
+(the full commands are at the top of each file): `run_features.py --source-mode clean`, `score_anomalies.py`,
+`evaluate_q6.py`, then for V7's post-review line `export_manual_review.py`, `review_evidence.py`,
+`apply_exclusions.py --apply-rules` and `evaluate_q6.py --suffix _post_review` (about 1 minute in all).
+`review_evidence.py` reads `clean/` and `curated/` next to `$LANL_OUT`, not inside it; where they sit inside, point it
+at a folder of links (`out`, `clean`, `curated`). The IF goes through TV4's threshold with no floor (`min_score=0`
+in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score keeps the default 1.0); see
+`docs/tv6-iteration-log.md`, section 13.
 
 ## Run, in order (from the repo root)
 
@@ -43,7 +43,7 @@ are rerun once TV4's code is on main.
 | b2 | `python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~40 min with duckdb 2.0.0 (~2.5 min with 2.0.1) | `curated/tv6/{proc_new_flags,logon_proc,host_hour_proc,user_hour_proc}`, `curated/tv6/c17693_hosts.csv` (names hosts, so it stays in the data folder and is not committed) | `reports/tv6/logon_proc/` |
 | b3 | `python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 min | `curated/tv6/b3/` | `reports/tv6/isolation_forest/` |
 | b4 | `python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~20 s | `curated/tv6/b4/` | `reports/tv6/machine_groups/` |
-| b6 | `python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~5 s | `curated/tv6/b6/eval_if_curves.parquet` | `reports/tv6/evaluate_ml/` |
+| b6 | `python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~10 s | `curated/tv6/b6/eval_if_curves.parquet` | `reports/tv6/evaluate_ml/` |
 | b1 hand-off to TV2 | `python -I pipeline/make_proc_handoff.py --data "${LANL_DATA:-$LANL_OUT}"` | ~30 s | | `reports/tv6/handoff/` |
 
 - Dependencies: b2 needs b1; b3 needs b2 and TV4's outputs; b6 needs b3 and TV4's evaluation outputs; b4 needs only
@@ -64,7 +64,7 @@ are rerun once TV4's code is on main.
 | `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: account × machine group matrix; the shared spread tree `analysis/spread.py` (as in V5), cut at the shared clock `dashboard/clock.py`; both are on main |
 | `dashboard/page_text.py` | Chart titles (the finding) and subtitles, in V5's style; used by V6 and the process tab |
 | `dashboard/ml_overlay.py` | The Isolation Forest lines added to TV4's V7 (`render(extra_curves=load_ml_curves())`) |
-| `tests/test_*.py` (TV6's 5 files) | `unittest` tests on synthetic data, run with the team's command `python -m unittest discover -s tests` |
+| `tests/test_*.py` (TV6's 6 files) | `unittest` tests on synthetic data, run with the team's command `python -m unittest discover -s tests` |
 
 The views read TV6's tables from the folder V4 reads (`$LANL_OUT`, or `data/` when it is not set), unless `LANL_DATA`
 is set; V6 also reads `$LANL_OUT/analysis/spread/remote_logon.parquet`, as V5 does (built once with

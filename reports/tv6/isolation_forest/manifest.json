@@ -1,11 +1,11 @@
 {
  "script": "analysis/isolation_forest.py",
- "finished_utc": "2026-12-13T18:43:57Z",
- "runtime_s": 295.1,
+ "finished_utc": "2026-12-18T09:40:36Z",
+ "runtime_s": 287.0,
  "versions": {
   "python": "3.11.14",
-  "duckdb": "2.0.1",
-  "pandas": "3.0.2",
+  "duckdb": "2.0.0",
+  "pandas": "3.1.1",
   "numpy": "2.4.6",
   "scikit-learn": "1.9.1"
  },
@@ -143,18 +143,18 @@
  },
  "inputs": {
   "features_user_hour": {
-   "path": "data/processed/out/tv4/features_user_hour.parquet",
+   "path": "../data/processed/out/tv4/features_user_hour.parquet",
    "rows": 6384239,
-   "bytes": 37978300,
-   "sha256": "2d7784ed330ed9007ac7dceeb40e012cdef83488840ea1e698a802736898b0e8"
+   "bytes": 37958094,
+   "sha256": "32a7882043bbe7e2a1baf3dfcdf06a1be2bce27b246dc4ef8a9c3fdfc90e2e4e"
   },
   "scoring_code": {
-   "commit": "57d5308",
-   "feature_spec_sha256": "ccbc773340e4fad63966920606a6797220e1d536fc733694c6b11e52782def20"
+   "commit": "82efc2e50bd1114f8abd49e5e8ee24a479a40155",
+   "feature_spec_sha256": "65744405e76e43a6ede791ab5925d6f2007de14e9a1e7e13507528cd4b45819e"
   },
   "logon_proc": {
-   "glob": "data/curated/tv6/logon_proc/day=*/*.parquet",
-   "manifest_sha256": "2110b1cf224019d1e7399f8fd82ec551391775bd9b31cb576f4a804cf125f524"
+   "glob": "../data/curated/tv6/logon_proc/day=*/*.parquet",
+   "manifest_sha256": "e13d89131e6d98640597c3dd011b481d09fcc67f623b68744b4d6e1945512fae"
   },
   "sql": {
    "if_01_user_hour_proc_features.sql": "737e4deda3defbcb295e9d3c4bf459538c0b48ca932d60391a390c4ae7470c59"
@@ -163,18 +163,18 @@
  "outputs": {
   "if_user_day.parquet": {
    "rows": 366512,
-   "bytes": 11906422,
-   "sha256": "4a31f7cabc3518338024a5f1c723e42626d1b6cf10d6cb9b99991e611a069f10"
-  },
-  "if_user_day_seeds.parquet": {
-   "rows": 6597216,
-   "bytes": 45446991,
-   "sha256": "9c5541f5ed57f9c1d3ebf1828c45be2a4b6cb57221a7161a055e99cb76a93dd4"
+   "bytes": 11888844,
+   "sha256": "68b7bec49c4adef94caace5c68d31bb7bbb73a051f028379cce1d460bbdc6c20"
   },
   "if_user_hour.parquet": {
    "rows": 6096663,
-   "bytes": 116204105,
-   "sha256": "5029245cea5a36f42e724d1b5aeae531edb2313e1f8d5187ea4f3ed56afc7396"
+   "bytes": 116065278,
+   "sha256": "9657193227ca18236f34f14cb21a58943ad944dcdfe1d0c32257c8f82988e247"
+  },
+  "if_user_hour_seeds.parquet": {
+   "rows": 6096663,
+   "bytes": 250768675,
+   "sha256": "154faa6a640829b05fafb72203766858364f6132cdf93d4e6e2bb3efad1aeeb6"
   }
  }
 }

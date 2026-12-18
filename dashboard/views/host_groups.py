@@ -361,8 +361,6 @@ def _roots_or_stop() -> tuple[str, str] | None:
 
 def render() -> None:
     st.header("V6 · Machine groups reached")
-    st.markdown("**Who:** SOC analyst · **Question:** after an account is taken over, which groups of machines "
-                "has the attacker reached? · **Decision:** isolate whole groups early, not only the hosts seen.")
     roots = _roots_or_stop()
     if roots is None:
         return

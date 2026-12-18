@@ -38,14 +38,14 @@
   "id": "K5",
   "check": "seed 0 in the seed table reproduces the main curves",
   "status": "PASS",
-  "value": true,
-  "expect": true
+  "value": "264 rows, max abs diff 0.0e+00",
+  "expect": "0"
  },
  {
   "id": "K6",
-  "check": "post-review scores join 1:1 on (user, day)",
+  "check": "post-review day table has the same user-days as alerts_user_day",
   "status": "PASS",
-  "value": "366,512 of 366,512",
-  "expect": "all"
+  "value": "386,221 and 386,221 rows",
+  "expect": "same user-days"
  }
 ]

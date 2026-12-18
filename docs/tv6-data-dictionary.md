@@ -161,7 +161,7 @@ Produced by `analysis/isolation_forest.py` and `analysis/evaluate_ml.py`. Paths 
 the team's `LANL_OUT`, next to the team layers, unless `LANL_DATA` points to a separate copy. Time is LANL relative seconds;
 `day = (time - 1) div 86400 + 1`, `hour_bin = (time - 1) div 3600`, `hour_of_day = hour_bin mod 24`.
 
-Inputs: TV4's `<LANL_OUT>/tv4/features_user_hour.parquet` (branch `hung-dev`, commit `57d5308`,
+Inputs: TV4's `<LANL_OUT>/tv4/features_user_hour.parquet` (TV4's code on main, `dbf0a02`,
 `analysis/run_features.py`) and TV6 b2's `curated/tv6/logon_proc`. Labels are not in any b3 table; b6
 joins them at evaluation time with TV4's `attach_redteam_labels`.
 
@@ -213,18 +213,25 @@ One row per (account, day) on days 4..58: 366,512 rows, the same user-days as TV
 | `peak_hour`, `peak_time_seconds` | hour of the main model's maximum; `peak_time_seconds = (day-1)*86400 + peak_hour*3600 + 1`, as TV4, for the V3 -> V4 hand-off |
 | `primary_src_comp`, `top_dst_comp`, `proc_*` | context and proc features of that peak hour |
 
-## `curated/tv6/b3/if_user_day_seeds.parquet`
+## `curated/tv6/b3/if_user_hour_seeds.parquet`
 
-Long table (`user_id`, `day`, `model`, `seed`, `score`): the user-day maximum of every model for every
-seed, for the seed sensitivity in b6. 6,597,216 rows.
+The same rows as `if_user_hour` (`user_id`, `day`, `hour_of_day`), one column `score_<model>_s<seed>` per model and
+seed (18 columns; `_s0` equals `score_<model>` of `if_user_hour`), for the seed sensitivity in b6. Hours, not the
+daily maximum, because the catch rule reads the hours (below). 6,096,663 rows.
 
 ## `curated/tv6/b6/eval_if_curves.parquet`
 
 TV4's curve schema (`analysis/evaluate_q6.py: budget_curves`), `run_tag = 'tv6_if'`, one row per
-(`method` = model, `target_budget`): `threshold`, `alerts_per_day_eval`, `alerts_per_day_quiet`,
-`caught_/total_/recall_user_day`, `caught_/total_/recall_event`, `median_latency_hours`,
-`iqr_latency_hours`. This is what `dashboard/ml_overlay.load_ml_curves()` hands to V7's
-`extra_curves`.
+(`method` = model, `target_budget`): `threshold` (median X_d over days 4..30), `threshold_min`, `threshold_max`,
+`alerts_per_day_eval`, `alerts_per_day_quiet`, `caught_/total_/recall_user_day`, `caught_/total_/recall_event`,
+`n_early_only`, `median_latency_min`, `iqr_latency_min`. This is what `dashboard/ml_overlay.load_ml_curves()` hands
+to V7's `extra_curves`.
+
+The rule is TV4's (`analysis/alerting.py`): a budget B gives each day d a threshold X_d from the daily maxima of days
+d-7..d-1 only; a red team user-day is caught when an hour at or after its first red team hour crosses X_d (one
+alerted only earlier is counted in `n_early_only`); latency = end of that hour - first red team second, in minutes.
+The IF's X_d has no floor (`min_score = 0`, its hour table keeps every hour); the z-score keeps TV4's floor 1.0. The
+IF has no score before day 4, so it has no X_d on day 4.
 
 Denominators are TV4's: 175 red team user-days and 724 red team rows on days 4..30. 34 of the 724 rows are
 exact duplicates in the red team file (690 distinct events). TV4 counts them, and b6 keeps their count so
