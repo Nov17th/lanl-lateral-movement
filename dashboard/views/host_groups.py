@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from dashboard.ui import view_header
 
 from analysis.spread import LOOK_BACK_H, WINDOW_H
 from dashboard import clock as sim_clock
@@ -23,7 +24,7 @@ from dashboard.group_data import SERVERS, UNGROUPED, GroupStore, Spread, clock, 
 from dashboard.page_text import MUTED, heading, mark, n_of
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
 from dashboard.spread_data import LAST_DAY, data_root, raised_at, start_of
-from dashboard.style import AMBER, style_figure
+from dashboard.style import AMBER, PANEL, style_figure
 
 # Hosts reached per cell, in 4 ordered bins. Ordinal ramps (dataviz reference palette, validated with --ordinal; the
 # lightest step clears 2:1 on white): blue for machine groups, gray for shared servers and ungrouped hosts, which are
@@ -188,7 +189,7 @@ def build_figure(sp: Spread, group_sizes: dict, max_accounts: int = MAX_ACCOUNTS
     style_figure(fig)
     fig.update_layout(
         width=int(max(460, LABEL_W + cell_w * span)), height=int(84 + CELL_H * max(n, 1)), showlegend=False,
-        margin={"l": 10, "r": 10, "t": 70, "b": 10}, plot_bgcolor=WHITE)
+        margin={"l": 10, "r": 10, "t": 70, "b": 10}, plot_bgcolor=PANEL)
     fig.update_xaxes(side="top", tickvals=ticks, ticktext=labels, tickangle=0, showgrid=False, zeroline=False,
                      range=[-0.5, (max(ticks) if ticks else 0) + 0.5], fixedrange=True, ticks="")
     fig.update_yaxes(tickvals=list(range(n)), ticktext=accounts, autorange="reversed", showgrid=False,
@@ -278,6 +279,10 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
         return
     sizes = store.group_summary.set_index("group_id")["n_hosts"].to_dict()
     gt = store.group_table(sp)
+    summary = st.columns(3)
+    summary[0].metric("Hosts reached", len(sp.hosts))
+    summary[1].metric("Machine groups reached", int(gt.is_group.sum()))
+    summary[2].metric("Accounts in the spread", sp.matrix.account.nunique())
     title, subtitle = finding(sp, gt, who, now)
     st.markdown(heading(title, subtitle), unsafe_allow_html=True)
     fig, hid_a, hid_g = build_figure(sp, sizes)
@@ -360,7 +365,7 @@ def _roots_or_stop() -> tuple[str, str] | None:
 
 
 def render() -> None:
-    st.header("V6 · Machine groups reached")
+    view_header("V6")
     roots = _roots_or_stop()
     if roots is None:
         return

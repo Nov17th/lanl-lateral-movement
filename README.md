@@ -45,13 +45,43 @@ when it is unset (see Spread tree below). The example and integration rehearsal 
 shows a placeholder.
 
 V1 and V9 read the TV2 aggregates from `<LANL_OUT>/curated/tv2/` or `<LANL_CURATED>/tv2/`.
-See [TV2 analysis and data preparation](docs/tv2-analysis.md). Open the sidebar in V1 to select a metric
+See [TV2 analysis and data preparation](docs/tv2-analysis.md). Use the controls in V1 to select a metric
 and start day. V1 follows the shared clock and reveals hourly totals as each hour ends.
 V9 shows the stored benchmark results across input sizes.
 
 The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
 that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
 V4 marks first observed remote visits using the curated edge table; local logons are shown separately.
+
+### Sentinel dashboard
+
+The dashboard opens on **Overview**, a supervisor command center in a shared dark theme.
+The **Monitor** places V1's observed hourly logons and weekly historical range beside both V3
+queues: account alerts and target host alerts. The 24, 72 or 168 hour window follows the replay
+clock and includes completed hours only. Compact panels keep the chart and both queues visible
+together on a desktop; tables scroll independently. **Inspect** pauses replay and opens the
+alert-hour evidence, with actions to open its profile, spread tree or host communities.
+
+**Monitor settings** controls the budget, queue order and priority notifications. High priority
+defaults to an hourly score at least **2× its positive daily threshold** (configurable); this is
+a review rule, not a confirmed attack or calibrated risk probability. New qualifying arrivals
+in the visible window generate one grouped pop-up per forward replay step. Initial loads,
+rewinds and filter changes are silent, and existing priority counts remain visible. Account and
+host scores retain V3's Full scoring and past-only thresholds; their raw scores are not compared.
+Missing inputs stay unknown. In particular, target host monitoring requires both
+`tv4/alerts_host_day.parquet` and `tv4/alerts_host_hour.parquet`. Reload inputs after replacing exports.
+The monitor uses Streamlit 1.68 or newer (already specified in `requirements-dashboard.txt`).
+
+**Dataset intelligence** separates full-dataset coverage, detection evaluation and stored runtime
+benchmarks from replay operations. **All workspaces** links to all nine views and shows which inputs
+are present. Analysis views keep the selected investigation visible in the header.
+
+Each workspace has focused analysis areas: rhythm and periodicity (V1), normalized activity patterns
+and profile drilldown (V2), alert arrivals and queues (V3), authentication, first visits and process
+evidence (V4), linked spread and host checklists (V5), community reach (V6), detection tradeoffs and
+feature contributions (V7), coverage and cleaning impact (V8), and engine and concurrency comparisons (V9).
+The shared styling is in `dashboard/theme.css`, `dashboard/ui.py` and `dashboard/style.py`; fonts use
+local Inter, Segoe UI and monospace fallbacks without downloading external assets.
 
 ## Adding a dashboard view
 

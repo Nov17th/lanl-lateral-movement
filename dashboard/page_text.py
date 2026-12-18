@@ -2,7 +2,7 @@
 sentences."""
 from __future__ import annotations
 
-INK, MUTED = "#172033", "#475569"   # text inks: the theme's text colour and the muted one V5 uses
+INK, MUTED = "#e6edf7", "#a4b5cc"   # text inks: the theme's text colour and the muted one V5 uses
 
 
 def heading(title: str, subtitle: str) -> str:

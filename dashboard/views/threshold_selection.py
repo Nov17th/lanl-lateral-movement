@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from dashboard.ui import view_header
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -26,25 +27,25 @@ if str(REPO_ROOT) not in sys.path:
 try:
     from dashboard.style import AMBER, BLUE, TEAL, style_figure  # type: ignore
 except ImportError:
-    BLUE = "#2563eb"
-    TEAL = "#0f766e"
-    AMBER = "#b45309"
+    BLUE = "#59adff"
+    TEAL = "#2dd4bf"
+    AMBER = "#fbbf60"
 
     def style_figure(figure: go.Figure) -> go.Figure:  # type: ignore[no-redef]
         figure.update_layout(
-            template="plotly_white",
-            font={"family": "Arial, sans-serif", "size": 13, "color": "#172033"},
-            colorway=[BLUE, TEAL, AMBER, "#7c3aed"],
+            template="plotly_dark",
+            font={"family": "Arial, sans-serif", "size": 13, "color": "#e6edf7"},
+            colorway=[BLUE, TEAL, AMBER, "#b79aff"],
             margin={"l": 20, "r": 20, "t": 55, "b": 20},
             hovermode="closest",
             legend={"orientation": "h", "y": -0.2},
         )
         return figure
 
-PURPLE = "#7c3aed"
+PURPLE = "#b79aff"
 TEAL_SERIES = "#0d9488"  # TV5's TEAL fails the chroma floor as a line colour; this step passes the palette check
-INK = "#172033"
-MUTED = "#6b7280"
+INK = "#e6edf7"
+MUTED = "#93a4bc"
 GRID_GRAY = "#9ca3af"
 
 METHOD_STYLES: dict[str, dict[str, object]] = {
@@ -274,14 +275,32 @@ def load_eval_data(tv4_dir_str: str) -> tuple[pd.DataFrame, dict[str, dict]]:
     return curves, summaries
 
 
+def prepare_eval_curves(curves: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """Adapt older Q6 exports without inventing missing evaluation statistics."""
+    required = ("method", "target_budget", "threshold", "alerts_per_day_eval",
+                "alerts_per_day_quiet", "recall_user_day", "recall_event")
+    missing = [column for column in required if column not in curves.columns]
+    if missing:
+        raise ValueError(f"Evaluation curves lack required columns: {', '.join(missing)}")
+    curves = curves.copy()
+    notes = []
+    if "median_latency_min" not in curves.columns:
+        curves["median_latency_min"] = (curves["median_latency_hours"] * 60.0
+                                        if "median_latency_hours" in curves.columns else np.nan)
+        notes.append("Latency uses the older hour-resolution export." if "median_latency_hours" in curves.columns
+                     else "Detection latency is unavailable in this export.")
+    if "iqr_latency_min" not in curves.columns:
+        curves["iqr_latency_min"] = (curves["iqr_latency_hours"] * 60.0
+                                     if "iqr_latency_hours" in curves.columns else np.nan)
+    if not {"threshold_min", "threshold_max"} <= set(curves.columns):
+        notes.append("The daily threshold range is unavailable in this export; only its median is shown.")
+    if "n_early_only" not in curves.columns:
+        notes.append("The count of alerts raised only before an attack is unavailable in this export.")
+    return curves, notes
+
+
 def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
-    st.header("V7 · Threshold selection")
-    st.markdown(
-        "**User:** SOC lead  ·  **Question:** At alert budget B (which fixes each day's threshold X_d from the "
-        "7 previous days), how many alerts/day are raised, "
-        "what % of red team activity is caught, and with what latency? (Q6)  ·  "
-        "**Decision:** Set the operational alert threshold and analyst staffing level."
-    )
+    view_header("V7")
 
     tv4_dir = _resolve_tv4_dir()
     if tv4_dir is None:
@@ -292,6 +311,13 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
     if all_curves.empty:
         st.info(f"Missing `eval_q6_curves.parquet` in `{tv4_dir}`. Run `analysis/evaluate_q6.py` first.")
         return
+    try:
+        all_curves, schema_notes = prepare_eval_curves(all_curves)
+    except ValueError as exc:
+        st.error(f"Cannot display evaluation curves: {exc}")
+        return
+    if schema_notes:
+        st.warning("The local Q6 export uses an older schema. " + " ".join(schema_notes))
     tag = main_tag(all_curves)
     curves_df = pick_tag(all_curves, tag)
     baseline_df = pick_tag(all_curves, BASELINE_TAG) if tag != BASELINE_TAG else None
@@ -325,15 +351,21 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
 
     sel_full = _row_at(curves_df, "full", int(selected_budget))
     sel_nontlm = _row_at(curves_df, "no_ntlm", int(selected_budget))
+    if sel_full is None:
+        st.error("No Full-score curve exists for the selected alert budget.")
+        return
     k1, k2, k3, k4 = st.columns(4)
+    threshold_detail = f"X_d median {sel_full['threshold']:.2f}"
+    if {"threshold_min", "threshold_max"} <= set(curves_df.columns):
+        threshold_detail += f" (range {sel_full['threshold_min']:.2f}–{sel_full['threshold_max']:.2f})"
     k1.metric("Alerts/day (days 4–30)", f"{sel_full['alerts_per_day_eval']:.1f}",
-              f"X_d median {sel_full['threshold']:.2f} (range {sel_full['threshold_min']:.2f}–{sel_full['threshold_max']:.2f})",
-              delta_color="off")
+              threshold_detail, delta_color="off")
+    recall_detail = f"No-NTLM: {sel_nontlm[metric] * 100.0:.1f}%" if sel_nontlm is not None else ""
+    if "n_early_only" in curves_df.columns and pd.notna(sel_full["n_early_only"]):
+        recall_detail += f" · alerted only before the attack: {int(sel_full['n_early_only'])} user-days (not counted)"
     k2.metric("Red team caught (Full)",
               f"{sel_full['recall_user_day'] * 100.0:.1f}% user-days | {sel_full['recall_event'] * 100.0:.1f}% events",
-              f"No-NTLM: {sel_nontlm[metric] * 100.0:.1f}% · alerted only before the attack: "
-              f"{int(sel_full['n_early_only'])} user-days (not counted)" if sel_nontlm is not None else "",
-              delta_color="off")
+              recall_detail, delta_color="off")
     lat_val, iqr_val = sel_full["median_latency_min"], sel_full["iqr_latency_min"]
     k3.metric("Median detection latency", f"{lat_val:.0f} min" if pd.notna(lat_val) else "N/A",
               f"IQR: {iqr_val:.0f} min (first red team event → end of alert hour)" if pd.notna(iqr_val) else "",
@@ -345,11 +377,16 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
         curves_df, selected_budget=int(selected_budget), metric=metric, methods_to_show=methods_to_show,
         extra_curves=extra_curves, log_x=log_x, r1=r1, baseline_df=baseline_df if show_pre else None,
     )
-    st.plotly_chart(fig_main, use_container_width=True, config=EXPORT_CONFIG)
+    tradeoff_tab, attribution_tab = st.tabs(["Budget vs detection", "Feature contribution"])
+    with tradeoff_tab:
+        st.plotly_chart(fig_main, width="stretch", config=EXPORT_CONFIG,
+                        alt="Detection recall and alert volume across target budgets and scoring methods")
 
-    fig_bar = build_ablation_bar(curves_df, selected_budget=int(selected_budget), metric=metric, baseline_df=baseline_df)
-    st.plotly_chart(fig_bar, use_container_width=True, config={**EXPORT_CONFIG, "toImageButtonOptions": {
-        **EXPORT_CONFIG["toImageButtonOptions"], "filename": "v7_ablation"}})
+    with attribution_tab:
+        fig_bar = build_ablation_bar(curves_df, selected_budget=int(selected_budget), metric=metric, baseline_df=baseline_df)
+        st.plotly_chart(fig_bar, width="stretch", alt="Recall comparison across scoring feature groups",
+                        config={**EXPORT_CONFIG, "toImageButtonOptions": {
+                            **EXPORT_CONFIG["toImageButtonOptions"], "filename": "v7_ablation"}})
 
     if r1:
         r1_x = float(r1["alerts_per_day_eval"])
@@ -369,7 +406,8 @@ def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
         cols = ["method", "target_budget", "threshold", "threshold_min", "threshold_max", "alerts_per_day_eval",
                 "alerts_per_day_quiet", "recall_user_day", "recall_event", "n_early_only",
                 "median_latency_min", "iqr_latency_min"]
-        st.dataframe(curves_df[cols], use_container_width=True, hide_index=True)
+        st.dataframe(curves_df[[c for c in cols if c in curves_df.columns]], width="stretch", hide_index=True,
+                     alt="Evaluation curves by scoring method and target alert budget")
 
     st.caption(
         "Limitations: all 735 matched red team steps use NTLM (vs 3% of normal logons), so always read the dashed "

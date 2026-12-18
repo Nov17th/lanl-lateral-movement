@@ -1,4 +1,8 @@
-"""Provisional context and synthetic fixtures for integration rehearsal."""
+"""V3 alert context shared by V4, V5 and V6, plus synthetic rehearsal fixtures.
+
+time_seconds is the first second of the flagged hour. The alert becomes available
+at that hour's end; selecting an alert does not move the shared simulation clock.
+"""
 
 from dataclasses import dataclass
 

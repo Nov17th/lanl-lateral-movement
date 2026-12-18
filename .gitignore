@@ -16,6 +16,7 @@ __pycache__/
 
 # environments and editors
 .env
+.streamlit/secrets.toml
 .venv/
 venv/
 .vscode/

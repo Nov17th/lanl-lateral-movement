@@ -18,7 +18,7 @@ class DashboardShellTests(unittest.TestCase):
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
         nav = app.get("segmented_control")[0]
         self.assertEqual(nav.key, "dashboard_view")
-        self.assertEqual(nav.value, "V5")
+        self.assertEqual(nav.value, "Master")
         nav.set_value("V4").run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)

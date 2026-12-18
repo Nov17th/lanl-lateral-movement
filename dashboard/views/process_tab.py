@@ -29,7 +29,7 @@ from dashboard.spread_data import raised_at, start_of
 from dashboard.style import AMBER, BLUE, style_figure
 
 GRAY = "#64748b"            # de-emphasis gray (slate-500); context marks, not a series hue
-BAND = "#eef1f5"            # the flagged hour, behind the marks (V5's band colour)
+BAND = "#18283e"            # the flagged hour, behind the marks (V5's band colour)
 LANE = "Last logon before ▸"
 MAX_ROWS = 40               # process rows drawn; the table always lists everything
 X_BASE = pd.Timestamp("2000-01-01")   # day-of-year of base + (t - 1) s = LANL relative day
@@ -178,10 +178,10 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
                                 "font": {"size": 12, "color": MUTED}},
                          tickformatstops=[{"dtickrange": [None, 60_000], "value": "Day %-j<br>%H:%M:%S"},
                                           {"dtickrange": [60_000, None], "value": "Day %-j<br>%H:%M"}])
-    fig.update_xaxes(range=[period.iloc[0], period.iloc[1]], showgrid=True, gridcolor="#e2e8f0", gridwidth=1,
+    fig.update_xaxes(range=[period.iloc[0], period.iloc[1]], showgrid=True, gridcolor="#26394f", gridwidth=1,
                      zeroline=False)
     fig.update_yaxes(title=None, type="category", categoryorder="array", categoryarray=rows,
-                     autorange="reversed", showgrid=True, gridcolor="#f1f5f9", gridwidth=1)
+                     autorange="reversed", showgrid=True, gridcolor="#17253a", gridwidth=1)
     return fig, hidden
 
 
