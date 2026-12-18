@@ -13,8 +13,8 @@ class DashboardShellTests(unittest.TestCase):
         self.assertEqual(len(app.sidebar.radio), 0)
         self.assertEqual(app.session_state["clock_value"], 0)
 
-        app.selectbox(key="clock_day").set_value(2).run()
-        app.number_input(key="clock_hour").set_value(6).run()
+        app.selectbox(key="clock_day_0").set_value(2).run()
+        app.number_input(key="clock_hour_0").set_value(6).run()
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
         nav = app.get("segmented_control")[0]
         self.assertEqual(nav.key, "dashboard_view")

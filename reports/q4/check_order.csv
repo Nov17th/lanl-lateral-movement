@@ -1,0 +1,36 @@
+tree,ranking,states,mean_ap
+C17693,V5 rule,70,0.795
+C17693,"relays first, then newest",70,0.796
+C17693,"relays first, then earliest",70,0.789
+C17693,"old edges first, then earliest",70,0.787
+C17693,earliest first,70,0.738
+C17693,newest first,70,0.731
+C17693,random (expected),70,0.74
+C22409,V5 rule,8,0.608
+C22409,"relays first, then newest",8,0.716
+C22409,"relays first, then earliest",8,0.669
+C22409,"old edges first, then earliest",8,0.69
+C22409,earliest first,8,0.669
+C22409,newest first,8,0.716
+C22409,random (expected),8,0.638
+C19932,V5 rule,11,0.684
+C19932,"relays first, then newest",11,0.654
+C19932,"relays first, then earliest",11,0.728
+C19932,"old edges first, then earliest",11,0.794
+C19932,earliest first,11,0.794
+C19932,newest first,11,0.533
+C19932,random (expected),11,0.616
+C18025,V5 rule,9,0.502
+C18025,"relays first, then newest",9,0.591
+C18025,"relays first, then earliest",9,0.617
+C18025,"old edges first, then earliest",9,0.779
+C18025,earliest first,9,0.729
+C18025,newest first,9,0.729
+C18025,random (expected),9,0.674
+mean of trees,V5 rule,,0.647
+mean of trees,"relays first, then newest",,0.689
+mean of trees,"relays first, then earliest",,0.701
+mean of trees,"old edges first, then earliest",,0.763
+mean of trees,earliest first,,0.732
+mean of trees,newest first,,0.677
+mean of trees,random (expected),,0.667

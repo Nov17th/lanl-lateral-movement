@@ -1,0 +1,5 @@
+map,history,new_targets_in_groups,hit_rate,mean_baseline,lift,hit_rate_touched_hosts_only,median_hosts_in_touched_groups,median_touched_hosts
+days 1-58,all earlier days,215,0.8,0.4143,1.93,0.0,5122.0,166.0
+days 1-58,same day,261,0.6935,0.188,3.69,0.0,1499.0,38.0
+days 31-58,all earlier days,179,0.7654,0.3818,2.0,0.0,3673.0,167.0
+days 31-58,same day,217,0.6267,0.182,3.44,0.0,1254.0,40.0

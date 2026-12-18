@@ -1,0 +1,11 @@
+method,budget,alerts_eval,cold_start_alerts,cold_start_share,cold_start_red_team_user_days
+full,20,797,658,0.826,1
+no_ntlm,20,983,844,0.859,0
+full_post,20,1116,316,0.283,0
+no_ntlm_post,20,1251,421,0.337,0
+if_no_ntlm,20,1579,608,0.385,13
+if_no_ntlm_proc,20,1453,425,0.292,14
+if_full,20,931,317,0.34,17
+if_full_proc,20,1322,466,0.352,14
+if_no_ntlm_no_srchost,20,1678,844,0.503,13
+if_no_ntlm_no_srchost_proc,20,1729,900,0.521,14

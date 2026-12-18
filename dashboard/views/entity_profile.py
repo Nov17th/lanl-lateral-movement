@@ -6,6 +6,7 @@ import streamlit as st
 from dashboard import clock
 from dashboard.lanl_data import available_days, data_root, entities, profile
 from dashboard.style import AMBER, BLUE, style_figure
+from dashboard.views.process_tab import render_for_entity
 
 
 def render() -> None:
@@ -79,5 +80,5 @@ def render() -> None:
         st.info("No first-observed remote visits in the displayed events.")
     else:
         st.dataframe(first, hide_index=True, use_container_width=True)
-    with st.expander("Process activity (optional; pending TV6)"):
-        st.info("The process view and its integration contract are not available yet.")
+    with st.expander("Process activity"):
+        render_for_entity(kind.lower(), entity, start_day, end_day)
