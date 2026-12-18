@@ -12,7 +12,9 @@ Writes  <data>/curated/tv6/ (replaced only when no check FAILs):
           logon_proc/day=N/data_0.parquet  one row per logon with what started after it
           host_hour_proc.parquet           new-process features per (host, hour)
           user_hour_proc.parquet           new-process features per (account, hour)
-        reports/tv6/logon_proc/: report.md, checks.json, variants.csv, c17693_*.csv, manifest.json
+          c17693_hosts.csv                 per host C17693 logged on to: red team label and signal counts
+        reports/tv6/logon_proc/: report.md, checks.json, variants.csv, c17693_procs.csv, manifest.json
+The per-host table names hosts, so it stays in the data folder; the reports hold counts only.
 """
 import argparse
 import csv
@@ -109,7 +111,8 @@ def write_report(path: Path, m: dict, checks: list, t: dict) -> None:
         md_table(("Signal", "Red team %", "Normal %", "Ratio"), [(v[0], *v[2:]) for v in t["variants"]]), "",
         f"## Hosts {ATTACKER} logged on to", "",
         f"Signal = a logon from {ATTACKER} (any account) followed within {w // 60} min by a process new to that host "
-        "after its warm-up. Per-host table: `c17693_hosts.csv`.", "",
+        "after its warm-up. The per-host table names hosts, so it stays in the data folder: "
+        "`curated/tv6/c17693_hosts.csv`.", "",
         md_table(("Hosts", "n", "Signal (new, mature)", "Share", "Signal (spread < 100)", "Share", "Logons",
                   "Logons with signal", "Share"), hosts), "",
         f"## Processes new right after {ATTACKER} logons (top 12)", "",
@@ -149,7 +152,8 @@ def main() -> int:
     cur = data / "curated" / "tv6"
     tmp = cur / "logon_proc.__tmp__"
     duck_tmp = data / ".duckdb_tmp_tv6"
-    finals = ["proc_new_flags.parquet", "logon_proc", "host_hour_proc.parquet", "user_hour_proc.parquet"]
+    finals = ["proc_new_flags.parquet", "logon_proc", "host_hour_proc.parquet", "user_hour_proc.parquet",
+              "c17693_hosts.csv"]
     if not a.overwrite and any((cur / f).exists() for f in finals):
         sys.exit(f"outputs exist in {cur}; rerun with --overwrite")
     for d in (tmp, duck_tmp):
@@ -395,7 +399,7 @@ def main() -> int:
           [n_hosts, unl, unl_p[0]],
           [REF["c17693_hosts"], REF["c17693_unlabelled"], REF["c17693_unlabelled_with_proc"]],
           note="report_proc.md C2")
-    con.execute(f"COPY (SELECT * FROM c_hosts ORDER BY labelled DESC, comp) TO {q(rep / 'c17693_hosts.csv')} (HEADER)")
+    con.execute(f"COPY (SELECT * FROM c_hosts ORDER BY labelled DESC, comp) TO {q(tmp / 'c17693_hosts.csv')} (HEADER)")
 
     # which processes are new right after C17693 logons, and are they the same on labelled and
     # unlabelled hosts (a shared tool would point to unlabelled compromise)
@@ -486,7 +490,8 @@ def main() -> int:
         "outputs": {"proc_new_flags": finfo(out_dir / "proc_new_flags.parquet"),
                     "logon_proc": [finfo(p) for p in lp_files],
                     "host_hour_proc": finfo(out_dir / "host_hour_proc.parquet"),
-                    "user_hour_proc": finfo(out_dir / "user_hour_proc.parquet")},
+                    "user_hour_proc": finfo(out_dir / "user_hour_proc.parquet"),
+                    "c17693_hosts": finfo(out_dir / "c17693_hosts.csv")},
         "outputs_status": kept,
     }
     (rep / "manifest.json").write_text(json.dumps(manifest, indent=1))
@@ -496,7 +501,8 @@ def main() -> int:
     outputs = [("proc_new_flags", rel(out_dir / "proc_new_flags.parquet"), n_flags),
                ("logon_proc", f"{rel(out_dir / 'logon_proc')}/day=N ({len(lp_files)} files)", n_lp),
                ("host_hour_proc", rel(out_dir / "host_hour_proc.parquet"), n_hh),
-               ("user_hour_proc", rel(out_dir / "user_hour_proc.parquet"), n_uh)]
+               ("user_hour_proc", rel(out_dir / "user_hour_proc.parquet"), n_uh),
+               ("c17693_hosts", rel(out_dir / "c17693_hosts.csv"), n_hosts)]
     write_report(rep / "report.md", manifest, checks, {"variants": variants, "hosts": hx, "top_procs": top,
                                                         "outputs": outputs, "n_rt": n_rt_var, "n_normal": n_norm})
     if duck_tmp.exists():

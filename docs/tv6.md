@@ -7,7 +7,8 @@ b5 tab tiến trình trong V4, b6 đường ML trên V7, b7 báo cáo và slide.
 ## Cài đặt
 
 ```bash
-python3.11 -m venv .venv-tv6 && .venv-tv6/bin/pip install -r requirements-tv6.txt
+python3.11 -m venv .venv-tv6
+.venv-tv6/bin/pip install -r requirements.txt -r requirements-dashboard.txt pyarrow==24.0.0 scikit-learn==1.9.1 networkx==3.6.1
 export LANL_OUT=<thư mục Parquet chung của nhóm>   # có auth/, proc/, redteam/, clean/ và curated/ của TV3
 # export LANL_DATA=<thư mục riêng>                 # tuỳ chọn: để clean/proc/ và curated/tv6/ ngoài LANL_OUT
 ```
@@ -17,20 +18,25 @@ của TV3: V4 và tab tiến trình đọc cùng một thư mục (thống nhấ
 `${LANL_DATA:-$LANL_OUT}`: thư mục riêng nếu có đặt `LANL_DATA`, không thì `$LANL_OUT`. Các bước chỉ xoá và ghi lại
 thư mục của chính TV6 (`clean/proc/`, `curated/tv6/...`), không đụng tới dữ liệu của người khác.
 
-`requirements-tv6.txt` ghi đúng các phiên bản đã sinh ra kết quả trong `reports/tv6/`. Phiên bản này khác
-`requirements.txt` của nhóm (duckdb 2.0.0, pandas 3.1.1); chưa chạy lại TV6 trên phiên bản của nhóm.
+Ba gói cuối (pyarrow, scikit-learn, networkx) TV6 cần nhưng chưa có trong `requirements.txt` của nhóm. Kết quả trong
+`reports/tv6/` được sinh với duckdb 2.0.1, pandas 3.0.2, numpy 2.4.6, pyarrow 24.0.0, scikit-learn 1.9.1, networkx 3.6.1
+(ghi trong `manifest.json` của từng bước), khác phiên bản của nhóm (duckdb 2.0.0, pandas 3.1.1); chưa chạy lại TV6
+trên phiên bản của nhóm.
 
 Tầng clean và curated của TV3 phải có sẵn trong `$LANL_OUT` (chạy `pipeline/run_clean_auth.py` và
 `pipeline/run_curated.py`, xem README). Bước b3 và b6 cần code của TV4 (`analysis/feature_spec.py`,
-`analysis/evaluate_q6.py`, branch `hung-dev`). Chừng nào branch đó chưa merge vào main thì truyền
-`--src <checkout của hung-dev>`, và chạy chuỗi lệnh của TV4 trước (xem `docs/tv6-iteration-log.md`, mục 5).
+`analysis/evaluate_q6.py`, branch `hung-dev`). Số trong `reports/tv6/isolation_forest/` và `reports/tv6/evaluate_ml/`
+được sinh với commit `57d5308` của branch đó (ghi trong `manifest.json` của hai bước). Chừng nào branch chưa merge vào
+main thì truyền `--src <checkout của hung-dev ở commit 57d5308>`, và chạy chuỗi lệnh của TV4 trước (xem
+`docs/tv6-iteration-log.md`, mục 5). Từ commit `e14f2c8` (17/12) TV4 đổi cách đặt ngưỡng, cách tính bắt được và độ trễ,
+và cả đầu vào đặc trưng, nên chạy trên bản đó sẽ ra số khác; b3 và b6 sẽ chạy lại khi code của TV4 vào main.
 
 ## Chạy, theo thứ tự (từ thư mục gốc của repo)
 
 | Bước | Lệnh | Thời gian | Kết quả dữ liệu | Báo cáo |
 |---|---|---|---|---|
 | b1 | `python -I pipeline/run_clean_proc.py --raw "$LANL_OUT/proc" --ref "$LANL_OUT" --out "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~50 s | `clean/proc/`, `curated/tv6/{host_proc,proc_rarity}` | `reports/tv6/clean_proc/` |
-| b2 | `python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~2,5 phút | `curated/tv6/{proc_new_flags,logon_proc,host_hour_proc,user_hour_proc}` | `reports/tv6/logon_proc/` |
+| b2 | `python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~2,5 phút | `curated/tv6/{proc_new_flags,logon_proc,host_hour_proc,user_hour_proc}`, `curated/tv6/c17693_hosts.csv` (có tên máy nên để ở thư mục dữ liệu, không commit) | `reports/tv6/logon_proc/` |
 | b3 | `python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 phút | `curated/tv6/b3/` | `reports/tv6/isolation_forest/` |
 | b4 | `python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~20 s | `curated/tv6/b4/` | `reports/tv6/machine_groups/` |
 | b6 | `python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~5 s | `curated/tv6/b6/eval_if_curves.parquet` | `reports/tv6/evaluate_ml/` |

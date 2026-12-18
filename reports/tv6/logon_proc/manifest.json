@@ -339,6 +339,11 @@
    "path": "curated/tv6/user_hour_proc.parquet",
    "bytes": 13250683,
    "sha256": "dbf6728793ca0178af66fdcd8937584839ee435f53d597989f4382023e41d55a"
+  },
+  "c17693_hosts": {
+   "path": "curated/tv6/c17693_hosts.csv",
+   "bytes": 14747,
+   "sha256": "6f0863e34069f283f43e2287c092f299e5ebb0edae10d1e201493b31c00bb7c3"
   }
  },
  "outputs_status": "replaced"

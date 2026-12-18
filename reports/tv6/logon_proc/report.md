@@ -44,7 +44,7 @@ Result: 12 PASS, 0 FAIL, 0 WARN, 6 INFO.
 
 ## Hosts C17693 logged on to
 
-Signal = a logon from C17693 (any account) followed within 10 min by a process new to that host after its warm-up. Per-host table: `c17693_hosts.csv`.
+Signal = a logon from C17693 (any account) followed within 10 min by a process new to that host after its warm-up. The per-host table names hosts, so it stays in the data folder: `curated/tv6/c17693_hosts.csv`.
 
 | Hosts | n | Signal (new, mature) | Share | Signal (spread < 100) | Share | Logons | Logons with signal | Share |
 |---|---|---|---|---|---|---|---|---|
@@ -80,3 +80,4 @@ A process that is new almost only where C17693 went, and on few hosts per day, l
 | logon_proc | curated/tv6/logon_proc/day=N (58 files) | 100,879,723 |
 | host_hour_proc | curated/tv6/host_hour_proc.parquet | 7,989,634 |
 | user_hour_proc | curated/tv6/user_hour_proc.parquet | 6,384,239 |
+| c17693_hosts | curated/tv6/c17693_hosts.csv | 534 |
