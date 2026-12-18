@@ -83,23 +83,29 @@ actual counts plus the reference band. The hour-of-day profile uses the median
 over selected days. Peaks refer to anonymized relative hours, not a reconstructed
 calendar, timezone or verified office schedule.
 
-For dashboard review, V1 puts its metric and day controls in the sidebar and
-opens on a shorter auth window (days 8–21); the day slider can still show all
-58 days. Flow count and bytes have separate higher-
-coverage (days 1–15) and partial-coverage (days 16–23) selections, so one plot
-and its hour-of-day profile never mix the two collection regimes. The chart
-marks one hour from each of up to five days with the largest absolute departure
-outside its past reference range and lists the observed value, past median and
-gap. These are descriptive periods for closer review, not attack alerts or a
-score. The ACF chart sits in an evidence expander and uses its full named
-collection segment; it does not respond to the dashboard's day slider.
+V1 follows the shared simulated clock. An hourly total becomes visible when
+`(hour_bin + 1) * 3600 <= clock_value`. At day 2 10:00 the latest visible
+total covers day 2 09:00–10:00. The initial day 1 00:00 state shows an empty
+message. Rewinding the clock removes later observations from every chart and
+the review table. The sidebar selects a metric and start day, with the end
+following the clock. Flow count and bytes retain separate collection periods
+for days 1–15 and 16–23.
+
+Small dots mark every completed hour outside its past reference range. Large
+rings identify the top five table entries, ranked by distance beyond the range
+and limited to one hour per day. The hour-of-day profile takes medians over
+the visible completed hours and leaves unavailable hours empty. The ACF chart
+recomputes from the completed prefix of the selected collection period.
+The shared live-chart component updates all three figures in place as the
+clock advances. The dashboard dependencies include statsmodels for the ACF calculation.
 
 `network_acf.parquet` contains metric/regime/lag/ACF/sample-size rows, keyed by
 `metric, regime, lag_hours`. Auth uses all 58 days. Flows are split into full
 days 1–15 and partial days 16–23, preventing the collection change from being
 treated as one stationary series. Lags stop at min(168, number of hours/2);
 the short partial segment cannot support the displayed 7-day lag. ACF is
-computed on the full named segment, independent of the view's day filter.
+stored for the full named segment. The live view recomputes the completed
+prefix as the clock advances, independently of the sidebar's start day.
 
 Sources: [Statsmodels ACF](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.acf.html),
 the project plan's Q1/V1 and the existing flow-coverage SQL.

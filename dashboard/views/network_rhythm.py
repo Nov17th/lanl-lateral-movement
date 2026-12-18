@@ -5,7 +5,9 @@ import plotly.express as px
 import streamlit as st
 
 from dashboard.style import style_figure
-from dashboard import tv2_data
+from dashboard import clock, tv2_data
+from dashboard.live_chart import live_chart
+from analysis.network_rhythm import acf_rows
 
 METRICS = {"Successful human logons": ("auth_logons", "Logons per hour"),
            "Flow count": ("flow_count", "Flows per hour"),
@@ -15,6 +17,11 @@ FLOW_PERIODS = {
     "Higher coverage · days 1–15": (1, 15, "full_days_1_15"),
     "Partial coverage · days 16–23": (16, 23, "partial_days_16_23"),
 }
+
+
+def completed_hours(data, now):
+    """Reveal each aggregate once its full hour has ended."""
+    return data.loc[(data.hour_bin + 1) * clock.HOUR <= now].copy()
 
 
 def outside_reference(data, metric):
@@ -91,38 +98,51 @@ def timeline(data, metric, label, highlights=None):
 
 def render():
     st.header("V1 · Hourly network rhythm")
+    now = clock.ensure()
     try:
         data = tv2_data.load("network_hourly.parquet")
-        correlations = tv2_data.load("network_acf.parquet")
         meta = tv2_data.metadata("network_metadata.json")
     except FileNotFoundError:
         st.info("The V1 aggregate data package is missing. Prepare the data before opening this view.")
         return
     st.caption("For SOC leads · Find recurring activity and choose relative periods for closer review.")
+    st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
     st.sidebar.subheader("V1 controls")
     choice = st.sidebar.selectbox("Metric", list(METRICS))
     metric, label = METRICS[choice]
+    known = completed_hours(data, now)
+    if known.empty:
+        st.info("The first hourly total appears at day 1 01:00. Advance the shared clock to begin.")
+        return
+    end_day = int(known.day.max())
     if metric == "auth_logons":
-        st.subheader("Logons follow a recurring daily pattern")
-        days = st.sidebar.slider("Day range", 1, 58, (8, 21), key="v1_auth_days")
+        st.subheader("Logon activity through the shared clock")
+        first, last = 1, end_day
         regime = "auth_days_1_58"
+        start_key = "v1_auth_start_day"
     else:
         period = st.sidebar.radio("Flow collection coverage", list(FLOW_PERIODS),
                                   key="v1_flow_period")
         first, last, regime = FLOW_PERIODS[period]
-        if first == 1:
-            st.subheader("Flow activity during higher collection coverage")
-            days = st.sidebar.slider("Day range", first, last, (4, 15), key="v1_flow_full_days")
-        else:
-            st.subheader("Flow measurements reflect partial collection coverage")
-            days = st.sidebar.slider("Day range", first, last, (first, last), key="v1_flow_partial_days")
+        st.subheader("Flow activity through the shared clock")
+        last = min(last, end_day)
+        start_key = f"v1_flow_start_day_{first}"
         st.warning("Flow collection becomes partial on day 16 and sparse after day 23. "
                    "Compare activity within the chosen coverage period. Fewer recorded flows can reflect gaps in collection.")
-    selected = data[data.day.between(*days)]
+        if first > last:
+            st.info(f"This collection period begins on day {first}. Advance the shared clock to view it.")
+            return
+    start = min(max(int(st.session_state.get(start_key, first)), first), last)
+    st.session_state[start_key] = start
+    start = st.sidebar.number_input("Start day", min_value=first, max_value=last, key=start_key)
+    days = (int(start), last)
+    selected = known[known.day.between(*days)]
+    st.caption(f"Showing completed hours in days {days[0]}–{days[1]}. "
+               "The shared clock controls the latest visible hour.")
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
                "Small dots mark every hour outside the reference range. Large rings mark the hours in the table.")
     candidates = review_hours(selected, metric)
-    st.plotly_chart(timeline(selected, metric, label, candidates), width="stretch")
+    live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
         st.info("No measured hour outside its past reference range in this selection, or too little prior history to compare.")
     else:
@@ -140,32 +160,38 @@ def render():
         st.dataframe(table, hide_index=True, width="stretch")
     total_label = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "flow bytes"}[metric]
     st.caption(f"Total observed {total_label} in days {days[0]}–{days[1]}: {selected[metric].sum():,.0f}. "
-               "Hours are relative to the start of the anonymized dataset.")
+               "The current day includes completed hours through the shared clock.")
 
-    profile = selected.groupby("hour", as_index=False)[metric].median()
-    peak = int(profile.loc[profile[metric].idxmax(), "hour"])
-    fig = px.line(profile, x="hour", y=metric, markers=True,
-                  title=f"Highest median at relative hour {peak:02d}",
-                  labels={"hour": "Relative hour 0–23", metric: label})
-    st.plotly_chart(style_figure(fig), width="stretch")
-    st.caption("Median activity at each relative hour across the selected days.")
+    profile = selected.groupby("hour")[metric].median().reindex(range(24)).rename_axis("hour").reset_index()
+    if profile[metric].notna().any():
+        peak = int(profile.loc[profile[metric].idxmax(), "hour"])
+        fig = px.line(profile, x="hour", y=metric, markers=True,
+                      title=f"Highest median at relative hour {peak:02d}",
+                      labels={"hour": "Relative hour 0–23", metric: f"Median {label.lower()}"})
+        fig.update_traces(connectgaps=False)
+        fig.update_xaxes(range=[0, 23], dtick=3)
+        live_chart(style_figure(fig), key="v1_hour_profile")
+        st.caption("Median activity at each relative hour across the visible completed hours.")
+    else:
+        st.info("Hourly observations are unavailable for this selection.")
 
     with st.expander("Evidence for repetition (autocorrelation)"):
-        ac = correlations[(correlations.metric == metric) & (correlations.regime == regime)]
+        segment = known[known.day.between(first, last)]
+        ac = pd.DataFrame(acf_rows(segment[metric].to_numpy(), metric, regime))
         if ac.empty:
-            st.info("Autocorrelation is unavailable for this collection period.")
+            st.info("Autocorrelation needs at least four complete hourly observations with variation.")
         else:
             fig = px.line(ac, x="lag_hours", y="acf", title="Similarity after a time shift",
                           labels={"lag_hours": "Shift (hours)", "acf": "Autocorrelation"})
             for lag in (24, 168):
                 if ac.lag_hours.max() >= lag:
                     fig.add_vline(x=lag, line_dash="dot", line_color="#b45309")
-            st.plotly_chart(style_figure(fig), width="stretch")
+            live_chart(style_figure(fig), key="v1_acf")
             st.caption("24 hours = one relative day. 168 hours = seven days. "
-                       "This chart always uses the full collection period for the selected metric.")
+                       "This chart uses the selected collection period through the shared clock.")
     with st.expander("Source, coverage and reference method"):
-        st.write({"Source": meta["source"], "Aggregated hours": meta["relative_hours"],
-                  "LogOn": meta["clean_logons"], "Flows included in V1": meta["flow_rows_days_1_23"]})
+        st.write({"Source": meta["source"], "Completed hours shown": len(selected),
+                  "As of": clock.moment(now)})
         st.write("The past variation range is the median ± 3 × 1.4826 × MAD from up to seven previous days "
                  "at the same relative hour and coverage level. It summarizes past variation and needs "
                  "at least three observations.")

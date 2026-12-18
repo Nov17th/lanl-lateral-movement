@@ -1,3 +1,4 @@
 # Dashboard-only dependencies; install alongside requirements.txt.
 streamlit>=1.53,<2
 plotly>=5.24,<7
+statsmodels==0.15.0

@@ -12,10 +12,29 @@ import pandas as pd
 from analysis.network_rhythm import add_band, acf_rows
 from analysis.scaling_worker import compute
 from analysis.tv2_common import result_hash
-from dashboard.views.network_rhythm import review_hours, timeline
+from dashboard.views.network_rhythm import completed_hours, review_hours, timeline
 
 
 class RhythmChecks(unittest.TestCase):
+    def test_live_hours_appear_only_after_hour_end(self):
+        frame = pd.DataFrame({"hour_bin": [0, 1, 23, 24, 1391]})
+        for now, expected in [(0, []), (3599, []), (3600, [0]),
+                              (7200, [0, 1]), (86400, [0, 1, 23]),
+                              (90000, [0, 1, 23, 24]),
+                              (58 * 86400, [0, 1, 23, 24, 1391])]:
+            with self.subTest(now=now):
+                self.assertEqual(completed_hours(frame, now).hour_bin.tolist(), expected)
+
+    def test_live_reference_and_review_ignore_future_observations(self):
+        frame = self.frame().rename(columns={"value": "auth_logons"})
+        frame["day"] = frame.hour_bin // 24 + 1
+        before = completed_hours(add_band(frame, "auth_logons", "coverage"), 8 * 86400)
+        frame.loc[frame.hour_bin >= 8 * 24, "auth_logons"] = 999999
+        after = completed_hours(add_band(frame, "auth_logons", "coverage"), 8 * 86400)
+        pd.testing.assert_frame_equal(before, after)
+        pd.testing.assert_frame_equal(review_hours(before, "auth_logons"),
+                                      review_hours(after, "auth_logons"))
+
     def frame(self):
         hours = np.arange(10 * 24)
         return pd.DataFrame({"hour_bin": hours, "hour": hours % 24,

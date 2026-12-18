@@ -46,7 +46,8 @@ shows a placeholder.
 
 V1 and V9 read the TV2 aggregates from `<LANL_OUT>/curated/tv2/` or `<LANL_CURATED>/tv2/`.
 See [TV2 analysis and data preparation](docs/tv2-analysis.md). Open the sidebar in V1 to select a metric
-and day range. V9 shows the stored benchmark results across input sizes.
+and start day. V1 follows the shared clock and reveals hourly totals as each hour ends.
+V9 shows the stored benchmark results across input sizes.
 
 The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
 that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
