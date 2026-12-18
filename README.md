@@ -22,8 +22,8 @@ pip install -r requirements.txt
 ```
 
 For the dashboard, also install `requirements-dashboard.txt` and run `python -m streamlit run dashboard/app.py`
-from the repository root. V2 and V4 read Parquet from `LANL_OUT`, or `data/` if it is unset; V5 needs `LANL_OUT`
-(see Spread tree below). The example and integration rehearsal use synthetic data, and a view not integrated yet
+from the repository root. V2, V4 and V5 read Parquet from `LANL_OUT`, defaulting to this repo's `data/` folder
+when it is unset (see Spread tree below). The example and integration rehearsal use synthetic data, and a view not integrated yet
 shows a placeholder.
 
 The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
@@ -118,7 +118,7 @@ Trees are written to `<out>/analysis/spread/` and stay outside the repo.
 
 View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
 in V3 or for a host or account typed in, with the hosts to check first, a time strip of hosts reached and the
-accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
+accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`, or `data/` when the variable is unset.
 
 ## Layout
 

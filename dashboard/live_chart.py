@@ -103,7 +103,7 @@ function fadeIn(chart, hosts) {
 // screen if it is off screen (or under the page's header).
 function reveal(selector) {
   const element = [...document.querySelectorAll(selector)].find((e) => e.getClientRects().length);
-  const header = document.querySelector("[data-testid=stHeader]");
+  const header = document.querySelector(".st-key-topbar") || document.querySelector("[data-testid=stHeader]");
   if (!element) return;
   const box = element.getBoundingClientRect();
   if (box.top < (header ? header.getBoundingClientRect().bottom : 0) || box.bottom > window.innerHeight)
@@ -125,7 +125,7 @@ function flash(chart, name, keep) {
     border:2px solid ${trace.marker.line.color}`;
   chart.style.position = "relative";
   chart.appendChild(ring);
-  const box = ring.getBoundingClientRect(), header = document.querySelector("[data-testid=stHeader]");
+  const box = ring.getBoundingClientRect(), header = document.querySelector(".st-key-topbar") || document.querySelector("[data-testid=stHeader]");
   const off = box.top < (header ? header.getBoundingClientRect().bottom : 0) || box.bottom > window.innerHeight;
   if (off) {
     let page = chart.parentElement;

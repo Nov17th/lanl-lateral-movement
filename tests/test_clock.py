@@ -33,6 +33,22 @@ class ClockTests(unittest.TestCase):
             clock._from_inputs()
             self.assertEqual(clock.moment(state[clock.VALUE_KEY]), "day 3 06:00")
 
+    def test_play_advances_immediately_then_timer_advances_again(self):
+        state = {clock.VALUE_KEY: 0, clock.SPEED_KEY: "3 h"}
+        with mock.patch.object(clock.st, "session_state", state), mock.patch.object(clock.st, "rerun") as rerun:
+            with mock.patch.object(clock.time, "monotonic", return_value=100):
+                clock._toggle()
+            self.assertEqual(state[clock.VALUE_KEY], 3 * H)
+            self.assertTrue(state[clock.PLAY_KEY])
+            with mock.patch.object(clock.time, "monotonic", return_value=102):
+                clock._tick()
+            self.assertEqual(state[clock.VALUE_KEY], 6 * H)
+            rerun.assert_called_once()
+            with mock.patch.object(clock.time, "monotonic", return_value=102):
+                clock._toggle()
+            self.assertFalse(state[clock.PLAY_KEY])
+            self.assertEqual(state[clock.VALUE_KEY], 6 * H)
+
 
 if __name__ == "__main__":
     unittest.main()

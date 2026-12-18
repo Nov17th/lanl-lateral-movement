@@ -503,7 +503,7 @@ STRIP_LEFT_PX = 47  # the strip's left margin, for its scale: 5 digits, as LANL 
 LABEL_DROP_PX = 5  # the strip's label this much below the strip's top: its first line level with the tree's title
 LISTS_GAP_PX = 21  # between the strip and the tabs: their labels as far apart as the settings and the title (32 px)
 STATUS_PX = 24 + 8  # the line above the check list that says which hosts it holds, and the gap below it
-STICKY_TOP_REM = 4.5  # where the lists' column stays as the page scrolls: under Streamlit's header (3.75rem)
+STICKY_TOP_REM = 4.5  # desktop fallback for standalone view rendering
 
 
 def split_figure(fig):
@@ -861,9 +861,9 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
     st.html(f"<style>.st-key-{key}_body {{margin-top: {BAND_GAP_REM}rem}}"
             f" .st-key-{key}_body > div:first-child {{flex: {TREE_GROW} 1 {TREE_MIN_PX}px; min-width: {TREE_MIN_PX}px}}"
             f" .st-key-{key}_body > div:last-child {{flex: {LISTS_GROW} 1 {LISTS_PX}px; position: sticky;"
-            f" top: {STICKY_TOP_REM}rem}}"
+            f" top: calc(var(--lanl-bar-height, 4rem) + .5rem)}}"
             f" .st-key-{key}_lists {{gap: {LISTS_GAP_PX}px}}"
-            f" [class*=st-key-{key}_status] {{scroll-margin-top: {STICKY_TOP_REM}rem}}"
+            f" [class*=st-key-{key}_status] {{scroll-margin-top: calc(var(--lanl-bar-height, 4rem) + .5rem)}}"
             f" [class*=st-key-{key}_status] button {{min-height: 1.5rem; padding-block: 0}}"
             f" [class*=st-key-{key}_follow_] {{display: none}}"
             f" [data-testid=stMainBlockContainer] {{padding-bottom: 1rem}}"
@@ -1033,9 +1033,6 @@ def render_from_context(ctx, key="v5_ctx"):
 
 def _root_or_stop():
     root = sd.data_root()
-    if root is None:
-        st.error("Set LANL_OUT to the data folder (the one holding clean/ and analysis/).")
-        return None
     if not sd.remote_logon_path(root).exists():
         st.error(f"{sd.remote_logon_path(root)} not found. Build it once with "
                  f"`python analysis/spread.py --out {root}` (about a minute).")

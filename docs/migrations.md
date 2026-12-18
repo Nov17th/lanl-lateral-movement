@@ -2,6 +2,13 @@
 
 This document describes the current TV5 changes and what the other view owners need to agree or supply. The V3 → V4 → V5 flow remains unconnected; the synthetic rehearsal is not an integrated alert workflow.
 
+## Dashboard shell update
+
+- The dashboard now uses a fixed top bar based on `docs/topbar_mockup.py`. It contains compact navigation for every V1–V9 view plus Example and Rehearsal, the simulated day/hour, Play/Pause, and a time-settings popover. The navigation scrolls horizontally when space is tight. The Streamlit header is hidden in the dashboard shell, and the main content starts below the bar. Standalone views retain the regular `clock.header()` layout.
+- `dashboard.app.NAV` maps the short top-bar labels to the existing `VIEWS` keys. View owners can keep their existing render functions and call `dashboard.clock.ensure()` for the clock; no new clock or navigation widget belongs inside a view. When integrating a new view, replace its `None` in `VIEWS` and keep its NAV mapping in sync.
+- V5's chart scroll/flash offset and sticky list now account for the fixed bar height. If a view adds sticky controls, anchor them below `--lanl-bar-height` and check narrow screens where the bar wraps to two rows. The shell styling uses Streamlit's DOM classes, so review it after Streamlit upgrades.
+- V2, V4 and V5 now resolve an unset `LANL_OUT` to this repository's `data/` directory through `dashboard.lanl_data.data_root()`. An explicit `LANL_OUT` still overrides it. V5 still needs `analysis/spread/remote_logon.parquet` under that root; the default path does not build the file.
+
 ## What changed
 
 - The shell draws the shared simulated clock once. V2 and V4 query authentication events at or before its cutoff and obtain entity choices from curated edges observed by then. The clock starts at day 1 00:00; moving it backward must not reveal later events. Overview and evaluation views may instead show a clearly labeled full period.

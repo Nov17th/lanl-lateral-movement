@@ -61,8 +61,11 @@ def _step(seconds):
 
 
 def _toggle():
-    st.session_state[PLAY_KEY] = not st.session_state.get(PLAY_KEY, False)
-    st.session_state[TICKED_KEY] = time.monotonic()  # the first step comes one tick after Play
+    starting = not st.session_state.get(PLAY_KEY, False)
+    st.session_state[PLAY_KEY] = starting and now() < LAST_DAY * DAY
+    if st.session_state[PLAY_KEY]:
+        _step(SPEEDS[st.session_state.get(SPEED_KEY, "1 h")])
+    st.session_state[TICKED_KEY] = time.monotonic()
 
 
 def _tick():
@@ -87,8 +90,8 @@ def now():
     return st.session_state.get(VALUE_KEY)
 
 
-def header(owner="shell"):
-    """Draw the clock and controls in the current container, starting at day 1 00:00."""
+def header(owner="shell", compact=False):
+    """Draw the shared clock, with compact controls for the dashboard top bar."""
     if owner == "shell":
         st.session_state[SHELL_KEY] = True
     st.session_state.setdefault(VALUE_KEY, value(1, 0))
@@ -100,11 +103,24 @@ def header(owner="shell"):
     st.session_state.setdefault(PLAY_KEY, False)
     st.session_state.setdefault(SPEED_KEY, "1 h")
     playing = st.session_state[PLAY_KEY]
-    time_col, play_col, settings_col = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
     day, hour = day_hour(now())
-    time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
-    play_col.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle, key="clock_toggle")
-    with settings_col.popover("⚙ Time settings"):
+    if compact:
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", width="content"):
+            st.container(key="bar_time", width="content").markdown(f"Day {day} · {hour:02d}:00")
+            st.container(key="bar_play", width="content").button(
+                "Pause" if playing else "Play", icon=":material/pause:" if playing else ":material/play_arrow:",
+                on_click=_toggle, key="clock_toggle", disabled=not playing and now() >= LAST_DAY * DAY,
+                help="Pause simulation" if playing else "Play simulation",
+            )
+            settings_host = st.container(key="bar_clock", width="content")
+    else:
+        time_col, play_col, settings_host = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
+        time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
+        play_col.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle, key="clock_toggle",
+                        disabled=not playing and now() >= LAST_DAY * DAY)
+    with settings_host.popover("" if compact else "⚙ Time settings",
+                               icon=":material/schedule:" if compact else None,
+                               help="Set simulation day, hour and speed" if compact else None):
         st.caption("LANL uses relative days; there is no calendar date.")
         st.selectbox("Day", range(1, LAST_DAY + 1), key=DAY_KEY, disabled=playing,
                      format_func=lambda d: f"Day {d}", on_change=_from_inputs)

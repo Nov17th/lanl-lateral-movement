@@ -3,7 +3,6 @@
 The tree comes from analysis.spread.spread_tree over <LANL_OUT>/analysis/spread/remote_logon.parquet, which
 `python analysis/spread.py --out <out>` builds once.
 """
-import os
 from pathlib import Path
 
 import duckdb
@@ -11,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from analysis.spread import DAY, LOOK_BACK_H, WINDOW_H, build_tree, open_redteam, open_remote_logon, tree_events
+from dashboard.lanl_data import data_root
 
 LAST_DAY = 58        # the LANL data covers relative days 1 to 58
 WINDOW = WINDOW_H * 3600  # a reached host passes the spread on only this long after it is reached
@@ -24,11 +24,6 @@ WARM_UP_DAYS = 3
 # DOT_PX apart there never overlap (a dot is 6 px), so a block reads as one dot per host at any wider size too.
 DOT_PX, ROW_PX, PLOT_PX = 8, 22, 580
 X_PAD = 0.7  # the tree's x axis runs from -X_PAD to hops + X_PAD, wider only when a block's label needs room
-
-
-def data_root():
-    value = os.environ.get("LANL_OUT")
-    return Path(value) if value else None
 
 
 def remote_logon_path(root):
