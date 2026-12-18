@@ -199,7 +199,8 @@ def render():
     else:
         st.info("Hourly observations are unavailable for this selection.")
 
-    with st.expander("Evidence for repetition (autocorrelation)"):
+    with st.container():
+        st.subheader("Evidence for repetition (autocorrelation)")
         segment = known[known.day.between(first, last)]
         ac = pd.DataFrame(acf_rows(segment[metric].to_numpy(), metric, regime))
         if ac.empty:

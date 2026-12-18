@@ -277,7 +277,8 @@ def render():
             "those limits on the actual workload, benchmark both engines on the same input and include "
             "cluster staging and operating costs.")
 
-    with st.expander("Original engine comparison · real day prefixes"):
+    with st.container():
+        st.subheader("Original engine comparison · real day prefixes")
         st.caption("Same real inputs and hourly query · pandas, DuckDB and Spark local[2] on one host. "
                    "This is separate from the two-host Spark experiment above.")
         outcomes = data.assign(completed=data.status.eq("ok")).groupby(
@@ -297,7 +298,8 @@ def render():
                          hide_index=True)
 
     if scaled is not None:
-        with st.expander("All load-test configurations · Mac, Windows and Spark"):
+        with st.container():
+            st.subheader("All load-test configurations · Mac, Windows and Spark")
             chart, summary = load_chart(scaled, windows, tuned, cluster)
             st.plotly_chart(chart, width="stretch")
             st.dataframe(summary[["host", "copies", "seconds", "minimum",
