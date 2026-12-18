@@ -90,6 +90,25 @@ class AlertListsTests(unittest.TestCase):
         self.assertFalse(any(d == 4 for _, d in alerted))
         self.assertNotIn(("U1@DOM1", 4), caught)
 
+    def test_alert_delay_moves_only_the_latency(self):
+        args = (self.d, self.h, "user_id", (("x", "score_x"),), self.rt_first, "user_day", "t", 0.0)
+        now, late = ev.budget_curves(*args), ev.budget_curves(*args, alert_delay_s=600)
+        self.assertGreater(now["caught_user_day"].max(), 0)
+        caught = now["caught_user_day"] > 0
+        np.testing.assert_allclose(late.loc[caught, "median_latency_min"], now.loc[caught, "median_latency_min"] + 10)
+        same = [c for c in now.columns if c != "median_latency_min"]
+        pd.testing.assert_frame_equal(late[same], now[same])
+
+    def test_proc_lists_wait_for_the_process_window(self):
+        self.assertEqual(em.PROC_MODELS, {"if_no_ntlm_proc", "if_full_proc", "if_no_ntlm_no_srchost_proc"})
+        models = (("if_no_ntlm", "score_x"), ("if_no_ntlm_proc", "score_x"))
+        c = em.if_curves(self.d, self.h, models, self.rt_first, "t")
+        plain, proc = (c[c["method"] == m].reset_index(drop=True) for m, _ in models)
+        caught = plain["caught_user_day"] > 0
+        np.testing.assert_allclose(proc.loc[caught, "median_latency_min"],
+                                   plain.loc[caught, "median_latency_min"] + em.PROC_WINDOW_S / 60)
+        self.assertEqual(list(c["method"].drop_duplicates()), ["if_no_ntlm", "if_no_ntlm_proc"])
+
     def test_max_abs_diff(self):
         a, b = pd.Series([1.0, np.inf, np.nan, 2.0]), pd.Series([1.0, np.inf, np.nan, 2.5])
         self.assertEqual(em.max_abs_diff(a, b), 0.5)

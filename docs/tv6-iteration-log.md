@@ -73,16 +73,18 @@ in §13.
 
 ## 3. Results (main seed; the range over 3 seeds is in brackets, from `reports/tv6/evaluate_ml/report.md`)
 
-Run of 18/12 on TV4's code on main. The rule is TV4's: a budget B (alerts/day) gives each day d a threshold X_d from
-days d-7..d-1 only; a red team user-day is caught when an hour at or after its first red team hour crosses X_d;
-latency = end of that hour - first red team second. The IF's X_d has no floor (§13).
+Run of 18/12 on TV4's code on main; latency of the lists with the new-process features from the run of 19/12 (§14).
+The rule is TV4's: a budget B (alerts/day) gives each day d a threshold X_d from days d-7..d-1 only; a red team
+user-day is caught when an hour at or after its first red team hour crosses X_d; latency = alert time - first red team
+second, where the alert time is the end of that hour, or 10 min later for the lists with the new-process features
+(§14). The IF's X_d has no floor (§13).
 
 | At 20 alerts/day | Alerts/day, days 4-30 | User-days | Events | Alerts/day, quiet days 31-58 | Median latency |
 |---|---|---|---|---|---|
 | Z-score No-NTLM, pre-review | 36.4 | 11.4% | 37.3% | 19.4 | 47 min |
 | Z-score No-NTLM, post-review (V7 main) | 46.3 | 24.6% | 57.6% | 19.6 | 47 min |
 | IF, no NTLM | 58.5 | 54.9% (54.9-57.7) | 73.2% (73.2-75.8) | 18.9 | 31 min |
-| IF + new processes, no NTLM | 53.8 | 60.0% (53.7-60.0) | 79.7% (74.7-79.7) | 19.6 | 33 min |
+| IF + new processes, no NTLM | 53.8 | 60.0% (53.7-60.0) | 79.7% (74.7-79.7) | 19.6 | 43 min |
 
 - **Alerts per day:** on the quiet days every list raises about the budget (18-20/day). On days 4-30 every list raises
   more than the budget, because those days run hotter than the days before them (day 6 above all: 21-63% of each
@@ -93,13 +95,14 @@ latency = end of that hour - first red team second. The IF's X_d has no floor (�
 - **New-process features:** at 20/day, +6.5 points of events and +5.1 of user-days (no NTLM), at +0.7 alerts/day on
   quiet days, but the seed ranges overlap, and the gain changes sign across budgets and pairs (no NTLM at 50/day: +1.3
   events, -1.2 user-days; with NTLM at 20/day: +2.1 events, -1.8 user-days; source-host control at 20/day: +3.0
-  events, +1.1 user-days). The gain is not clear.
+  events, +1.1 user-days). The gain is not clear, and it costs 10 min of latency on every alert (§14).
 - **What the IF adds next to the z-score:** at 20/day, IF + proc catches 86 red team user-days that the pre-review
   z-score misses and misses 1 of its 20; against the post-review line, 63 and 1 of 43. It costs 38.4 extra alerts/day
   on days 4-30 (28.6 against post-review), of which 0.37/day are unlabelled alerts from C17693, so most extra alerts
   are not the known attacker. Both lists together: 74.9 alerts/day, 60.6% of user-days, 79.8% of events.
 - **A different view:** the Spearman correlation between the z-score (No-NTLM) and IF + proc on eval user-days is 0.50.
-- **Latency:** the IF's median is 31-33 min, the z-score's 47 min (end of the alert hour - first red team second).
+- **Latency:** the IF's median is 30-32 min without the new-process features and 41-43 min with them (their alert
+  waits 10 min for the process window, §14); the z-score's 47 min.
 
 ## 4. Change ledger
 
@@ -490,3 +493,42 @@ Change ledger
   b1 and b2 round tables are in English.
 - Verified by running: TV4's 7 steps; b3 10/10 PASS; b6 8/8 PASS (K4, K4b, K5 max abs diff 0); V7's loader
   (`dashboard/ml_overlay.load_ml_curves`) reads the new curves.
+
+## 14. Alert time of the lists with the new-process features (19/12)
+
+Leader's review of 19/12: the IF alerts that use the process features were raised up to 10 min too early. The proc
+features of hour h count, for each logon of the hour, the new processes started in the 10 min after it
+(`pipeline/run_logon_proc.py --window 600`, both ends included). A logon at the last second of the hour therefore
+looks 10 min into hour h+1, so the hour's features are complete only 600 s after the hour ends. `budget_curves`
+placed every alert at the end of the hour, the moment the hourly counts are complete; for these three lists that was
+10 min before their inputs were known. The features themselves were already causal (a new process and its spread are
+taken as known at its first start, `logon_proc_01_proc_new_flags.sql`); only the moment the alert can be raised was
+wrong. The dashboard was not affected: the process tab already counts a logon only once its window has ended by the
+clock (§9).
+
+- Fix: the alert of `if_no_ntlm_proc`, `if_full_proc` and `if_no_ntlm_no_srchost_proc` is raised 600 s after the end
+  of the hour, and the latency counts to then. The lists without proc features and the z-score keep the end of the
+  hour.
+- Effect, checked by comparing the curves before and after: every list's median latency with the proc features grows
+  by exactly 10 min (at 20/day: no NTLM 33 -> 43 min, full 32 -> 42, source-host control 33 -> 43); everything else is
+  unchanged (alerts/day, recall of user-days and events, early-only counts, X_d, IQR of latency), because the catch
+  rule reads the hour, not the second. The lists without proc features and the z-score lines do not move.
+- What it means: the proc features now cost 10 min on every alert, for a gain in recall that is not clear (§3). The IF
+  without them alerts in 30-32 min, the z-score in 47 min.
+- Also delayed by the same window, without effect on any number: the training data and X_d of day d use day d-1's last
+  hour, complete at 00:10 of day d; the first alert of day d can come only at 01:10.
+
+Change ledger
+- `analysis/evaluate_q6.py` (TV4's file): new keyword `alert_delay_s` on `budget_curves` (default 0), added to the
+  alert time and so to the latency. Default unchanged, so TV4's outputs are unchanged (K4 and K4b: max abs diff 0);
+  tell TV4 on the PR.
+- `analysis/evaluate_ml.py`: `PROC_WINDOW_S = 600` and `PROC_MODELS` (the three `*_proc` lists); `if_curves()` passes
+  the delay to those lists, for the main curves and the seed curves; new check K7: the lists that wait are exactly the
+  lists with proc inputs in the isolation_forest manifest, and the wait equals the logon_proc manifest's `window_s`;
+  a note on the alert time in the report.
+- `tests/test_evaluate_ml.py`: the delay moves only the latency, by exactly 10 min; the proc lists wait and the others
+  do not.
+- Not changed: IF features, models, scores and parameters (b3 not rerun: its outputs do not depend on the alert time);
+  budgets; threshold and catch rule; TV4's features and scores; b1, b2, b4 outputs; red team data.
+- Verified by running: b6 8/8 PASS (K4, K4b, K5 max abs diff 0; K7); before/after diff of `eval_if_curves.parquet`
+  (only `median_latency_min` of the three proc lists changes, by +10.0 min); tests.

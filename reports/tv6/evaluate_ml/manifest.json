@@ -1,15 +1,15 @@
 {
  "script": "analysis/evaluate_ml.py",
- "finished_utc": "2026-12-18T09:41:46Z",
- "runtime_s": 8.9,
+ "finished_utc": "2026-12-18T19:24:56Z",
+ "runtime_s": 11.4,
  "versions": {
   "python": "3.11.14",
   "pandas": "3.1.1",
   "numpy": "2.4.6"
  },
  "scoring_code": {
-  "commit": "82efc2e50bd1114f8abd49e5e8ee24a479a40155",
-  "evaluate_q6_sha256": "2d6afc8377d96cb7498ef05ef770e2b6af660f1f5aabf8bd6534db9e0eea6cf3",
+  "commit": "9f9e2a2757cd229aa79612fc049f812b21f1cc17",
+  "evaluate_q6_sha256": "d624d12ed64d3ce6c2868644d5e09a1d4bd20f6723bc61004847496931da6adf",
   "alerting_sha256": "2ea2668155a65eba2527528ba2e90b45357c6cfbaf650e9d013c47aa9afd938b"
  },
  "params": {
@@ -49,7 +49,7 @@
  "outputs": {
   "eval_if_curves.parquet": {
    "rows": 264,
-   "sha256": "1e9d654ea93e47865fe8db565be2b835296fd0b1446b46fbdc61b50373d2e2c7"
+   "sha256": "9b5685b4d892741663dd4676889841a305ca9126bb4334ae7aa3449fad76faca"
   }
  }
 }
