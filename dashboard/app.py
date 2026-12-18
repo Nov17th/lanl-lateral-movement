@@ -3,7 +3,8 @@
 import streamlit as st
 
 from dashboard import clock
-from dashboard.views import activity_heatmap, data_quality, entity_profile, example, integration_rehearsal, spread_graph
+from dashboard.views import (activity_heatmap, alert_queue, data_quality, entity_profile, example,
+                             integration_rehearsal, spread_graph, threshold_selection)
 
 
 VIEWS = {
@@ -11,11 +12,11 @@ VIEWS = {
     "Integration rehearsal (synthetic)": integration_rehearsal.render,
     "V1 · Network rhythm": None,
     "V2 · Activity heatmap": activity_heatmap.render,
-    "V3 · Alert queue": None,
+    "V3 · Alert queue": alert_queue.render,
     "V4 · Entity profile": entity_profile.render,
     "V5 · Spread graph": spread_graph.render,
     "V6 · Host clusters (optional)": None,
-    "V7 · Threshold selection": None,
+    "V7 · Threshold selection": threshold_selection.render,
     "V8 · Data quality": data_quality.render,
     "V9 · Scaling": None,
 }
