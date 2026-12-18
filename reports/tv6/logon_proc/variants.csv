@@ -1,0 +1,9 @@
+signal,column,red_team_pct,normal_pct,ratio
+any process,n_proc_10m,83.1,47.062,1.8
+same account,n_same_user_10m,8.6,0.169,50.8
+new on host,n_new_10m,35.9,0.651,55.3
+"new, host age >= warm-up",n_new_mature_10m,34.3,0.645,53.2
+  + spread < 500 hosts/24h,n_new_lt500_10m,34.0,0.546,62.3
+  + spread < 100 hosts/24h,n_new_lt100_10m,31.8,0.389,81.7
+  + spread < 50 hosts/24h,n_new_lt50_10m,28.7,0.346,82.9
+  + spread < 10 hosts/24h,n_new_lt10_10m,15.4,0.283,54.4

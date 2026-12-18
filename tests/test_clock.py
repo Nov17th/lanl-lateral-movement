@@ -28,10 +28,22 @@ class ClockTests(unittest.TestCase):
         with mock.patch.object(clock.st, "session_state", {}):
             clock._from_inputs()  # nothing to read: no error, nothing set
             self.assertEqual(clock.st.session_state, {})
-        state = {clock.DAY_KEY: 3, clock.HOUR_KEY: 6}
+        state = {}
         with mock.patch.object(clock.st, "session_state", state):
+            state.update(zip(clock.input_keys(), (3, 6)))
             clock._from_inputs()
             self.assertEqual(clock.moment(state[clock.VALUE_KEY]), "day 3 06:00")
+
+    def test_old_input_values_do_not_move_the_clock_back(self):
+        """A closed popover sends back the values it last showed; after a move by code they belong to old keys."""
+        state = {}
+        with mock.patch.object(clock.st, "session_state", state):
+            shown = clock.input_keys()
+            state.update(zip(shown, (1, 0)))
+            clock.set_to(3 * H)  # Play, a step or a view's button
+            self.assertNotEqual(clock.input_keys(), shown)
+            clock._from_inputs()  # the inputs under the new keys have no value yet: nothing to read
+            self.assertEqual(clock.moment(clock.now()), "day 1 03:00")
 
 
 if __name__ == "__main__":

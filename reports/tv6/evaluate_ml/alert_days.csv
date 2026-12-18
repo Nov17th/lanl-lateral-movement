@@ -1,0 +1,11 @@
+method,budget,busiest_day,alerts_on_busiest_day,share_of_eval_alerts_on_busiest_day,days_without_alerts_4_30,median_alerts_per_day_4_30,mean_alerts_per_day_31_58
+full,20,6,440,0.552,3,12.0,19.29
+no_ntlm,20,6,621,0.632,3,12.0,19.43
+full_post,20,6,579,0.519,3,23.0,19.5
+no_ntlm_post,20,6,705,0.564,3,22.0,19.61
+if_no_ntlm,20,6,751,0.476,4,22.0,18.93
+if_no_ntlm_proc,20,6,675,0.465,3,22.0,19.61
+if_full,20,6,192,0.206,2,19.0,18.04
+if_full_proc,20,6,483,0.365,1,26.0,18.18
+if_no_ntlm_no_srchost,20,6,766,0.456,3,25.0,18.86
+if_no_ntlm_no_srchost_proc,20,6,923,0.534,2,26.0,19.39

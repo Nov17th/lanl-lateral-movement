@@ -1,0 +1,13 @@
+without,with,budget,recall_ud_without,recall_ud_with,recall_ev_without,recall_ev_with,rt_ud_gained,rt_ud_lost,recall_ev_without_seed_range,recall_ev_with_seed_range,quiet_per_day_without,quiet_per_day_with
+if_no_ntlm,if_no_ntlm_proc,10,0.4686,0.4686,0.6851,0.7017,11,11,0.6727-0.7030,0.6934-0.7113,9.54,9.25
+if_no_ntlm,if_no_ntlm_proc,20,0.5486,0.6,0.732,0.797,16,7,0.7320-0.7583,0.7472-0.7970,18.93,19.61
+if_no_ntlm,if_no_ntlm_proc,50,0.6629,0.6514,0.8163,0.8287,8,10,0.8163-0.8329,0.8260-0.8564,47.39,51.46
+if_no_ntlm,if_no_ntlm_proc,100,0.72,0.7371,0.8577,0.8826,11,8,0.8577-0.8867,0.8826-0.9006,98.46,104.64
+if_full,if_full_proc,10,0.4743,0.4857,0.6878,0.7155,12,10,0.6878-0.6975,0.7030-0.7155,9.11,8.82
+if_full,if_full_proc,20,0.5886,0.5714,0.7555,0.7762,10,13,0.7555-0.7638,0.7680-0.7762,18.04,18.18
+if_full,if_full_proc,50,0.6629,0.7029,0.8356,0.8536,9,2,0.8149-0.8356,0.8453-0.8536,48.11,52.36
+if_full,if_full_proc,100,0.72,0.7829,0.8729,0.9047,16,5,0.8729-0.8923,0.8950-0.9185,97.54,109.71
+if_no_ntlm_no_srchost,if_no_ntlm_no_srchost_proc,10,0.4171,0.4571,0.6575,0.7044,14,7,0.6575-0.6809,0.6754-0.7044,9.32,8.14
+if_no_ntlm_no_srchost,if_no_ntlm_no_srchost_proc,20,0.5486,0.56,0.7348,0.7652,9,7,0.7155-0.7348,0.7555-0.7652,18.86,19.39
+if_no_ntlm_no_srchost,if_no_ntlm_no_srchost_proc,50,0.6457,0.64,0.8011,0.8039,7,8,0.8011-0.8398,0.8011-0.8218,48.71,55.0
+if_no_ntlm_no_srchost,if_no_ntlm_no_srchost_proc,100,0.7314,0.72,0.8771,0.8633,7,9,0.8771-0.8909,0.8550-0.8646,97.57,108.46

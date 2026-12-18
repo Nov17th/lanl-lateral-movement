@@ -1,0 +1,15 @@
+lanl_value,windows_logon_id,kind,meaning
+System,0,documented,System-account logon
+Interactive,2,documented,Local interactive session
+Network,3,documented,Network logon by user or computer
+Batch,4,documented,Unattended batch execution
+Service,5,documented,Service startup
+Unlock,7,documented,Workstation unlock
+NetworkCleartext,8,documented,Unhashed password supplied to authentication package
+NewCredentials,9,documented,Local identity with different outbound credentials
+RemoteInteractive,10,documented,Remote Desktop or Terminal Services session
+CachedInteractive,11,documented,Cached domain credentials without contacting controller
+CachedRemoteInteractive,12,documented,RemoteInteractive variant for internal auditing
+CachedUnlock,13,documented,Workstation logon
+?,,event_dependent,Missing on LogOn; otherwise not applicable in supplied data
+N/A,,project_marker,Not applicable after project cleaning
