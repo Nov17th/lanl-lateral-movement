@@ -163,7 +163,7 @@ def render():
     limited = history_status(selected, metric).eq("Limited history").sum()
     if limited:
         st.info(f"Limited history · {limited} visible hours use only 1–2 previous matching weeks. "
-                "The reference range has a minimum half-width of 10% of its median.")
+                "The reference range has a minimum half-width of 30% of its median.")
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
@@ -219,7 +219,7 @@ def render():
                   "As of": clock.moment(now)})
         st.write("The reference uses the same relative hour and position in the 7-day cycle "
                  "across up to four previous weeks with matching collection coverage. "
-                 "Its half-width is the larger of 3 × 1.4826 × MAD and 10% of the median. "
+                 "Its half-width is the larger of 3 × 1.4826 × MAD and 30% of the median. "
                  "The lower bound is clipped at zero. The first comparison is available from day 8. "
                  "Limited history marks comparisons with 1–2 previous matching weeks.")
         st.write("Flow coverage labels compare recorded daily counts with those from days 1–15.")

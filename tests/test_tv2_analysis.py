@@ -22,16 +22,16 @@ class RhythmChecks(unittest.TestCase):
         result = add_band(frame, "value", "coverage")
         self.assertTrue(pd.isna(result.loc[0, "value_median"]))
         self.assertEqual(result.loc[1, "value_median"], 100.)
-        self.assertEqual(result.loc[1, "value_lower"], 90.)
-        self.assertEqual(result.loc[1, "value_upper"], 110.)
+        self.assertEqual(result.loc[1, "value_lower"], 70.)
+        self.assertEqual(result.loc[1, "value_upper"], 130.)
         self.assertEqual(result.loc[2, "value_median"], 110.)
         self.assertAlmostEqual(result.loc[2, "value_upper"], 110. + 3 * 1.4826 * 10)
         self.assertEqual(history_status(result, "value").tolist(),
                          ["No history", "Limited history", "Limited history", "Established history"])
 
-    def test_ten_percent_boundary_is_inclusive(self):
+    def test_thirty_percent_boundary_is_inclusive(self):
         frame = pd.DataFrame({"hour_bin": [0, 1, 168, 169], "hour": [0, 1, 0, 1],
-                              "value": [100., 100., 110., 111.], "coverage": ["full"] * 4})
+                              "value": [100., 100., 130., 131.], "coverage": ["full"] * 4})
         result = add_band(frame, "value", "coverage")
         self.assertEqual(above_reference(result, "value").tolist(), [False, False, False, True])
 
