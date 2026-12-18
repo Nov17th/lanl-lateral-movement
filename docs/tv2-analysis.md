@@ -71,8 +71,8 @@ and provenance remain in the external `inputs.json` manifest.
   7-day cycle and collection regime enter its reference band. For day 15
   at hour 10, the history contains day 1 and day 8 at hour 10. Days 1–7
   show observed activity, with the first comparisons available from day 8.
-  The half-width is max(3×1.4826×MAD, 30%×median), with the lower bound clipped
-  at zero. The 30% floor applies at every history length.
+  The half-width is max(3×1.4826×MAD, 10%×median), with the lower bound clipped
+  at zero. The 10% floor applies at every history length.
   Comparisons with 1–2 previous matching weeks carry a Limited history label
   in the review table and marker hover text.
 
