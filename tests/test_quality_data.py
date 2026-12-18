@@ -194,7 +194,7 @@ class ViewAndAppTests(unittest.TestCase):
         self.assertIn("run_quality.py", str(ctx.exception))
         # the real app page opens without an exception
         at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py"), default_timeout=60).run()
-        at.radio(key="dashboard_view").set_value("V8").run()
+        at.get("segmented_control")[0].set_value("V8").run()
         self.assertEqual(len(at.exception), 0)
         self.assertEqual(len(at.error), 0)
 

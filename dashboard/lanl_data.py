@@ -13,8 +13,8 @@ HUMAN_SUCCESS = """a.outcome = 'Success' AND NOT (
 
 
 def data_root() -> Path:
-    """Use LANL_OUT when set; otherwise use the local, ignored data directory."""
-    return Path(os.environ.get("LANL_OUT") or "data").expanduser().resolve()
+    """Use LANL_OUT when set; otherwise use this repository's data directory."""
+    return Path(os.environ.get("LANL_OUT") or Path(__file__).resolve().parents[1] / "data").expanduser().resolve()
 
 
 def available_days(root: Path) -> list[int]:

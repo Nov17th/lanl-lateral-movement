@@ -2,15 +2,26 @@
 
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import pandas as pd
 import duckdb
 
-from dashboard.lanl_data import available_days, entities, hourly_counts, profile
+from dashboard.lanl_data import available_days, data_root, entities, hourly_counts, profile
+from dashboard.spread_data import data_root as spread_data_root
 
 
 class LanlDataTests(unittest.TestCase):
+    def test_dashboard_views_share_local_default_and_environment_override(self):
+        local = Path(__file__).resolve().parents[1] / "data"
+        with mock.patch.dict("os.environ", {"LANL_OUT": ""}):
+            self.assertEqual(data_root(), local)
+            self.assertEqual(spread_data_root(), local)
+        with mock.patch.dict("os.environ", {"LANL_OUT": str(local / "elsewhere")}):
+            self.assertEqual(data_root(), local / "elsewhere")
+            self.assertEqual(spread_data_root(), local / "elsewhere")
+
     def test_filters_first_seen_missing_days_and_limit(self):
         with tempfile.TemporaryDirectory(dir=".") as tmp:
             root = Path(tmp)

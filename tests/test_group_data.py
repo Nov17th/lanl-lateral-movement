@@ -251,10 +251,14 @@ class V6FromTheAlertQueueTests(unittest.TestCase):
         assert not at.exception
         assert any("the spread from account u1 had reached 4 hosts" in m.value for m in at.markdown)
 
-    def test_tables_without_lanl_out(self):
+    def test_missing_spread_input_reports_required_file(self):
         os.environ.pop("LANL_OUT")
-        at = self._run(RAISED)
-        assert any("Set LANL_OUT" in e.value for e in at.error)
+        # LANL_OUT is optional: the resolver now falls back to repo/data. Isolate
+        # this missing-input case from whatever data exists on a developer's machine.
+        with mock.patch("dashboard.views.host_groups.data_root", return_value=self.out / "missing"):
+            at = self._run(RAISED)
+        assert not at.exception
+        assert any("Missing inputs:" in e.value and "remote_logon.parquet" in e.value for e in at.error)
 
 
 if __name__ == "__main__":

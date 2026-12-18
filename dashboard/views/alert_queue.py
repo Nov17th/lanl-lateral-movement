@@ -15,7 +15,9 @@ from pathlib import Path
 import sys
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
+from dashboard.ui import view_header
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -24,6 +26,7 @@ if str(REPO_ROOT) not in sys.path:
 from analysis.alerting import causal_thresholds, first_alert_hour, hour_end_second, hour_first_second  # noqa: E402
 from dashboard import clock  # noqa: E402
 from dashboard.investigation import InvestigationContext  # noqa: E402
+from dashboard.style import BLUE, AMBER, style_figure
 
 
 
@@ -65,6 +68,10 @@ def queue(tv4_dir_str: str, kind: str, score_col: str, budget: int) -> pd.DataFr
     day_cols = [c for c in ("review_rule", "is_redteam", "is_redteam_target", "src_fanout_smb_rpc",
                             "src_fanout_rank_pct", "src_flow_coverage") if c in days.columns]
     q = q.merge(days[[key, "day", *day_cols]], on=[key, "day"], how="left")
+    # Older hour exports lack reasons. A day-level reason may describe a later
+    # peak hour, so it cannot stand in for the reason at this alert's hour.
+    if "reason_text" not in q.columns:
+        q["reason_text"] = "Unavailable in this hourly export"
     if user:
         # New hosts so far today, up to the alert hour (hour table keeps every hour with a new host)
         so_far = hours[[key, "day", "hour_of_day", "n_new_user_dst"]].merge(first, on=[key, "day"])
@@ -104,6 +111,14 @@ def _set_context(entity_type: str, entity_id: str, time_seconds: int) -> None:
     st.session_state["selected_time_seconds"] = ctx.time_seconds
 
 
+def _open_investigation(entity_type: str, entity_id: str, time_seconds: int, target: str) -> None:
+    """A callback runs before the shell draws its navigation widget again."""
+    _set_context(entity_type, entity_id, time_seconds)
+    st.session_state[f"{target.lower()}_use_ctx"] = True
+    if st.session_state.get(clock.SHELL_KEY):
+        st.session_state["dashboard_view"] = target
+
+
 def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str):
     display = pd.DataFrame({name: (f(q) if callable(f) else q[f]) for name, f in columns.items()})
     if show_rt and rt_col in q.columns:
@@ -116,23 +131,20 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str)
 
 def _handoff(entity_type: str, entity_id: str, sel: pd.Series, key: str) -> None:
     t = int(sel["time_seconds"])
-    if st.button(f"Investigate {entity_type} {entity_id} (day {int(sel['day'])}, hour {int(sel['hour_of_day'])}) "
-                 "in V4 / V5", key=key):
-        _set_context(entity_type, entity_id, t)
-        st.success(f"InvestigationContext set: {entity_type}={entity_id}, first second of the alert hour={t}. "
-                   "Switch to V4 or V5 in the sidebar.")
+    st.caption(f"Investigate {entity_type} {entity_id} · day {int(sel['day'])}, hour {int(sel['hour_of_day'])}")
+    with st.container(horizontal=True):
+        for target, label in (("V4", "Open profile"), ("V5", "Trace spread"), ("V6", "Explore groups")):
+            st.button(label, key=f"{key}_{target.lower()}", on_click=_open_investigation,
+                      args=(entity_type, entity_id, t, target))
+    if not st.session_state.get(clock.SHELL_KEY):
+        st.caption("Open the dashboard shell to navigate between investigation views.")
 
 
 def render() -> None:
-    st.header("V3 · Alert queue")
+    view_header("V3")
     now = clock.ensure()
     st.caption(f"As of {clock.moment(now)} · alerts raised up to now · "
                "threshold per day from the 7 previous days (no future data)")
-    st.markdown(
-        "**User:** SOC analyst  ·  **Question:** Which account (Q2) or target host (Q3) should be triaged first, "
-        "and is its source host scanning over SMB/RPC (Q5)?  ·  "
-        "**Decision:** Prioritize an alert for V4/V5 investigation or dismiss."
-    )
 
     tv4_dir = _resolve_tv4_dir()
     if tv4_dir is None:
@@ -167,10 +179,26 @@ def render() -> None:
             q = q[pd.concat([q[c].fillna("").astype(str).str.lower().str.contains(search) for c in cols], axis=1).any(axis=1)]
         return q.sort_values("raised_at", ascending=False).reset_index(drop=True)
 
+    user_queue = visible(queue(str(tv4_dir), "user", u_col, budget), ("user_id", "primary_src_comp", "top_dst_comp"))
+    host_queue = visible(queue(str(tv4_dir), "host", h_col, budget), ("dst_comp", "sample_new_user"))
+    counts = st.columns(3)
+    counts[0].metric("Account alerts", len(user_queue))
+    counts[1].metric("Target host alerts", len(host_queue))
+    counts[2].metric("Budget / day / queue", budget)
+    with st.expander("Alert arrival pattern", expanded=True):
+        fig = go.Figure()
+        for name, frame, color in (("Accounts", user_queue, BLUE), ("Target hosts", host_queue, AMBER)):
+            if not frame.empty:
+                arrivals = frame.groupby("raised_at").size()
+                fig.add_bar(x=arrivals.index / clock.DAY + 1, y=arrivals, name=name, marker_color=color)
+        style_figure(fig)
+        fig.update_layout(height=230, barmode="stack", margin=dict(l=10, r=10, t=10, b=35),
+                          xaxis_title="Relative day · alert raised", yaxis_title="Alerts", legend=dict(y=1.15))
+        st.plotly_chart(fig, width="stretch", theme=None)
     tab_user, tab_host = st.tabs(["Account alerts (Q2 + Q5)", "Target host alerts (Q3)"])
 
     with tab_user:
-        q = visible(queue(str(tv4_dir), "user", u_col, budget), ("user_id", "primary_src_comp", "top_dst_comp"))
+        q = user_queue
         if q.empty:
             st.info("No account alert raised by now in the chosen days.")
         else:
@@ -195,7 +223,7 @@ def render() -> None:
                    "and only on days 1–23 (complete on 1–15, partial on 16–23).")
 
     with tab_host:
-        q = visible(queue(str(tv4_dir), "host", h_col, budget), ("dst_comp", "sample_new_user"))
+        q = host_queue
         if q.empty:
             st.info("No target host alert raised by now in the chosen days.")
         else:
@@ -218,7 +246,8 @@ def render() -> None:
 
     if "investigation_context" in st.session_state:
         ctx = st.session_state["investigation_context"]
-        st.sidebar.caption(f"Active V3 handoff: {ctx.entity_type} {ctx.entity_id} @ t={ctx.time_seconds}s")
+        st.caption(f"Selected alert: {ctx.entity_type} {ctx.entity_id} · flagged hour starts at "
+                   f"{clock.moment(ctx.time_seconds)}")
 
 
 if __name__ == "__main__":

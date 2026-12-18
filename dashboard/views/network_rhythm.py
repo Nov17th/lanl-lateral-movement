@@ -3,6 +3,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 import streamlit as st
+from dashboard.ui import view_header
 
 from dashboard.style import style_figure
 from dashboard import clock, tv2_data
@@ -66,15 +67,15 @@ def timeline(data, metric, label, highlights=None):
         figure.add_trace(go.Scatter(x=bx, y=block[metric + "_upper"], mode="lines", line={"width": 0}, fill="tonexty",
                                    fillcolor="rgba(15,118,110,0.16)", name="Past variation",
                                    legendgroup="reference", showlegend=n == 0))
-    figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash", "width": 2}, name="Past median"))
-    figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#2563eb", "width": 2.5}, name="Observed",
+    figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#2dd4bf", "dash": "dash", "width": 2}, name="Past median"))
+    figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#59adff", "width": 2.5}, name="Observed",
                                customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
     elevated = data.loc[above_reference(data, metric)]
     if not elevated.empty:
         details = elevated[["day", "hour"]].assign(history=history_status(elevated, metric))
         figure.add_trace(go.Scatter(
             x=elevated.hour_bin / 24 + 1, y=elevated[metric], mode="markers",
-            marker={"size": 5, "color": "#b45309", "opacity": 0.7},
+            marker={"size": 5, "color": "#fbbf60", "opacity": 0.7},
             name="Above upper bound", customdata=details,
             hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>Observed: %{y:,.0f}<br>%{customdata[2]}<extra>Above upper bound</extra>"))
     if highlights is None:
@@ -83,7 +84,7 @@ def timeline(data, metric, label, highlights=None):
         details = highlights[["day", "hour", "direction"]].assign(history=history_status(highlights, metric))
         figure.add_trace(go.Scatter(
             x=highlights.hour_bin / 24 + 1, y=highlights[metric], mode="markers",
-            marker={"symbol": "circle-open", "size": 13, "color": "#92400e", "line": {"width": 2}},
+            marker={"symbol": "circle-open", "size": 13, "color": "#ffd18a", "line": {"width": 2}},
             name="Top hours for review", customdata=details,
             hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{customdata[2]} past range: %{y:,.0f}<br>%{customdata[3]}<extra></extra>"))
     figure.update_traces(connectgaps=False)
@@ -102,17 +103,17 @@ def timeline(data, metric, label, highlights=None):
         if pd.notna(observed):
             figure.add_annotation(x=end, y=observed, text="Observed", xanchor="left", xshift=8,
                                   yshift=12 if near else 0, showarrow=False,
-                                  font={"color": "#2563eb", "size": 12})
+                                  font={"color": "#59adff", "size": 12})
         if not past.empty:
             past_end = data.loc[past.index[-1], "hour_bin"] / 24 + 1
             figure.add_annotation(x=past_end, y=past.iloc[-1], text="Past median", xanchor="left", xshift=8,
                                   yshift=-12 if near else 0, showarrow=False,
-                                  font={"color": "#0f766e", "size": 12})
+                                  font={"color": "#2dd4bf", "size": 12})
     return figure
 
 
 def render():
-    st.header("V1 · Hourly network rhythm")
+    view_header("V1")
     now = clock.ensure()
     try:
         data = tv2_data.load("network_hourly.parquet")
@@ -122,8 +123,8 @@ def render():
         return
     st.caption("For SOC leads · Find elevated activity and prioritize periods for lateral-movement review.")
     st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
-    st.sidebar.subheader("V1 controls")
-    choice = st.sidebar.selectbox("Metric", list(METRICS))
+    controls = st.container(border=True)
+    choice = controls.selectbox("Metric", list(METRICS))
     metric, label = METRICS[choice]
     known = completed_hours(weekly_reference_data(data, metric), now)
     if known.empty:
@@ -136,7 +137,7 @@ def render():
         regime = "auth_days_1_58"
         start_key = "v1_auth_start_day"
     else:
-        period = st.sidebar.radio("Flow collection coverage", list(FLOW_PERIODS),
+        period = controls.radio("Flow collection coverage", list(FLOW_PERIODS),
                                   key="v1_flow_period")
         first, last, regime = FLOW_PERIODS[period]
         st.subheader("Flow activity through the shared clock")
@@ -149,7 +150,7 @@ def render():
             return
     start = min(max(int(st.session_state.get(start_key, first)), first), last)
     st.session_state[start_key] = start
-    start = st.sidebar.number_input("Start day", min_value=first, max_value=last, key=start_key)
+    start = controls.number_input("Start day", min_value=first, max_value=last, key=start_key)
     days = (int(start), last)
     selected = known[known.day.between(*days)]
     st.caption(f"Showing completed hours in days {days[0]}–{days[1]}. "
@@ -164,55 +165,62 @@ def render():
     if limited:
         st.info(f"Limited history · {limited} visible hours use only 1–2 previous matching weeks. "
                 "The reference range has a minimum half-width of 30% of its median.")
-    candidates = review_hours(selected, metric)
-    live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
-    if candidates.empty:
-        st.info("No hour with an available reference exceeds the upper bound in this selection.")
-    else:
-        st.markdown("**Top 5 elevated hours for review** · Ranked by amount above the upper bound, "
-                    "with at most one hour per day.")
-        unit = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "bytes"}[metric]
-        formatted = lambda values: [f"{value:,.0f}" for value in values]
-        table = pd.DataFrame({
-            "Relative time": [f"Day {day}, {hour:02d}:00" for day, hour in zip(candidates.day, candidates.hour)],
-            f"Observed ({unit})": formatted(candidates[metric]),
-            f"Past median ({unit})": formatted(candidates[metric + "_median"]),
-            f"Above upper bound by ({unit})": formatted(candidates.gap),
-            "History": history_status(candidates, metric).to_numpy(),
-        })
-        st.dataframe(table, hide_index=True, width="stretch")
-        st.caption("Review the source hosts, destinations and logon paths behind these activity increases.")
-    total_label = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "flow bytes"}[metric]
-    st.caption(f"Total observed {total_label} in days {days[0]}–{days[1]}: {selected[metric].sum():,.0f}. "
-               "The current day includes completed hours through the shared clock.")
-
-    profile = selected.groupby("hour")[metric].median().reindex(range(24)).rename_axis("hour").reset_index()
-    if profile[metric].notna().any():
-        peak = int(profile.loc[profile[metric].idxmax(), "hour"])
-        fig = px.line(profile, x="hour", y=metric, markers=True,
-                      title=f"Highest median at relative hour {peak:02d}",
-                      labels={"hour": "Relative hour 0–23", metric: f"Median {label.lower()}"})
-        fig.update_traces(connectgaps=False)
-        fig.update_xaxes(range=[0, 23], dtick=3)
-        live_chart(style_figure(fig), key="v1_hour_profile")
-        st.caption("Median activity at each relative hour across the visible completed hours.")
-    else:
-        st.info("Hourly observations are unavailable for this selection.")
-
-    with st.expander("Evidence for repetition (autocorrelation)"):
-        segment = known[known.day.between(first, last)]
-        ac = pd.DataFrame(acf_rows(segment[metric].to_numpy(), metric, regime))
-        if ac.empty:
-            st.info("Autocorrelation needs at least four complete hourly observations with variation.")
+    a, b, c = st.columns(3)
+    a.metric("Completed hours", len(selected))
+    b.metric("Above reference", int(above_reference(selected, metric).sum()))
+    c.metric("Hours with reference", int(selected[metric + "_upper"].notna().sum()))
+    trend_tab, profile_tab = st.tabs(["Activity and review queue", "Daily pattern and periodicity"])
+    with trend_tab:
+        candidates = review_hours(selected, metric)
+        live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
+        if candidates.empty:
+            st.info("No hour with an available reference exceeds the upper bound in this selection.")
         else:
-            fig = px.line(ac, x="lag_hours", y="acf", title="Similarity after a time shift",
-                          labels={"lag_hours": "Shift (hours)", "acf": "Autocorrelation"})
-            for lag in (24, 168):
-                if ac.lag_hours.max() >= lag:
-                    fig.add_vline(x=lag, line_dash="dot", line_color="#b45309")
-            live_chart(style_figure(fig), key="v1_acf")
-            st.caption("24 hours = one relative day. 168 hours = seven days. "
-                       "This chart uses the selected collection period through the shared clock.")
+            st.markdown("**Top 5 elevated hours for review** · Ranked by amount above the upper bound, "
+                        "with at most one hour per day.")
+            unit = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "bytes"}[metric]
+            formatted = lambda values: [f"{value:,.0f}" for value in values]
+            table = pd.DataFrame({
+                "Relative time": [f"Day {day}, {hour:02d}:00" for day, hour in zip(candidates.day, candidates.hour)],
+                f"Observed ({unit})": formatted(candidates[metric]),
+                f"Past median ({unit})": formatted(candidates[metric + "_median"]),
+                f"Above upper bound by ({unit})": formatted(candidates.gap),
+                "History": history_status(candidates, metric).to_numpy(),
+            })
+            st.dataframe(table, hide_index=True, width="stretch")
+            st.caption("Review the source hosts, destinations and logon paths behind these activity increases.")
+        total_label = {"auth_logons": "logons", "flow_count": "flows", "flow_bytes": "flow bytes"}[metric]
+        st.caption(f"Total observed {total_label} in days {days[0]}–{days[1]}: {selected[metric].sum():,.0f}. "
+                   "The current day includes completed hours through the shared clock.")
+
+    with profile_tab:
+        profile = selected.groupby("hour")[metric].median().reindex(range(24)).rename_axis("hour").reset_index()
+        if profile[metric].notna().any():
+            peak = int(profile.loc[profile[metric].idxmax(), "hour"])
+            fig = px.line(profile, x="hour", y=metric, markers=True,
+                          title=f"Highest median at relative hour {peak:02d}",
+                          labels={"hour": "Relative hour 0–23", metric: f"Median {label.lower()}"})
+            fig.update_traces(connectgaps=False)
+            fig.update_xaxes(range=[0, 23], dtick=3)
+            live_chart(style_figure(fig), key="v1_hour_profile")
+            st.caption("Median activity at each relative hour across the visible completed hours.")
+        else:
+            st.info("Hourly observations are unavailable for this selection.")
+
+        with st.expander("Evidence for repetition (autocorrelation)"):
+            segment = known[known.day.between(first, last)]
+            ac = pd.DataFrame(acf_rows(segment[metric].to_numpy(), metric, regime))
+            if ac.empty:
+                st.info("Autocorrelation needs at least four complete hourly observations with variation.")
+            else:
+                fig = px.line(ac, x="lag_hours", y="acf", title="Similarity after a time shift",
+                              labels={"lag_hours": "Shift (hours)", "acf": "Autocorrelation"})
+                for lag in (24, 168):
+                    if ac.lag_hours.max() >= lag:
+                        fig.add_vline(x=lag, line_dash="dot", line_color="#fbbf60")
+                live_chart(style_figure(fig), key="v1_acf")
+                st.caption("24 hours = one relative day. 168 hours = seven days. "
+                           "This chart uses the selected collection period through the shared clock.")
     with st.expander("Source, coverage and reference method"):
         st.write({"Source": meta["source"], "Completed hours shown": len(selected),
                   "As of": clock.moment(now)})

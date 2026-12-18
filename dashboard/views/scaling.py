@@ -3,6 +3,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
+from dashboard.ui import view_header
 
 from dashboard.style import AMBER, BLUE, style_figure
 from dashboard import tv2_data
@@ -181,7 +182,7 @@ def load_chart(data, windows=None, tuned=None, cluster=None):
 
 
 def render():
-    st.header("V9 · Choose the engine for hourly log refreshes")
+    view_header("V9")
     st.caption("For data and SIEM engineers · Decide whether one host still meets the refresh need or a physical Spark cluster is warranted.")
     try:
         data = tv2_data.load("scaling_results.parquet")
@@ -204,74 +205,79 @@ def render():
     concurrent = optional_table("capacity_results.parquet")
     real_duck = data[(data.engine == "duckdb") & (data.days == 58) & (data.status == "ok")]
 
-    if three is not None:
-        st.subheader("How one-host and two-host runtimes change with load")
-        trend, trend_summary = three_config_chart(three)
-        st.plotly_chart(trend, width="stretch")
-        at_32 = {label: frame.loc[32, "median"] for label, frame in trend_summary.items()}
-        if all(pd.notna(seconds) for seconds in at_32.values()):
-            duck, one, two = at_32.values()
-            direction = "lower" if two < one else "higher"
-            st.info(f"At 32×, one Mac took {duck:.1f} s with DuckDB and {one:.1f} s "
-                    f"with Spark. Spark on two workers took {two:.1f} s, "
-                    f"{abs(one - two) / one * 100:.0f}% {direction} than Spark on one worker. "
-                    "All three configurations completed the workload at this level.")
-        st.caption("Three correct fresh-process runs per point; markers are medians and whiskers "
-                   "show the observed min–max range. Lines connect measured doubling levels only. "
-                   "DuckDB used four threads and a 3 GiB memory limit on one Mac. Spark used four "
-                   "executor cores and 3 GiB heap per worker in Standalone mode, with one or two "
-                   "physical workers. Driver and worker overhead add to Spark's heap budget.")
-        st.caption("The 2×–32× inputs repeat and time-shift the same 58-day observations. "
-                   "Spark times exclude staging the mirrored data. The 1×, 16× and 32× "
-                   "two-worker points come from an earlier session with the same worker settings.")
+    engine_tab, demand_tab = st.tabs(["Engine and load comparison", "Concurrent demand"])
+    with engine_tab:
+        if three is not None:
+            st.subheader("How one-host and two-host runtimes change with load")
+            trend, trend_summary = three_config_chart(three)
+            st.plotly_chart(trend, width="stretch")
+            at_32 = {label: frame.loc[32, "median"] for label, frame in trend_summary.items()}
+            if all(pd.notna(seconds) for seconds in at_32.values()):
+                duck, one, two = at_32.values()
+                direction = "lower" if two < one else "higher"
+                st.info(f"At 32×, one Mac took {duck:.1f} s with DuckDB and {one:.1f} s "
+                        f"with Spark. Spark on two workers took {two:.1f} s, "
+                        f"{abs(one - two) / one * 100:.0f}% {direction} than Spark on one worker. "
+                        "All three configurations completed the workload at this level.")
+            st.caption("Three correct fresh-process runs per point; markers are medians and whiskers "
+                       "show the observed min–max range. Lines connect measured doubling levels only. "
+                       "DuckDB used four threads and a 3 GiB memory limit on one Mac. Spark used four "
+                       "executor cores and 3 GiB heap per worker in Standalone mode, with one or two "
+                       "physical workers. Driver and worker overhead add to Spark's heap budget.")
+            st.caption("The 2×–32× inputs repeat and time-shift the same 58-day observations. "
+                       "Spark times exclude staging the mirrored data. The 1×, 16× and 32× "
+                       "two-worker points come from an earlier session with the same worker settings.")
 
-    chart, direct = (decision_chart(tuned, cluster)
-                     if tuned is not None and cluster is not None else (None, None))
-    if chart is not None:
-        duck_16 = direct["One Mac · DuckDB, 8 threads"].loc[16, "median"]
-        spark_16 = direct["Two hosts · Spark, 8 executor cores"].loc[16, "median"]
-        duck_32 = direct["One Mac · DuckDB, 8 threads"].loc[32, "median"]
-        spark_32 = direct["Two hosts · Spark, 8 executor cores"].loc[32, "median"]
-        st.success("Decision for the measured V9 hourly query: keep DuckDB on one Mac. "
-                   "The two-host Spark cluster was slower at the matched 16× and 32× loads.")
-        c1, c2 = st.columns(2)
-        c1.metric("32× · one Mac, DuckDB", f"{duck_32:.1f} s")
-        c2.metric("32× · Mac + Windows, Spark", f"{spark_32:.1f} s")
-        st.caption(f"Spark / DuckDB runtime: {spark_16 / duck_16:.1f}× at 16× and "
-                   f"{spark_32 / duck_32:.1f}× at 32×. Each configuration completed three correct runs.")
-        if windows is not None and 32 in windows.copies.values:
-            win_32 = windows.loc[windows.copies == 32, "median_seconds"].iloc[0]
-            st.caption(f"A different baseline gives a different answer: at 32× the cluster took "
-                       f"{spark_32:.1f} s versus {win_32:.1f} s for Windows DuckDB limited to 2 threads. "
-                       "The engine choice depends on the available host and resource budget.")
-        st.subheader("The direct engine comparison")
-        st.plotly_chart(chart, width="stretch")
-        st.caption("Bar height = median total refresh time; whiskers = min–max across three runs. "
-                   "The dotted line marks an illustrative target of 60 seconds.")
-        st.caption(f"From 16× to 32×, DuckDB rose {duck_16:.1f} → {duck_32:.1f} s and Spark "
-                   f"{spark_16:.1f} → {spark_32:.1f} s. The ratio narrowed, but the absolute gap "
-                   f"grew {spark_16 - duck_16:.1f} → {spark_32 - duck_32:.1f} s. "
-                   "The measurements shown here extend through 32×.")
-        st.warning("16× and 32× repeat and time-shift the same 58-day observations. "
-                   "The Spark times exclude staging byte-identical files on both hosts.")
-    elif len(real_duck) == meta["repeats"]:
-        st.success(f"On the real 58-day input, DuckDB completed {len(real_duck)}/{meta['repeats']} "
-                   f"refreshes in a median {real_duck.wall_seconds.median():.1f} s on one host. "
-                   "These runs used one host.")
-    else:
-        st.warning("The measured real-data runs are incomplete; inspect their statuses below.")
+        chart, direct = (decision_chart(tuned, cluster)
+                         if tuned is not None and cluster is not None else (None, None))
+        if chart is not None:
+            duck_16 = direct["One Mac · DuckDB, 8 threads"].loc[16, "median"]
+            spark_16 = direct["Two hosts · Spark, 8 executor cores"].loc[16, "median"]
+            duck_32 = direct["One Mac · DuckDB, 8 threads"].loc[32, "median"]
+            spark_32 = direct["Two hosts · Spark, 8 executor cores"].loc[32, "median"]
+            st.success("Decision for the measured V9 hourly query: keep DuckDB on one Mac. "
+                       "The two-host Spark cluster was slower at the matched 16× and 32× loads.")
+            c1, c2 = st.columns(2)
+            c1.metric("32× · one Mac, DuckDB", f"{duck_32:.1f} s")
+            c2.metric("32× · Mac + Windows, Spark", f"{spark_32:.1f} s")
+            st.caption(f"Spark / DuckDB runtime: {spark_16 / duck_16:.1f}× at 16× and "
+                       f"{spark_32 / duck_32:.1f}× at 32×. Each configuration completed three correct runs.")
+            if windows is not None and 32 in windows.copies.values:
+                win_32 = windows.loc[windows.copies == 32, "median_seconds"].iloc[0]
+                st.caption(f"A different baseline gives a different answer: at 32× the cluster took "
+                           f"{spark_32:.1f} s versus {win_32:.1f} s for Windows DuckDB limited to 2 threads. "
+                           "The engine choice depends on the available host and resource budget.")
+            st.subheader("The direct engine comparison")
+            st.plotly_chart(chart, width="stretch")
+            st.caption("Bar height = median total refresh time; whiskers = min–max across three runs. "
+                       "The dotted line marks an illustrative target of 60 seconds.")
+            st.caption(f"From 16× to 32×, DuckDB rose {duck_16:.1f} → {duck_32:.1f} s and Spark "
+                       f"{spark_16:.1f} → {spark_32:.1f} s. The ratio narrowed, but the absolute gap "
+                       f"grew {spark_16 - duck_16:.1f} → {spark_32 - duck_32:.1f} s. "
+                       "The measurements shown here extend through 32×.")
+            st.warning("16× and 32× repeat and time-shift the same 58-day observations. "
+                       "The Spark times exclude staging byte-identical files on both hosts.")
+        elif len(real_duck) == meta["repeats"]:
+            st.success(f"On the real 58-day input, DuckDB completed {len(real_duck)}/{meta['repeats']} "
+                       f"refreshes in a median {real_duck.wall_seconds.median():.1f} s on one host. "
+                       "These runs used one host.")
+        else:
+            st.warning("The measured real-data runs are incomplete; inspect their statuses below.")
 
-    if concurrent is not None:
-        chart, summary = capacity_chart(concurrent)
-        st.subheader("Concurrent demand on the real 58-day input")
-        st.caption("The x-axis counts refreshes started together against the same input. "
-                   "The y-axis is completion time for the whole batch.")
-        st.plotly_chart(chart, width="stretch")
-        if 8 in summary.fanout.values:
-            eight = summary.loc[summary.fanout == 8].iloc[0]
-            st.caption(f"Eight simultaneous DuckDB refreshes finished in a median {eight.seconds:.1f} s "
-                       f"across {int(eight.repeats)} correct batches.")
+    with demand_tab:
+        if concurrent is not None:
+            chart, summary = capacity_chart(concurrent)
+            st.subheader("Concurrent demand on the real 58-day input")
+            st.caption("The x-axis counts refreshes started together against the same input. "
+                       "The y-axis is completion time for the whole batch.")
+            st.plotly_chart(chart, width="stretch")
+            if 8 in summary.fanout.values:
+                eight = summary.loc[summary.fanout == 8].iloc[0]
+                st.caption(f"Eight simultaneous DuckDB refreshes finished in a median {eight.seconds:.1f} s "
+                           f"across {int(eight.repeats)} correct batches.")
 
+        if concurrent is None:
+            st.info("Concurrency benchmarks are not available in this package.")
     st.subheader("When to reconsider Spark")
     st.info("Set a refresh deadline and a memory and disk budget for one host. If tuned DuckDB exceeds "
             "those limits on the actual workload, benchmark both engines on the same input and include "

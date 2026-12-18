@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from dashboard.ui import view_header
 
 from analysis.spread import red_team_seeds
 from dashboard import clock
@@ -27,7 +28,7 @@ GROUPS = {
     PRIORITY: [("Check first: on a path that went further", AMBER),
                ("Then: no spread from it, first logon there", "#929cab"),
                ("Last: no spread from it, logged on there before", "#c3cad4")],
-    EVALUATION: [("Red team targets", "#b91c1c"), ("Not labelled", "#a3acb9")],
+    EVALUATION: [("Red team targets", "#fb7185"), ("Not labelled", "#a3acb9")],
 }
 GROUP_WORDS = [name.split(":")[0] for name, _ in GROUPS[PRIORITY]]  # Check first, Then, Last: the check list's Group
 ALERT_WORD = "◆ Alert"  # the alerted host's Group, with the diamond the tree draws it as
@@ -39,13 +40,13 @@ COUNT_HELP = {"Last 24 h": "Hosts this account reached in the last 24 h: they ca
                            "account was used in the spread lately.",
               "Check first": "Hosts to check first that this account reached.",
               "Hosts reached": "Hosts this account reached, in the tree or in the branch the list is narrowed to."}
-ROOT_COLOR, BRACKET_COLOR, EDGE_COLOR, PATH_COLOR = "#172033", "#94a3b8", "#dfe4ea", "#a3adbb"
+ROOT_COLOR, BRACKET_COLOR, EDGE_COLOR, PATH_COLOR = "#e6edf7", "#94a3b8", "#344a64", "#a3adbb"
 MAX_TEXT = 60  # above this many hosts drawn one by one, names show on hover only
 SIZE, DOT = 10, 6  # a host drawn on its own, a host as a dot in a block
 LABEL_LINE_PX, LABEL_CHAR_PX = 16, 6.0  # a line of a block's label (12 px text) and a character of it, at most
 # A white halo, so a name stays readable where an edge passes under it (above a relay, its incoming edge does);
 # a few stacked shadows, as one soft shadow leaves the edge showing through the letters.
-HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px white"
+HALO = "0 0 1px #101b2d, 0 0 2px #101b2d, 0 0 2px #101b2d, 0 0 3px #101b2d, 0 0 4px #101b2d"
 OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
 TOP_PX, BOTTOM_PX = 30, 34  # the column headers above; the strip's time axis below, its labels and no more
 KEY_PX = 26  # a line above the column headers for what shapes and rings mean: kept when empty, so nothing moves
@@ -60,9 +61,9 @@ TABS_PX, MIN_ROWS, MAX_ROWS = 52, 10, 20  # the tabs above a table; the rows a t
 NAME_CHAR_PX = 7.5  # a character of a host or account name in a table cell, at most
 START_PX = 480  # the "Start from" box: the longest example's name fits
 BAND_GAP_REM = 1  # added between the settings and the title, on top of Streamlit's own gap (1rem)
-BAND_COLOR = "#eef1f5"  # the last 24 h on the strip, when a host reached can still pass the spread on
+BAND_COLOR = "#18283e"  # the last 24 h on the strip, when a host reached can still pass the spread on
 # A host or account marked in a list: bold, on a light grey ground.
-MARK_STYLE = "background-color: #e2e8f0; font-weight: 700"
+MARK_STYLE = "background-color: #26394f; font-weight: 700"
 # The toolbar keeps only "download as PNG", for an incident report; zoom and pan would only lose the view.
 CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["zoom", "pan", "select", "lasso2d", "zoomIn", "zoomOut",
                                                             "autoScale", "resetScale"]}
@@ -257,14 +258,14 @@ def _strip_axis(start, now):
         shown = [d for d in days if d % every == 0]  # day 5, 10, 15 ... rather than counted from the first day
         return {"tickvals": shown, "ticktext": [f"day {d}" for d in shown], "ticks": "outside", "ticklen": 6,
                 "tickcolor": "#94a3b8",
-                "minor": {"tick0": 1, "dtick": 1, "ticks": "outside", "ticklen": 3, "tickcolor": "#e2e8f0"}}
+                "minor": {"tick0": 1, "dtick": 1, "ticks": "outside", "ticklen": 3, "tickcolor": "#26394f"}}
     span_h = (now + 1 - start) / 3600
     step = next((h for h in (1, 2, 3, 6, 12) if span_h / h <= 8), 24)
     hours = np.arange(np.ceil((start - 1) / 3600 / step) * step, (now + 1) / 3600 + 1e-9, step)
     vals = hours * 3600 + 1
     text = [f"day {int(h) // 24 + 1}" if int(h) % 24 == 0 else sd.clock(v).split(" ")[-1] for h, v in zip(hours, vals)]
     return {"tickvals": [sd.to_day(v) for v in vals], "ticktext": text, "ticks": "outside", "ticklen": 4,
-            "tickcolor": "#cbd5e1"}
+            "tickcolor": "#30435b"}
 
 
 def _n(count, word):
@@ -416,7 +417,7 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                              textfont={"size": 12, "shadow": HALO}))
     lx, ly, ltext = _block_labels(shapes, pts, mode)
     traces.append(go.Scatter(x=lx, y=ly, text=ltext, mode="text", textposition="bottom right",
-                             textfont={"size": 12, "color": "#475569"}, hoverinfo="skip"))
+                             textfont={"size": 12, "color": "#a4b5cc"}, hoverinfo="skip"))
     # A line, not a filled area: the area under a running count stands for no quantity.
     traces.append(go.Scatter(xaxis="x2", yaxis="y2", x=curve_x, y=curve_y, mode="lines", line_shape="hv",
                              line={"color": CURVE_COLOR, "width": 1.5}, hoverinfo="text", hovertext=curve_hover))
@@ -454,16 +455,16 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     for k in range(hops + 1):  # column headers written on the chart instead of axis ticks
         text = "Start" if k == 0 else f"Hop {k}: {_n(int(per_hop.get(k, 0)), 'host')}"
         fig.add_annotation(x=k, y=1, yref="paper", text=f"<b>{text}</b>", showarrow=False, yanchor="bottom",
-                           yshift=4, font={"size": 13, "color": "#475569"})
+                           yshift=4, font={"size": 13, "color": "#a4b5cc"})
     if key_line:  # a line of its own above the column headers, left aligned with the chart
         fig.add_annotation(x=0, xref="paper", xanchor="left", xshift=-20, y=1, yref="paper", yanchor="bottom",
                            yshift=4 + KEY_PX, text=key_line, showarrow=False, align="left", borderpad=0,
-                           font={"size": 12, "color": "#475569"})
+                           font={"size": 12, "color": "#a4b5cc"})
     n_first = int(first.sum())
     key = ("" if not n_first else f"<br><span style='color:{GROUPS[mode][0][1]}'>●</span> marks the step of "
            + ("the one host" if n_first == 1 else "each host") + " to check first.")  # how many: the subtitle
     fig.add_annotation(x=0, y=1, xref="x2 domain", yref="y2 domain", xanchor="left", yanchor="bottom", yshift=NOTE_PX,
-                       showarrow=False, align="left", font={"size": 12, "color": "#475569"},
+                       showarrow=False, align="left", font={"size": 12, "color": "#a4b5cc"},
                        text=f"<b>Running total of hosts reached</b> since {sd.clock(start)}.{key}")
     # The last 24 h (the hosts that can still spread), shaded only once that is at most half the strip. Its label sits
     # above the strip, as the shade can be narrower than the label, and says how many hosts it holds.
@@ -476,7 +477,7 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                            text=f"shaded: the last 24 h, {_n(int(pts['open'].sum()), 'host')}")
     # A line at the top count, like the zero line at the bottom, so the strip has a visible top and the count marks it.
     fig.add_shape(type="line", xref="x2 domain", yref="y2 domain", x0=0, x1=1, y0=1, y1=1,
-                  line={"color": "#cbd5e1", "width": 1})
+                  line={"color": "#30435b", "width": 1})
     style_figure(fig)
     fig.update_layout(  # the title and subtitle are page text above the chart (see heading), so they wrap to its width
         height=height, showlegend=False,
@@ -493,7 +494,7 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                 # numbers only: "hosts" is in the strip's label, so the scale takes little of the strip's width
                 "tickvals": [0, max(total, 1)], "ticktext": ["0", str(total)],
                 "tickfont": {"size": 12, "color": "#64748b"}, "showgrid": False,
-                "zeroline": True, "zerolinecolor": "#cbd5e1", "zerolinewidth": 1, "fixedrange": True},
+                "zeroline": True, "zerolinecolor": "#30435b", "zerolinewidth": 1, "fixedrange": True},
         margin={"l": 20, "r": 20, "t": top, "b": BOTTOM_PX},
     )
     return fig
@@ -503,7 +504,7 @@ STRIP_LEFT_PX = 47  # the strip's left margin, for its scale: 5 digits, as LANL 
 LABEL_DROP_PX = 5  # the strip's label this much below the strip's top: its first line level with the tree's title
 LISTS_GAP_PX = 21  # between the strip and the tabs: their labels as far apart as the settings and the title (32 px)
 STATUS_PX = 24 + 8  # the line above the check list that says which hosts it holds, and the gap below it
-STICKY_TOP_REM = 4.5  # where the lists' column stays as the page scrolls: under Streamlit's header (3.75rem)
+STICKY_TOP_REM = 4.5  # desktop fallback for standalone view rendering
 
 
 def split_figure(fig):
@@ -581,6 +582,10 @@ def _figure(root, seed_type, seed, start, hops, mode, now, picked=None, marked=(
     the tree stays put."""
     nodes, beyond, reached_all, last = _drawn(root, seed_type, seed, start, hops, now)
     order = sd.check_order(nodes, now)
+    summary = st.columns(3)
+    summary[0].metric("Hosts in the displayed tree", len(order))
+    summary[1].metric("Accounts used", order.src_user.nunique())
+    summary[2].metric("Reached in the last 24 h", int((order.t_reached > now - clock.DAY).sum()))
     subtitles = {PRIORITY: tree_subtitle(order)}
     labelled = None
     if sd.has_labels(_con(root)):
@@ -602,9 +607,9 @@ def heading(title, subtitle, also=(), forms=()):
         return f"<div style='grid-area:1/1'>{shown}</div>" + "".join(
             f"<div style='grid-area:1/1;visibility:hidden' aria-hidden='true'>{s}</div>" for s in unseen)
     # text-wrap: pretty keeps a wrapped line from leaving one word alone on its last line
-    return (f"<div style='display:grid;font-size:1.1rem;font-weight:700;color:#172033;line-height:1.4;"
+    return (f"<div style='display:grid;font-size:1.1rem;font-weight:700;color:#e6edf7;line-height:1.4;"
             f"text-wrap:pretty'>{stack(title, forms)}</div>"
-            f"<div style='display:grid;font-size:0.9rem;color:#475569;line-height:1.5;margin-top:0.15rem;"
+            f"<div style='display:grid;font-size:0.9rem;color:#a4b5cc;line-height:1.5;margin-top:0.15rem;"
             f"text-wrap:pretty'>{stack(subtitle, also)}</div>")
 
 
@@ -861,9 +866,9 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
     st.html(f"<style>.st-key-{key}_body {{margin-top: {BAND_GAP_REM}rem}}"
             f" .st-key-{key}_body > div:first-child {{flex: {TREE_GROW} 1 {TREE_MIN_PX}px; min-width: {TREE_MIN_PX}px}}"
             f" .st-key-{key}_body > div:last-child {{flex: {LISTS_GROW} 1 {LISTS_PX}px; position: sticky;"
-            f" top: {STICKY_TOP_REM}rem}}"
+            f" top: calc(var(--lanl-bar-height, 4rem) + .5rem)}}"
             f" .st-key-{key}_lists {{gap: {LISTS_GAP_PX}px}}"
-            f" [class*=st-key-{key}_status] {{scroll-margin-top: {STICKY_TOP_REM}rem}}"
+            f" [class*=st-key-{key}_status] {{scroll-margin-top: calc(var(--lanl-bar-height, 4rem) + .5rem)}}"
             f" [class*=st-key-{key}_status] button {{min-height: 1.5rem; padding-block: 0}}"
             f" [class*=st-key-{key}_follow_] {{display: none}}"
             f" [data-testid=stMainBlockContainer] {{padding-bottom: 1rem}}"
@@ -1033,9 +1038,6 @@ def render_from_context(ctx, key="v5_ctx"):
 
 def _root_or_stop():
     root = sd.data_root()
-    if root is None:
-        st.error("Set LANL_OUT to the data folder (the one holding clean/ and analysis/).")
-        return None
     if not sd.remote_logon_path(root).exists():
         st.error(f"{sd.remote_logon_path(root)} not found. Build it once with "
                  f"`python analysis/spread.py --out {root}` (about a minute).")
@@ -1044,7 +1046,7 @@ def _root_or_stop():
 
 
 def render():
-    st.header("Spread graph")
+    view_header("V5")
     root = _root_or_stop()
     if root is None:
         return

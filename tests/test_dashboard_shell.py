@@ -16,13 +16,18 @@ class DashboardShellTests(unittest.TestCase):
         app.selectbox(key="clock_day_0").set_value(2).run()
         app.number_input(key="clock_hour_0").set_value(6).run()
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
-        app.radio(key="dashboard_view").set_value("V4").run()
+        nav = app.get("segmented_control")[0]
+        self.assertEqual(nav.key, "dashboard_view")
+        self.assertEqual(nav.value, "Master")
+        nav.set_value("V4").run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
         app.button(key="clock_toggle").click().run()
         self.assertTrue(app.session_state["clock_playing"])
+        self.assertEqual(app.session_state["clock_value"], 86400 + 7 * 3600)
         app.button(key="clock_toggle").click().run()
         self.assertFalse(app.session_state["clock_playing"])
+        self.assertEqual(app.session_state["clock_value"], 86400 + 7 * 3600)
 
 
 if __name__ == "__main__":
