@@ -9,7 +9,7 @@ Scoring design (no clean baseline period in LANL):
      an entity whose own baseline is already noisy (e.g. C17693).
   4. Warm-up flag is_eval_day = (day >= 4) excluding days 1-3 from Q6 evaluation.
   5. Streaming day-by-day window keeps peak RAM under ~500 MB on 6.38M user-hour rows.
-  6. Outputs 4 user ablation scores + Q3 host scores + Vietnamese reason_text + TV5 InvestigationContext fields.
+  6. Outputs 4 user ablation scores + Q3 host scores + English reason_text + TV5 InvestigationContext fields.
   7. Hour tables keep hours with score >= alerting.MIN_SCORE (or a new edge), so the alert hour under any
      threshold can be found later (analysis/alerting.py).
 
@@ -104,29 +104,29 @@ def _build_user_reason(row: pd.Series) -> str:
     n_new = int(row["n_new_user_dst"])
     med_raw = float(row["_base_med_raw"])
     if n_new >= 2:
-        reasons.append(f"Vào {n_new} máy lần đầu trong 1 giờ (TB 7 ngày: {med_raw:.1f})")
+        reasons.append(f"First logon to {n_new} hosts in 1 hour (7-day median: {med_raw:.1f})")
     elif n_new == 1:
-        reasons.append(f"Lần đầu đăng nhập máy {row['top_dst_comp']}")
+        reasons.append(f"First logon to host {row['top_dst_comp']}")
 
     if float(row["max_dst_rarity"]) >= 0.20 and n_new >= 1:
-        reasons.append(f"Máy đích hiếm {row['top_dst_comp']}")
+        reasons.append(f"Rare target host {row['top_dst_comp']}")
 
     if float(row["peer_pct"]) >= 0.99:
         top_pct = max(0.05, (1.0 - float(row["peer_pct"])) * 100.0)
-        reasons.append(f"Top {top_pct:.1f}% bất thường toàn mạng so với 7 ngày trước")
+        reasons.append(f"Top {top_pct:.1f}% most unusual in the network over the past 7 days")
 
     if int(row["n_new_user_src"]) >= 1 and len(reasons) < 3:
-        reasons.append(f"Đăng nhập từ máy nguồn mới {row['primary_src_comp']}")
+        reasons.append(f"Logon from new source host {row['primary_src_comp']}")
 
     if float(row["ntlm_ratio"]) >= 0.8 and int(row["n_ntlm_new_edges"]) >= 1 and len(reasons) < 3:
-        reasons.append("Xác thực NTLM trên cạnh mới")
+        reasons.append("NTLM on a new edge")
 
     if int(row["is_off_hours"]) == 1 and len(reasons) < 3:
-        reasons.append("Hoạt động ngoài giờ hành chính")
+        reasons.append("Off-hours activity (before 08:00 or after 18:00)")
 
     if not reasons:
         reasons.append(
-            f"Đột biến {int(row['n_logon_success'])} lần đăng nhập tới {int(row['n_dst_hosts'])} máy trong 1 giờ"
+            f"Burst of {int(row['n_logon_success'])} logons to {int(row['n_dst_hosts'])} hosts in 1 hour"
         )
     return "; ".join(reasons[:3])
 
@@ -138,15 +138,15 @@ def _build_host_reason(row: pd.Series) -> str:
     ratio = float(row["new_user_ratio"]) * 100.0
     if n_new >= 1:
         reasons.append(
-            f"Máy {row['dst_comp']} ({prev_u} user lịch sử) nhận {n_new} tài khoản lạ (tỉ lệ mới {ratio:.0f}%)"
+            f"Host {row['dst_comp']} ({prev_u} past users) got {n_new} new accounts ({ratio:.0f}% of this hour's users)"
         )
     if pd.notna(row["sample_new_user"]) and str(row["sample_new_user"]).strip():
-        reasons.append(f"Tài khoản lạ đại diện: {row['sample_new_user']}")
+        reasons.append(f"Example new account: {row['sample_new_user']}")
     if float(row["peer_pct"]) >= 0.99:
         top_pct = max(0.05, (1.0 - float(row["peer_pct"])) * 100.0)
-        reasons.append(f"Top {top_pct:.1f}% máy bất thường so với 7 ngày trước")
+        reasons.append(f"Top {top_pct:.1f}% most unusual hosts over the past 7 days")
     if not reasons:
-        reasons.append(f"Đột biến {int(row['n_distinct_users_to_host'])} tài khoản đăng nhập vào máy trong 1 giờ")
+        reasons.append(f"Burst of {int(row['n_distinct_users_to_host'])} accounts logging on to the host in 1 hour")
     return "; ".join(reasons[:3])
 
 
