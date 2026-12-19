@@ -19,6 +19,7 @@ from analysis.spread import sql_path
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard import spread_data as sd
+from dashboard.views import spread_graph
 from dashboard.views.spread_graph import (CUT_BAR_Y, DOT_LOCK_PX, HALO, LOCK_PX, NAME_CHAR_PX, ROOT_LOCK_PX,
                                           _cut_name_place, _matches, _name_widths, _soc_status, accounts_table,
                                           build_figure, check_table)
@@ -145,6 +146,18 @@ class V5CustomStartTests(unittest.TestCase):
         self.assertEqual(_matches("10", hosts), ["C_X10"])  # the one name holding it
         self.assertEqual(_matches("W", hosts), ["C_W1", "C_W2"])  # more than one: to pick from the list
         self.assertEqual(_matches("C_NONE", hosts), [])
+
+    def test_a_typed_name_is_put_back_as_the_listed_one(self):
+        # so the box shows the listed name and the list marks it when opened again; AppTest cannot type, so the
+        # search's on_change is called as Streamlit calls it, on a session state of its own
+        state = {"v5_seed_host": "c_w1"}
+        with mock.patch.object(spread_graph.st, "session_state", state), \
+                mock.patch.object(spread_graph, "_inventory", return_value=["C_W1", "C_W2"]):
+            spread_graph._take_listed("v5_seed_host", "root", "host")
+            self.assertEqual(state["v5_seed_host"], "C_W1")
+            state["v5_seed_host"] = "C_W"  # two names hold it: left as typed, for the page to say so
+            spread_graph._take_listed("v5_seed_host", "root", "host")
+            self.assertEqual(state["v5_seed_host"], "C_W")
 
     def test_before_any_logon_the_clock_is_to_move_on(self):
         page = self._open(at(1, 0, 0))  # the clock at day 1 00:00 knows no logon

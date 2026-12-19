@@ -1254,6 +1254,15 @@ def _first_seen(root, seed_type):
                               "GROUP BY name ORDER BY name", [str(edge)] * len(columns)).df()
 
 
+def _take_listed(key, root, seed_type):
+    """A name typed in the custom start's search and taken with Enter, put back as the listed name it stands for
+    (_matches) when there is one: the box then shows that name, and the list marks it when opened again."""
+    typed = st.session_state.get(key)
+    found = _matches(typed, _inventory(root, seed_type, clock.now()) or []) if typed else []
+    if len(found) == 1:
+        st.session_state[key] = found[0]
+
+
 def _inventory(root, seed_type, now):
     """Every host or account seen in a logon up to `now`, sorted, from the curated edge table; None without it. The
     list grows as the logs show new ones, as an inventory fed from the logs does; nothing leaves it, as the data
@@ -1317,7 +1326,8 @@ def render():
             # a name typed that is not in the list is kept, so the page can say so; without accept_new_options Enter
             # drops it and keeps the last choice, as if it had been taken
             seed = row.selectbox(word.capitalize(), names, index=None, key=f"v5_seed_{seed_type}", width=200,
-                                 accept_new_options=True, disabled=not names,
+                                 accept_new_options=True, disabled=not names, on_change=_take_listed,
+                                 args=(f"v5_seed_{seed_type}", root, seed_type),
                                  placeholder=f"Search {len(names):,} {word}s",
                                  help=f"Every {word} seen in a logon up to the clock. Type part of its name.")
         show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key="v5_custom_show",
