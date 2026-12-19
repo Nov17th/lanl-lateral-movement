@@ -346,7 +346,8 @@ class FigureTests(unittest.TestCase):
         self.assertEqual((max(bracket), min(bracket)), (members["y"].max(), members["y"].min()))
         line = fig.data[10]  # the strip: a step of one per host, from the tree's start, flat up to now
         self.assertEqual(line.line.shape, "hv")
-        self.assertEqual((list(line.y)[0], list(line.y)[-1], len(line.y)), (0, 18, 20))
+        hours = len(range(H, LATER, H))  # a point at the end of every hour, for the hover to find on flat parts
+        self.assertEqual((list(line.y)[0], list(line.y)[-1], len(line.y)), (0, 18, 20 + hours))
         self.assertEqual((line.x[0], line.x[-1]), (sd.to_day(1), sd.to_day(LATER)))
         self.assertIsNone(line.fill)  # a line: the area under a running count stands for nothing
         self.assertEqual(fig.layout.yaxis2.ticktext, ("0", "18"))  # from 0, up to the hosts reached
@@ -455,10 +456,12 @@ class FigureTests(unittest.TestCase):
         self.assertIn("before day 4", _notes(order, 2, 0, None, None, start=3 * sd.DAY))
         self.assertNotIn("The data begins", _notes(order, 2, 0, None, None, start=3 * sd.DAY + 1))
 
-    def test_root_hover_names_the_alert(self):
+    def test_root_hover_names_the_alert_or_the_start(self):
         order = sd.check_order(toy_nodes(), LATER)
         shapes, members = layout(order, "S")
         self.assertEqual(build_figure(shapes, members, order, 1, LATER).data[3].hovertext, ("The alerted host",))
+        self.assertEqual(build_figure(shapes, members, order, 1, LATER, alerted=False).data[3].hovertext,
+                         ("The start host",))
         fig = build_figure(shapes, members, order, 1, LATER, seed_type="user")
         self.assertEqual(fig.data[3].hovertext, ("The alerted account",))
 
@@ -654,7 +657,23 @@ class FigureTests(unittest.TestCase):
         relay = next(h for h in hovers if h.startswith("<b>R</b>"))
         self.assertIn("First logon by this account here; 1 logon on this path", relay)
         line = next(t for t in fig.data if t.mode == "lines" and t.line.shape == "hv")
-        self.assertEqual(line.hovertext[1], f"1 host reached by {sd.clock(10 * H)}")
+        self.assertIn(f"1 host reached by {sd.clock(10 * H)}", line.hovertext)
+
+    def test_hover_finds_the_count_on_flat_parts_and_on_the_dots(self):
+        """Every hour of the strip has a point, so a hover on a long flat part still says how many hosts were reached
+        by then; a host to check first says how many had been reached when it was."""
+        order = sd.check_order(toy_nodes(), LATER)
+        fig = build_figure(*layout(order, "S"), order, 1, LATER)
+        line, dots = fig.data[10], fig.data[11]
+        times = sorted(order["t_reached"])
+        for hour in (1, 30, 71):
+            i = list(line.x).index(sd.to_day(hour * H))
+            reached = sum(t <= hour * H for t in times)
+            self.assertEqual(line.y[i], reached)
+            self.assertTrue(line.hovertext[i].endswith(f"reached by {moment(hour * H)}"))
+        for x, text in zip(dots.x, dots.hovertext):
+            reached = sum(sd.to_day(t) <= x for t in times)
+            self.assertTrue(text.endswith(f"<br>{reached} hosts reached by then"))
 
     def test_one_host_reads_as_one(self):
         """A tree of one host: "not passed on", not "none passed it on"; "the one host", not "every host"."""

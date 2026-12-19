@@ -5,7 +5,9 @@ Both scores go through the team's evaluation code (analysis/evaluate_q6.py, anal
 one causal threshold X_d per day taken from days d-7..d-1 only, one catch rule (an hour at or after the first red team
 hour of the user-day crosses X_d) and one set of red team denominators. Labels are joined here, after scoring.
 The z-score keeps the floor alerting.MIN_SCORE, where its hour tables stop; the IF passes min_score=0 (no floor),
-because its hour table keeps every hour.
+because its hour table keeps every hour. An IF list with the new-process features raises its alert 10 minutes after
+the end of the hour (PROC_WINDOW_S), when the process window of the hour's last logon has ended; its latency counts
+from then.
 
     python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"
 
@@ -49,6 +51,10 @@ IF_MODELS = (
     ("if_no_ntlm_no_srchost", "score_if_no_ntlm_no_srchost"),
     ("if_no_ntlm_no_srchost_proc", "score_if_no_ntlm_no_srchost_proc"),
 )
+# The proc features of an hour count new processes up to 10 min after each logon (pipeline/run_logon_proc.py
+# --window), so they are complete only PROC_WINDOW_S after the hour ends: these lists raise their alert then.
+PROC_WINDOW_S = 600
+PROC_MODELS = frozenset(m for m, _ in IF_MODELS if m.endswith("_proc"))
 ZS_METHODS = (("full", "score_full"), ("no_ntlm", "score_no_ntlm"))
 LABELS = {
     "if_no_ntlm": "Isolation Forest (no NTLM)",
@@ -140,6 +146,14 @@ def max_abs_diff(a: pd.Series, b: pd.Series) -> float:
         d = np.where((x == y) | (nan_x & nan_y), 0.0, np.abs(x - y))
     d = np.where(nan_x ^ nan_y, np.inf, d)
     return float(d.max()) if len(d) else 0.0
+
+
+def if_curves(day_df: pd.DataFrame, hour_df: pd.DataFrame, models, rt_first: pd.DataFrame, run_tag: str) -> pd.DataFrame:
+    """ev.budget_curves for IF lists, one at a time: no floor, and a list in PROC_MODELS raises its alert
+    PROC_WINDOW_S after the end of the hour."""
+    return pd.concat([ev.budget_curves(day_df, hour_df, "user_id", ((m, c),), rt_first, "user_day", run_tag,
+                                       min_score=IF_MIN_SCORE, alert_delay_s=PROC_WINDOW_S if m in PROC_MODELS else 0)
+                      for m, c in models], ignore_index=True)
 
 
 def keyset(df: pd.DataFrame) -> set[tuple[str, int]]:
@@ -291,7 +305,7 @@ def main() -> int:
     check("K3", "every red team user-day on days 4-30 has an IF score", rt_ud_seen == n_ud, rt_ud_seen, n_ud)
 
     # ---- curves -------------------------------------------------------------------------------------
-    curves = ev.budget_curves(ud, uh, "user_id", IF_MODELS, rt_first, "user_day", "tv6_if", min_score=IF_MIN_SCORE)
+    curves = if_curves(ud, uh, IF_MODELS, rt_first, "tv6_if")
 
     # harness check: the z-score curves recomputed here must equal the stored ones
     def same_as_stored(recomputed: pd.DataFrame, run_tag: str) -> tuple[pd.DataFrame, bool, str]:
@@ -317,8 +331,7 @@ def main() -> int:
         [c for c in seed_hour.columns if c.startswith("score_")]].max()
     seed_rows = []
     for s in seeds:
-        c = ev.budget_curves(seed_day, seed_hour, "user_id", tuple((mdl, f"{col}_s{s}") for mdl, col in IF_MODELS),
-                             rt_first, "user_day", f"seed{s}", min_score=IF_MIN_SCORE)
+        c = if_curves(seed_day, seed_hour, tuple((mdl, f"{col}_s{s}") for mdl, col in IF_MODELS), rt_first, f"seed{s}")
         c["seed"] = s
         seed_rows.append(c)
     seed_df = pd.concat(seed_rows, ignore_index=True)
@@ -351,6 +364,15 @@ def main() -> int:
         zs_names += [f"{n}_post" for n, _ in ZS_METHODS]
         pairs += list(POST_PAIRS)
     all_methods = zs_names + [n for n, _ in IF_MODELS]
+
+    # the alert delay goes to exactly the lists fed the proc features, and equals the window they were counted over
+    if_inputs = json.loads((REPO / "reports" / "tv6" / "isolation_forest" / "manifest.json").read_text())["models"]
+    with_proc = {m for m, _ in IF_MODELS if any(c.startswith("proc_") for c in if_inputs.get(m, []))}
+    lp_window = json.loads((REPO / "reports" / "tv6" / "logon_proc" / "manifest.json").read_text())["params"]["window_s"]
+    check("K7", "lists that wait PROC_WINDOW_S = lists with proc inputs (isolation_forest manifest); "
+          "PROC_WINDOW_S = logon_proc window", with_proc == PROC_MODELS and lp_window == PROC_WINDOW_S,
+          f"{len(PROC_MODELS)} lists wait {PROC_WINDOW_S} s; {len(with_proc)} have proc inputs; window {lp_window} s",
+          "same lists, same seconds")
 
     n_eval_days, n_quiet_days = ev.N_EVAL_DAYS, ev.N_QUIET_DAYS
     rt_events = dict(zip(zip(rt_first["user_id"].astype(str), rt_first["day"].astype(int)), rt_first["rt_events"]))
@@ -463,7 +485,10 @@ def main() -> int:
     no_x_days = sorted({int(d) for d in x_days[np.isinf(x_vals)]})
     rt_no_x = int(rt_first["day"].isin(no_x_days).sum())
     notes = [f"The IF's X_d has no floor (min_score = {IF_MIN_SCORE:g}; the z-score keeps {MIN_SCORE:g}). Its lowest "
-             f"X_d on days {EVAL_DAYS[0]}-{EVAL_DAYS[1]} at the key budgets is {x_vals[np.isfinite(x_vals)].min():.3f}."]
+             f"X_d on days {EVAL_DAYS[0]}-{EVAL_DAYS[1]} at the key budgets is {x_vals[np.isfinite(x_vals)].min():.3f}.",
+             f"Alert time: the end of the alert hour; for the lists with the new-process features "
+             f"{PROC_WINDOW_S // 60} min later, when the process window of the hour's last logon has ended. Latency "
+             "runs from the first red team second to the alert time."]
     if no_x_days:
         on = f"day {no_x_days[0]}" if len(no_x_days) == 1 else "days " + ", ".join(map(str, no_x_days))
         notes.append(f"The IF has no score before day {int(ud['day'].min())}, so it has no X_d on {on} and raises no "

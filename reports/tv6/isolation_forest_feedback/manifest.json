@@ -1,0 +1,58 @@
+{
+ "script": "analysis/isolation_forest_feedback.py",
+ "finished_utc": "2026-12-19T09:28:39Z",
+ "runtime_s": 91.2,
+ "versions": {
+  "python": "3.11.14",
+  "pandas": "3.1.1",
+  "numpy": "2.4.6",
+  "scikit-learn": "1.9.1"
+ },
+ "code_commit": "b8daf226465d70e619fdfe24d0275e4bfc4f4c4c",
+ "params": {
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "main_seed": 0,
+  "n_estimators": 100,
+  "max_samples": 256,
+  "contamination": "auto (not used: scores are ranked)",
+  "max_features": 1.0,
+  "bootstrap": false,
+  "train_days": 7,
+  "first_day": 4,
+  "main_model": "if_no_ntlm_proc",
+  "models": [
+   "if_no_ntlm",
+   "if_no_ntlm_proc"
+  ],
+  "budgets": [
+   5,
+   10,
+   15,
+   20,
+   25,
+   50,
+   100
+  ],
+  "proc_window_s": 600,
+  "replay": "automatic team, soc_replay.Policy() defaults, budget from day 0"
+ },
+ "inputs": {
+  "b3_manifest_sha256": "1a518d9962b539f1205a92644e92e2b846d0ed56081421ff3a49b313f8f86f2b",
+  "soc_replay_sha256": "1e61b63d9a094726662957f161a6bac43b4ee66c27f06d328b4cddee6b9a5a9a",
+  "soc_inputs": {
+   "touch.parquet": "9721b14a322be122b24cc307ffd9f08863fa517994c04955fd71a81c613f34c7",
+   "entity_hours.parquet": "ffbca2935c8d8d9afbc5057e51edda776ae1ea71f906ce50308d3a1092dc9b57"
+  }
+ },
+ "fits": 252,
+ "outputs": {
+  "eval_if_feedback.parquet": {
+   "rows": 84,
+   "sha256": "b3517c5273a04d26ff769e6cfe616b4fe1d14fcaab33fe085965e8d7906b4f33"
+  }
+ }
+}

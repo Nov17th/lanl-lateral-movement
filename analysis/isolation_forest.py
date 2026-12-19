@@ -88,6 +88,39 @@ def transforms(fs) -> dict:
     return out
 
 
+def create_proc_table(con) -> None:
+    """proc_uh: the proc features per (src_user, hour), from the logon_proc view."""
+    con.execute("CREATE TEMP TABLE proc_uh AS " + (SQL_DIR / "if_01_user_hour_proc_features.sql").read_text())
+
+
+def joined_frame(con, feat_names: list[str]) -> pd.DataFrame:
+    """features_user_hour (view feat) joined 1:1 with proc_uh, one row per user-hour, ordered by day, hour, account:
+    the rows every fit and score reads."""
+    return con.execute(f"""
+        SELECT {', '.join('t.' + c for c in KEYS + CONTEXT + feat_names)},
+               p.n_logons_remote, p.n_logons_covered,
+               p.proc_n_dst_new, p.proc_share_new, p.proc_max_rarity
+        FROM feat t JOIN proc_uh p ON t.user_id = p.src_user AND t.hour_bin = p.hour
+        ORDER BY t.day, t.hour_bin, t.user_id
+    """).df()
+
+
+def model_matrices(df: pd.DataFrame, specs: dict, tf: dict) -> dict:
+    """model -> float32 input matrix, rows as df: INTEGER counts log1p, the rest as they are; a NULL proc feature
+    (no covered logon in the hour) is 0, so missing proc data can never raise a score."""
+    inputs = {}
+    for c in sorted({c for cols_ in specs.values() for c in cols_}):
+        v = df[c].astype("float64").fillna(0.0).to_numpy()  # only proc columns can be NULL (K4)
+        inputs[c] = (np.log1p(np.clip(v, 0, None)) if tf[c] == "log1p" else v).astype(np.float32)
+    return {m: np.column_stack([inputs[c] for c in cols_]) for m, cols_ in specs.items()}
+
+
+def forest(seed: int, n_estimators: int, max_samples: int, threads: int) -> IsolationForest:
+    """The forest every fit uses."""
+    return IsolationForest(n_estimators=n_estimators, max_samples=max_samples, contamination="auto", max_features=1.0,
+                           bootstrap=False, n_jobs=threads, random_state=seed)
+
+
 def md_table(df: pd.DataFrame, columns: dict[str, str], formats: dict[str, str] | None = None) -> str:
     """Markdown table of `columns` ({name: header}); `formats` = {name: format spec}, NaN shown as n/a."""
     cells = df[list(columns)].copy()
@@ -178,7 +211,7 @@ def main() -> int:
 
     # ---- K2 proc features, 1:1 join ---------------------------------------------------------------
     t0 = time.time()
-    con.execute("CREATE TEMP TABLE proc_uh AS " + (SQL_DIR / "if_01_user_hour_proc_features.sql").read_text())
+    create_proc_table(con)
     n_proc = con.execute("SELECT count(*) FROM proc_uh").fetchone()[0]
     only_feat, only_proc, both = con.execute("""
         SELECT sum(CASE WHEN p.src_user IS NULL THEN 1 ELSE 0 END),
@@ -199,13 +232,7 @@ def main() -> int:
           n_logon_diff == 0, f"{n_logon_diff:,} user-hours differ", 0)
 
     feat_names = [f.name for f in fs.get_feature_defs("user_hour", "full")]
-    df = con.execute(f"""
-        SELECT {', '.join('t.' + c for c in KEYS + CONTEXT + feat_names)},
-               p.n_logons_remote, p.n_logons_covered,
-               p.proc_n_dst_new, p.proc_share_new, p.proc_max_rarity
-        FROM feat t JOIN proc_uh p ON t.user_id = p.src_user AND t.hour_bin = p.hour
-        ORDER BY t.day, t.hour_bin, t.user_id
-    """).df()
+    df = joined_frame(con, feat_names)
     print(f"loaded {len(df):,} joined user-hours ({time.time() - t0:.1f}s)")
 
     # ---- K4 registry features complete; K5 proc ranges --------------------------------------------
@@ -229,11 +256,7 @@ def main() -> int:
     specs, tf = model_specs(fs), transforms(fs)
     forbidden = sorted({c for cols_ in specs.values() for c in cols_} & set(fs.FORBIDDEN_SCORING_COLS))
     check("K6", "no host or user ID among model inputs", not forbidden, forbidden or "none", "none")
-    inputs = {}
-    for c in sorted({c for cols_ in specs.values() for c in cols_}):
-        v = df[c].astype("float64").fillna(0.0).to_numpy()  # only proc columns can be NULL (K4)
-        inputs[c] = (np.log1p(np.clip(v, 0, None)) if tf[c] == "log1p" else v).astype(np.float32)
-    mats = {m: np.column_stack([inputs[c] for c in cols_]) for m, cols_ in specs.items()}
+    mats = model_matrices(df, specs, tf)
 
     days = df["day"].to_numpy()
     day_start = {d: int(np.searchsorted(days, d, "left")) for d in range(1, int(days.max()) + 2)}
@@ -253,9 +276,7 @@ def main() -> int:
         for m, X in mats.items():
             for s in seeds:
                 t1 = time.time()
-                model = IsolationForest(n_estimators=args.n_estimators, max_samples=args.max_samples,
-                                        contamination="auto", max_features=1.0, bootstrap=False,
-                                        n_jobs=args.threads, random_state=s)
+                model = forest(s, args.n_estimators, args.max_samples, args.threads)
                 model.fit(X[tr])
                 scores[(m, s)][sc] = -model.score_samples(X[sc])  # IF anomaly score s(x) in (0, 1]
                 fits.append({"day": d, "model": m, "seed": s, "train_days": f"{lo_d}..{d - 1}",

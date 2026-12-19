@@ -9,6 +9,9 @@ Inside V4:   render_for_entity(entity_type, entity_id, start_day, end_day): V4's
 From V3:     render_from_context(st.session_state["investigation_context"]): from LOOK_BACK_H before the alert
              (where V5's and V6's spread starts) to the clock, "Live" or "When the alert was raised"
 Standalone:  render(), a preview with V4's choices. Data: the team's data folder (process_data.tv6_root).
+With the closed-loop SOC replay (docs/soc-loop.md, read from LANL_OUT as V5 reads it), the logons its cut-offs blocked
+are left out, as in V5 and V6, and a line under the title names the host's or account's cut-offs in the period, which
+a bar along the top of the timeline also marks.
 """
 from __future__ import annotations
 
@@ -20,12 +23,14 @@ import streamlit as st
 
 from analysis.spread import LOOK_BACK_H
 from dashboard import clock as sim_clock
+from dashboard import soc_replay as sr
+from dashboard import soc_state as soc
 from dashboard.clock import moment
-from dashboard.page_text import MUTED, heading, mark, n_of
+from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, mark, n_of, soc_line
 from dashboard.process_data import (CATEGORY_LABELS, DAY, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
-                                    ProcessStore, at, day_of, missing_inputs, relative_clock, resolve_context,
-                                    tv6_root)
-from dashboard.spread_data import raised_at, start_of
+                                    ProcessStore, at, cut_offs, day_of, missing_inputs, relative_clock,
+                                    resolve_context, tv6_root)
+from dashboard.spread_data import data_root, raised_at, start_of
 from dashboard.style import AMBER, BLUE, style_figure
 
 GRAY = "#64748b"            # de-emphasis gray (slate-500); context marks, not a series hue
@@ -42,14 +47,28 @@ def _store(root: str) -> ProcessStore:
     return ProcessStore(root)
 
 
-@st.cache_data(show_spinner=False, max_entries=64)
-def _activity(root: str, host: str, t_lo: int, t_hi: int, now: int) -> HostActivity:
-    return _store(root).host_activity(host, t_lo, t_hi, now)
+def _soc() -> tuple[str | None, tuple | None]:
+    """(LANL_OUT, the session's SOC replay as a cache key, soc_replay.session_key); the key is None before the
+    replay's inputs exist."""
+    out = data_root()
+    if out is None or sr.missing_inputs(out):
+        return None, None
+    return str(out), sr.session_key(st.session_state)
+
+
+def _run(out: str | None, soc_key) -> soc.SocRun | None:
+    return None if soc_key is None else sr.run_for(out, soc_key)
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
-def _account_hosts(root: str, user: str, t_lo: int, t_hi: int) -> pd.DataFrame:
-    return _store(root).user_destinations(user, t_lo, t_hi)
+def _activity(root: str, host: str, t_lo: int, t_hi: int, now: int, out: str | None = None,
+              soc_key=None) -> HostActivity:
+    return _store(root).host_activity(host, t_lo, t_hi, now, run=_run(out, soc_key))
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def _account_hosts(root: str, user: str, t_lo: int, t_hi: int, out: str | None = None, soc_key=None) -> pd.DataFrame:
+    return _store(root).user_destinations(user, t_lo, t_hi, run=_run(out, soc_key))
 
 
 def _x(seconds: pd.Series) -> pd.Series:
@@ -110,9 +129,11 @@ def focus_range(a: HostActivity, min_pad: int = 120, share: float = 0.6) -> tupl
 
 
 def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int = MAX_ROWS,
-                 x_range: tuple[int, int] | None = None):
+                 x_range: tuple[int, int] | None = None, cuts: pd.DataFrame | None = None):
     """Timeline of processes new to the host, with the last logon before each and the flagged hour as a band. The
-    keys are in the subtitle (finding), so the chart has no legend. Returns (figure, rows hidden)."""
+    keys are in the subtitle (finding), so the chart has no legend. cuts: the SOC's cut-offs of the host or account
+    in the period (process_data.cut_offs), each a bar along the top while it held, named where it begins, with a
+    dotted line there, in the ink V5 draws its cut-offs in. Returns (figure, rows hidden)."""
     ns = a.new_starts
     first = ns.sort_values(["time", "proc"]).drop_duplicates("proc")
     local, other = first[first["category"] == "local"], first[first["category"] != "local"]
@@ -166,6 +187,19 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
             fig.add_vrect(x0=band.iloc[0], x1=band.iloc[1], fillcolor=BAND, line_width=0, layer="below",
                           annotation_text="Flagged hour", annotation_position="top left",
                           annotation_font={"size": 11, "color": MUTED})
+    for c in cuts.itertuples(index=False) if cuts is not None else ():
+        c0, c1 = max(int(c.start_at), lo), min(int(c.end_at), hi)
+        if c0 > c1:
+            continue
+        x0, x1 = _x(pd.Series([c0, c1]))
+        fig.add_shape(type="line", xref="x", yref="paper", x0=x0, x1=x1, y0=1, y1=1,
+                      line={"color": CUT_COLOR, "width": 4})
+        if int(c.start_at) >= lo:
+            fig.add_shape(type="line", xref="x", yref="paper", x0=x0, x1=x0, y0=0, y1=1,
+                          line={"color": CUT_COLOR, "width": 1.5, "dash": "dot"})
+        fig.add_annotation(text=f"{LOCK} {c.target} {'isolated' if c.kind == soc.ISOLATE_HOST else 'reset'}",
+                           xref="x", yref="paper", x=x0, y=1, xanchor="left", yanchor="bottom", yshift=3,
+                           showarrow=False, font={"size": 11, "color": CUT_COLOR})
     style_figure(fig)
     fig.update_layout(height=110 + 28 * len(rows), showlegend=False, margin={"l": 20, "r": 20, "t": 28, "b": 20})
     period = _x(pd.Series([lo, hi]))
@@ -198,7 +232,27 @@ def _table(a: HostActivity) -> pd.DataFrame:
     })
 
 
-def _how_to_read(now: int) -> str:
+def soc_status(run: soc.SocRun, a: HostActivity, cuts: pd.DataFrame, account: str | None = None) -> str:
+    """The SOC's line under the title, in V5's words: the host's (and the account's) cut-offs in the period, from
+    when to when, and the logons into the host its cut-offs blocked, which the tab leaves out."""
+    said = []
+    for c in cuts.itertuples(index=False):
+        what = "isolated" if c.kind == soc.ISOLATE_HOST else "reset"
+        when = (f"since {moment(int(c.start_at))}, until {moment(int(c.end_at))}" if c.state == soc.IN_FORCE
+                else f"from {moment(int(c.start_at))} to {moment(int(c.end_at))}")
+        said.append(f"{LOCK} <b>{c.target}</b> {what} {when}")
+    if not said:
+        said = [f"{a.host} was not isolated" + (f" nor {account} reset" if account else "") + " in this period"]
+    left = (f"The tab leaves out the {n_of(a.n_logons_blocked, 'logon')} into {a.host} that its cut-offs blocked in "
+            "this period." if a.n_logons_blocked else f"Its cut-offs blocked no logon into {a.host} in this period.")
+    return soc_line(run.mode == soc.MANUAL, "; ".join(said), left)
+
+
+def _how_to_read(now: int, soc_on: bool = False) -> str:
+    soc_text = ("\n- **SOC:** the logons the SOC's cut-offs blocked are left out, as in V5 and V6: in the replay's "
+                "world they never happened. Process starts are kept, as the replay removes logons only. A host "
+                "isolated or an account reset in the period is named under the title, and a bar along the top of the "
+                "timeline shows how long it held." if soc_on else "")
     return (f"- **Known:** only what is known at {moment(now)}; the count of hosts that ran a process stops there "
             f"too, and a logon counts as followed by a new process once its {WINDOW_S // 60} min are over.\n"
             "- **New here:** the first start ever of that process on this host. During a host's first "
@@ -209,7 +263,7 @@ def _how_to_read(now: int) -> str:
             f"in the {WINDOW_S // 60} min before it.\n"
             "- Process names are anonymised (P + number), so judge them by how new and how widespread they are. "
             "Times are relative to the start of the data, not wall-clock time. No process data on a day means "
-            "unknown, not quiet: process logs cover 11,959 hosts and not every day.")
+            "unknown, not quiet: process logs cover 11,959 hosts and not every day." + soc_text)
 
 
 def _root_or_message() -> str | None:
@@ -255,7 +309,7 @@ def render_process_tab(host: str | None, start_day: int, end_day: int, focus_tim
         return
     scope = ""
     if account is not None:
-        hosts = _account_hosts(root, account, t_lo, t_hi)
+        hosts = _account_hosts(root, account, t_lo, t_hi, *_soc())
         if hosts.empty:
             st.info(f"{account} made no remote logon from {at(t_lo)} to {moment(t_hi)}, so there is no destination "
                     "host to show.")
@@ -264,14 +318,15 @@ def render_process_tab(host: str | None, start_day: int, end_day: int, focus_tim
         st.caption(f"Account {account} logged on remotely to {n_of(len(host_options), 'host')} from {at(t_lo)} to "
                    f"{moment(t_hi)}; the host where most of its logons were followed by a new process is listed "
                    "first.")
-    _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, None, scope)
+    _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, None, scope, account)
 
 
 def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, focus_time: int | None,
-                   host_options: list[str] | None, key: str, controls=None, scope: str = "") -> None:
+                   host_options: list[str] | None, key: str, controls=None, scope: str = "",
+                   account: str | None = None) -> None:
     """The tab's body for one period. controls: where the time-range choice goes (next to the caller's controls;
     default under the host picker). scope: the account or alert the host options belong to; another one starts again
-    from its first host."""
+    from its first host. account: the account the tab was opened for, whose cut-offs the SOC line names too."""
     store = _store(root)
     if host is None:
         options = host_options if host_options else store.hosts()
@@ -281,13 +336,18 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
         host = st.selectbox("Host", options, key=f"{key}_host_{scope}" if scope else f"{key}_host",
                             help="Most logons followed by a new process first." if host_options else None)
     controls = controls if controls is not None else st.container()   # host first, then the time range
-    a = _activity(root, host, int(t_lo), int(t_hi), int(now))
+    out, soc_key = _soc()
+    run = _run(out, soc_key)
+    a = _activity(root, host, int(t_lo), int(t_hi), int(now), out, soc_key)
+    cuts = cut_offs(run, now, t_lo, t_hi, host, account) if run is not None else None
     if not a.days_with_proc:
         st.info(f"No process data for {host} from {at(t_lo)} to {moment(t_hi)}. This means unknown, not quiet: "
                 "process logs cover 11,959 hosts and not every day.")
         return
     title, subtitle = finding(a)
     st.markdown(heading(title, subtitle), unsafe_allow_html=True)
+    if run is not None:
+        st.markdown(soc_status(run, a, cuts, account), unsafe_allow_html=True)
     gaps = sorted(set(range(day_of(t_lo), day_of(t_hi) + 1)) - set(a.days_with_proc))
     if gaps:
         st.caption(f"No process data on day(s) {', '.join(map(str, gaps))} in this period: unknown, not quiet.")
@@ -298,7 +358,7 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
             choice = controls.radio("Time range", [AROUND, WHOLE], horizontal=True, key=f"{key}_range",
                                     help="Around the new processes zooms to where they started; the whole period "
                                          "runs from the start of the tab's time to the clock.")
-        fig, hidden = build_figure(a, focus_time, x_range=zoom if choice == AROUND else None)
+        fig, hidden = build_figure(a, focus_time, x_range=zoom if choice == AROUND else None, cuts=cuts)
         st.plotly_chart(fig, width="stretch", key=f"{key}_chart", config={"displayModeBar": False})
         notes = []
         if choice == AROUND:
@@ -320,12 +380,12 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
         else:
             st.dataframe(_table(a), hide_index=True, width="stretch")
     with notes_tab:
-        st.markdown(_how_to_read(now))
+        st.markdown(_how_to_read(now, run is not None))
 
 
 @st.cache_data(show_spinner=False)
-def _resolve(root: str, entity_type: str, entity_id: str, time_seconds: int):
-    return resolve_context(_store(root), entity_type, entity_id, time_seconds)
+def _resolve(root: str, entity_type: str, entity_id: str, time_seconds: int, out: str | None = None, soc_key=None):
+    return resolve_context(_store(root), entity_type, entity_id, time_seconds, run=_run(out, soc_key))
 
 
 def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
@@ -348,7 +408,7 @@ def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
     show = c1.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
                     help="Live follows the clock. The other keeps the moment the alert was raised.")
     now = clock_now if show == LIVE else raised
-    host, options, day = _resolve(root, ctx.entity_type, ctx.entity_id, t_alert)
+    host, options, day = _resolve(root, ctx.entity_type, ctx.entity_id, t_alert, *_soc())
     hour = (t_alert - 1) % DAY // 3600
     if ctx.entity_type == "user" and host is None:
         st.info(f"{ctx.entity_id} made no remote logon in hour {hour} of day {day}, so there is no "
@@ -361,7 +421,8 @@ def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
     st.caption(f"{lead}From {at(t_lo)} ({LOOK_BACK_H:g} h before the alert, where the spread in V5 and V6 starts) "
                f"to {moment(now)}.")
     _render_period(root, host if len(options) == 1 else None, t_lo, now, now, t_alert, options, key, c2,
-                   scope=f"{ctx.entity_type}_{ctx.entity_id}_{t_alert}")
+                   scope=f"{ctx.entity_type}_{ctx.entity_id}_{t_alert}",
+                   account=ctx.entity_id if ctx.entity_type == "user" else None)
 
 
 def render() -> None:

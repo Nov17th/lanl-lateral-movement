@@ -51,6 +51,8 @@ V9 shows the stored benchmark results across input sizes.
 
 The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
 that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
+The **SOC** switch under the clock sets who decides the alerts in this session: you, on duty (the default), or a
+simulated team that is always right. See [Closed-loop SOC replay](docs/soc-loop.md).
 V4 marks first observed remote visits using the curated edge table; local logons are shown separately.
 
 ## Adding a dashboard view
@@ -140,8 +142,10 @@ per red team source host, starting 24 hours before its first labelled step; `--s
 Trees are written to `<out>/analysis/spread/` and stay outside the repo.
 
 View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
-in V3 or for a host or account typed in, with the hosts to check first, a time strip of hosts reached and the
-accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
+in V3 or for any host or account seen so far, live from day 1 or as it stood when one of its alerts was raised, with
+the hosts to check first, a time strip of hosts reached and the accounts used. It reads the same
+`remote_logon.parquet` from `LANL_OUT`. With the SOC replay it leaves out the logons the SOC's cut-offs blocked and
+shows the hosts isolated and the accounts reset, until when.
 
 ## Layout
 

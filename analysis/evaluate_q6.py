@@ -134,12 +134,15 @@ def budget_curves(
     unit: str,
     run_tag: str,
     min_score: float = MIN_SCORE,
+    alert_delay_s: int = 0,
 ) -> pd.DataFrame:
     """One row per (method, budget) under the causal per-day threshold X_d.
 
     day_df: one row per entity-day (daily max score), all days. hour_df: entity-hours with the same scores.
     threshold = median X_d over the eval days (X_d itself changes day to day).
     min_score: floor of X_d (alerting.causal_thresholds); the default suits the z-score's hour tables.
+    alert_delay_s: seconds after the end of the hour until every input of the hour is known; the alert is raised then,
+    so it adds to the latency. 0 suits counts over the hour; a feature that looks past the hour needs that much.
     """
     in_eval = day_df["day"].between(*EVAL_DAYS).to_numpy()
     in_quiet = day_df["day"].between(*QUIET_DAYS).to_numpy()
@@ -157,7 +160,8 @@ def budget_curves(
             x = x_tab[budget]
             alerted = day_df[col].to_numpy() >= day_df["day"].map(x).to_numpy()
             caught = first_alert_hour(rt_hours, key, col, x).merge(rt_first, on=[key, "day"])
-            lat_min = (hour_end_second(caught["day"], caught["alert_hour"]) - caught["rt_first_time"]) / 60.0
+            alert_s = hour_end_second(caught["day"], caught["alert_hour"]) + alert_delay_s
+            lat_min = (alert_s - caught["rt_first_time"]) / 60.0
             rt_alerted = int((rt_day[col].to_numpy() >= rt_day["day"].map(x).to_numpy()).sum())
             q25, med, q75 = np.percentile(lat_min, [25, 50, 75]) if len(caught) else (np.nan,) * 3
             rows.append({

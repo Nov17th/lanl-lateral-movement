@@ -47,5 +47,12 @@
   "status": "PASS",
   "value": "386,221 and 386,221 rows",
   "expect": "same user-days"
+ },
+ {
+  "id": "K7",
+  "check": "lists that wait PROC_WINDOW_S = lists with proc inputs (isolation_forest manifest); PROC_WINDOW_S = logon_proc window",
+  "status": "PASS",
+  "value": "3 lists wait 600 s; 3 have proc inputs; window 600 s",
+  "expect": "same lists, same seconds"
  }
 ]
