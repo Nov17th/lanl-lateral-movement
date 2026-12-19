@@ -61,7 +61,7 @@ HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px whit
 # dashboard's own for what is selected); a lock, in the tree in place of the host's mark and in the lists and the
 # line over the tree before the name, a mark that pops out without filling a cell or framing a node (a dark frame is
 # the outline of the host picked).
-CUT_COLOR, LOCK = ROOT_COLOR, "🔒"
+CUT_COLOR, LOCK = ROOT_COLOR, sd.LOCK
 ISOLATED, RESET = "Isolated until", "Reset until"  # the lists' columns of the cut-offs
 OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
 TOP_PX, BOTTOM_PX = 30, 34  # the column headers above; the strip's time axis below, its labels and no more
@@ -882,25 +882,12 @@ def _table_px(tree_px):
     return lambda table: min(len(table), max(MIN_ROWS, min(fit, MAX_ROWS))) * 35 + 38
 
 
-def _soc_status(run, hosts, accounts, isolated, reset, cut=True, most=3):
-    """The SOC's line over the tree, at the clock: who decides, which of the tree's hosts (the start and the hosts
-    logons came from included) are isolated and which of its accounts reset, until when, at most `most` of each, and,
-    once the SOC has `cut` anything off, that the tree leaves out the logons the cut-offs blocked. Names after the
-    lock, as in the lists. Two lines high even when it needs one, so the tree below does not move as cut-offs come
-    and go."""
+def _soc_status(run, now, hosts, accounts, start, without):
+    """The SOC's line over the tree, at the clock: who decides, then sd.soc_words. Two lines high even when it needs
+    one, so the tree below does not move as cut-offs come and go."""
     who = "you, on duty" if run.mode == soc.MANUAL else "the automatic team"
-
-    def listed(words, held, names):
-        names = sorted(names & set(held))
-        if not names:
-            return None
-        shown = ", ".join(f"{LOCK} <b>{n}</b> until {moment(held[n])}" for n in names[:most])
-        return f"{words} {shown}" + (f" and {len(names) - most} more" if len(names) > most else "")
-
-    parts = [p for p in (listed("isolated now", isolated, hosts), listed("reset now", reset, accounts)) if p]
-    said = "; ".join(parts) if parts else "nothing in this tree is isolated or reset now"
-    left_out = " The tree leaves out the logons its cut-offs blocked." if cut else ""
-    return f"<div style='min-height:2.8rem'><b>SOC ({who}):</b> {said}.{left_out}</div>"
+    said, after = sd.soc_words(run, now, hosts, accounts, start, without)
+    return f"<div style='min-height:2.8rem'><b>SOC ({who}):</b> {said}.{' ' + after if after else ''}</div>"
 
 
 def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None, clock_now=None):
@@ -1060,8 +1047,10 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
         if run is not None:  # whenever the replay runs, so the tree does not move as cut-offs come and go
             hosts_in = set(order["host"]) | set(order["src_comp"]) | ({seed} if seed_type == "host" else set())
             accounts_in = set(order["src_user"]) | ({seed} if seed_type == "user" else set())
-            cut = not soc.actions_as_of(run, now).empty
-            st.caption(_soc_status(run, hosts_in, accounts_in, isolated, reset, cut), unsafe_allow_html=True)
+            # the tree without the replay (cached as well), counted up to the hops drawn as the title counts: hindsight,
+            # so only in an evaluation
+            without = len(_drawn(root, seed_type, seed, start, hops, now)[0]) if mode == EVALUATION else None
+            st.caption(_soc_status(run, now, hosts_in, accounts_in, start, without), unsafe_allow_html=True)
         # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
         live_chart(tree_fig, key=f"{key}_chart", config=CONFIG, on_click=on_click, reveal=reveal, fresh=fresh,
                    flash={"token": st.session_state.get(pulses, 0), "trace": "picked",
@@ -1292,6 +1281,70 @@ def _root_or_stop():
     return str(root)
 
 
+def choose_start(root, key):
+    """The start when no alert from the queue is followed, for V5 and V6, on one row that wraps on a narrow page: a
+    red team example, or any host or account seen up to the clock, live from day 1 or at one of the replay's alerts
+    on it. Returns (seed_type, seed, t_alert, flagged, show, row) for render_spread, t_alert None for live; None,
+    after saying why, while there is nothing to draw."""
+    con = _con(root)
+    examples = {}
+    if sd.has_labels(con):
+        for s in red_team_seeds(con).itertuples():
+            label = f"Red team host {s.seed}, first labelled step {sd.clock(s.t0)} (evaluation)"
+            examples[label] = ("host", s.seed, int(s.t0))
+    row = st.container(horizontal=True, gap="medium", key=f"{key}_controls")
+    choice = row.selectbox("Start from", ["Custom", *examples], key=f"{key}_start", width=START_PX,
+                           help="Custom: any host or account seen so far. A red team example starts as if an alert "
+                                "had been raised on its host at its first labelled step (evaluation).")
+    if choice != "Custom":
+        seed_type, seed, t_alert = examples[choice]
+        return seed_type, seed, t_alert, "step", None, row
+    seed_type = row.selectbox("Start type", ["host", "user"], key=f"{key}_type", width=130,
+                              format_func={"host": "Host", "user": "Account"}.get)
+    word = "host" if seed_type == "host" else "account"
+    now = clock.ensure()
+    names = _inventory(root, seed_type, now)
+    if names is None:  # no curated edge table: type the name
+        seed = row.text_input(word.capitalize(), key=f"{key}_seed_{seed_type}", width=200).strip()
+    else:
+        # a name typed that is not in the list is kept, so the page can say so; without accept_new_options Enter
+        # drops it and keeps the last choice, as if it had been taken
+        seed = row.selectbox(word.capitalize(), names, index=None, key=f"{key}_seed_{seed_type}", width=200,
+                             accept_new_options=True, disabled=not names, on_change=_take_listed,
+                             args=(f"{key}_seed_{seed_type}", root, seed_type),
+                             placeholder=f"Search {len(names):,} {word}s",
+                             help=f"Every {word} seen in a logon up to the clock. Type part of its name.")
+    show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_custom_show",
+                     help=f"Live: the {word}'s spread from day 1 up to the clock. The other: its spread as it stood "
+                          f"when one of its alerts was raised, from {sd.LOOK_BACK_H} h before the alert.")
+    if names is not None and not names:
+        st.info(f"No logon is known yet at {moment(now)}. Move the clock on to search the {word}s seen by then.")
+        return None
+    if not seed:
+        st.info(f"Choose the {word} to start from.")
+        return None
+    if names is not None:  # without the inventory the name is taken as typed
+        found = _matches(seed, names)
+        if len(found) != 1:
+            seen = f"seen in a logon up to {moment(now)}"
+            st.warning(f"{len(found):,} {word}s {seen} have {seed} in their names. Pick one from the list."
+                       if found else f"No {word} {seen} has {seed} in its name. Check the name and the start type.")
+            return None
+        seed = found[0]
+    if show == LIVE:
+        return seed_type, seed, None, "step", LIVE, row
+    raised = _alerts_on(root, seed_type, seed, now)
+    if raised is None:
+        st.info("The alerts come from the SOC replay, and its inputs are missing: "
+                f"{', '.join(sr.missing_inputs(root))}. See docs/soc-loop.md.")
+        return None
+    if not raised:
+        st.info(f"No alert on {word} {seed} by {moment(now)}.")
+        return None
+    picked = row.selectbox("Alert", list(raised), key=f"{key}_alert_{seed_type}", width=280, format_func=raised.get)
+    return seed_type, seed, picked - sd.ALERT_EVERY + 1, "hour", AT_ALERT, row
+
+
 def render():
     st.header("Spread graph")
     root = _root_or_stop()
@@ -1303,64 +1356,7 @@ def render():
                    f"**{ctx.entity_id}**: it flags {_flagged(int(ctx.time_seconds), 'hour')}.")
         render_from_context(ctx)
         return
-    con = _con(root)
-    examples = {}
-    if sd.has_labels(con):
-        for s in red_team_seeds(con).itertuples():
-            label = f"Red team host {s.seed}, first labelled step {sd.clock(s.t0)} (evaluation)"
-            examples[label] = ("host", s.seed, int(s.t0))
-    # One row for every setting, wrapping when the page is narrow, so the tree starts as high as it can.
-    row = st.container(horizontal=True, gap="medium", key="v5_controls")
-    choice = row.selectbox("Start from", ["Custom", *examples], key="v5_start", width=START_PX,
-                           help="Custom: any host or account seen so far. A red team example starts as if an alert "
-                                "had been raised on its host at its first labelled step (evaluation).")
-    if choice == "Custom":
-        seed_type = row.selectbox("Start type", ["host", "user"], key="v5_type", width=130,
-                                  format_func={"host": "Host", "user": "Account"}.get)
-        word = "host" if seed_type == "host" else "account"
-        now = clock.ensure()
-        names = _inventory(root, seed_type, now)
-        if names is None:  # no curated edge table: type the name
-            seed = row.text_input(word.capitalize(), key=f"v5_seed_{seed_type}", width=200).strip()
-        else:
-            # a name typed that is not in the list is kept, so the page can say so; without accept_new_options Enter
-            # drops it and keeps the last choice, as if it had been taken
-            seed = row.selectbox(word.capitalize(), names, index=None, key=f"v5_seed_{seed_type}", width=200,
-                                 accept_new_options=True, disabled=not names, on_change=_take_listed,
-                                 args=(f"v5_seed_{seed_type}", root, seed_type),
-                                 placeholder=f"Search {len(names):,} {word}s",
-                                 help=f"Every {word} seen in a logon up to the clock. Type part of its name.")
-        show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key="v5_custom_show",
-                         help=f"Live: the {word}'s tree from day 1 up to the clock. The other: its tree as it stood "
-                              f"when one of its alerts was raised, from {sd.LOOK_BACK_H} h before the alert.")
-        if names is not None and not names:
-            st.info(f"No logon is known yet at {moment(now)}. Move the clock on to search the {word}s seen by then.")
-            return
-        if not seed:
-            st.info(f"Choose the {word} to start from.")
-            return
-        if names is not None:  # without the inventory the name is taken as typed
-            found = _matches(seed, names)
-            if len(found) != 1:
-                seen = f"seen in a logon up to {moment(now)}"
-                st.warning(f"{len(found):,} {word}s {seen} have {seed} in their names. Pick one from the list."
-                           if found else f"No {word} {seen} has {seed} in its name. Check the name and the start type.")
-                return
-            seed = found[0]
-        if show == LIVE:
-            render_spread(root, seed_type, seed, None, key="v5_manual", controls=row)
-            return
-        raised = _alerts_on(root, seed_type, seed, now)
-        if raised is None:
-            st.info("The alerts come from the SOC replay, and its inputs are missing: "
-                    f"{', '.join(sr.missing_inputs(root))}. See docs/soc-loop.md.")
-            return
-        if not raised:
-            st.info(f"No alert on {word} {seed} by {moment(now)}.")
-            return
-        picked = row.selectbox("Alert", list(raised), key=f"v5_alert_{seed_type}", width=280, format_func=raised.get)
-        render_spread(root, seed_type, seed, picked - sd.ALERT_EVERY + 1, key="v5_manual", flagged="hour",
-                      controls=row, show=AT_ALERT)
-        return
-    seed_type, seed, t_alert = examples[choice]
-    render_spread(root, seed_type, seed, t_alert, key="v5_manual", controls=row)
+    start = choose_start(root, "v5")
+    if start is not None:
+        seed_type, seed, t_alert, flagged, show, row = start
+        render_spread(root, seed_type, seed, t_alert, key="v5_manual", flagged=flagged, controls=row, show=show)
