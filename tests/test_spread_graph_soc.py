@@ -122,8 +122,10 @@ class V5CustomStartTests(unittest.TestCase):
         self.assertEqual(self._status(on_duty), "SOC (you, on duty): nothing cut off yet.")
         team = self._start(self._open(at(6, 10, 0), soc.AUTO), "host", "C_RT")
         self.assertEqual(self._hosts(team), {"C_T1", "C_T2"})  # C_RT isolated at 04:00: B5 never reached C_W2
+        # C_RT's own alert (with U_RT's, since #12) resets U_RT3 as well, for RT4 an hour before (test_soc_replay)
         self.assertEqual(self._status(team), "SOC (the automatic team): isolated now 🔒 C_RT until day 7 04:00; "
-                                             "earlier, U_RT reset from day 6 04:00 to day 6 05:00.")
+                                             "earlier, U_RT reset from day 6 04:00 to day 6 05:00, "
+                                             "U_RT3 reset from day 6 04:00 to day 6 05:00.")
         # how far the tree would have gone without the cut-offs is hindsight: shown only in an evaluation
         team.radio(key="v5_manual_color").set_value(EVALUATION).run()
         self.assertTrue(self._status(team).endswith(
@@ -132,7 +134,7 @@ class V5CustomStartTests(unittest.TestCase):
         later = self._start(self._open(at(8, 10, 0), soc.AUTO), "host", "C_RT")
         self.assertTrue(self._status(later).startswith(  # the host first, then the accounts, the latest first
             "SOC (the automatic team): nothing in this tree is cut off now; earlier, C_RT isolated from day 6 04:00 "
-            "to day 7 04:00, U_RT3 reset from day 7 07:00 to day 7 08:00, U_RT reset from day 6 04:00 to day 6 05:00"))
+            "to day 7 04:00, U_RT reset from day 6 04:00 to day 6 05:00, U_RT3 reset from day 6 04:00 to day 6 05:00"))
         table = next(d.value for d in team.dataframe if "Host" in d.value.columns).set_index("Host")
         self.assertEqual(table.loc["C_RT", "Isolated until"], "🔒 day 7 04:00")
         # no alert: the start is not called one
