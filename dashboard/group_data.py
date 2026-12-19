@@ -173,7 +173,7 @@ def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame
     hosts the SOC keeps isolated at now (soc_state.in_force_until)."""
     hg = host_group.set_index("host")
     h = reached.copy()
-    h["kind"] = h["host"].map(hg["kind"]).fillna("no_logons")
+    h["kind"] = h["host"].map(hg["kind"]).astype("object").fillna("no_logons")
     h["group_id"] = h["host"].map(hg["group_id"])
     h["group_size"] = h["host"].map(hg["group_size"])
     h["column"] = [g if k == "group" else KIND_COLUMN.get(k, UNGROUPED) for g, k in zip(h["group_id"], h["kind"])]
