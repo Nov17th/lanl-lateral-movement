@@ -45,8 +45,9 @@ the best value.
 | Eradication | After recovery the attacker cannot use that account or host again | Simplification, see Limits |
 | Feedback | From the verdict on, the confirmed logons leave every baseline and training window | Rubinstein et al. 2009 |
 
-Until TV4's host tables are keyed by the source host, host alerts sit on the target host, and their scope is the
-logons to it.
+Host alerts come from the account alerts, as in V3's host tab: a host alerts in an hour when an account that logged on
+from it (`primary_src_comp`) crosses the account threshold, with the highest such score. Their scope is the logons
+from that host.
 
 The hosts reached from a confirmed foothold are not isolated at once: there can be hundreds, and nothing confirms
 them yet. They are what V5's "Check in this order" and V6's machine groups help investigate first.
