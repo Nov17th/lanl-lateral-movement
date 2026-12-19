@@ -57,6 +57,7 @@ HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px whit
 # the dashboard's own for what is selected); in the lists and the line over the tree, a lock before the words, a mark
 # that pops out without filling the cell, and not the tree's box, which in a list would read as a box to tick.
 CUT_COLOR, LOCK = ROOT_COLOR, "🔒"
+ISOLATED, RESET = "Isolated until", "Reset until"  # the lists' columns of the cut-offs
 OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
 TOP_PX, BOTTOM_PX = 30, 34  # the column headers above; the strip's time axis below, its labels and no more
 KEY_PX = 26  # a line above the column headers for what shapes and rings mean: kept when empty, so nothing moves
@@ -766,8 +767,8 @@ def check_table(order, seed_type, seed, start, labelled=None, isolated=None, ale
                                  "src_comp": "From host", "src_user": "Account"})
     table.insert(0, "#", range(1, len(table) + 1))
     if isolated is not None:
-        table.insert(table.columns.get_loc("Host") + 1, "Isolated",
-                     [f"{LOCK} until {moment(isolated[h])}" if h in isolated else "" for h in table["Host"]])
+        table.insert(table.columns.get_loc("Host") + 1, ISOLATED,
+                     [f"{LOCK} {moment(isolated[h])}" if h in isolated else "" for h in table["Host"]])
         if "From host" in table:  # an account's tree: the hosts its logons came from, isolated now too
             table["From host"] = [f"{LOCK} {h}" if h in isolated else h for h in table["From host"]]
     if labelled is not None:  # a mark, not a checkbox: nothing here can be ticked
@@ -801,7 +802,7 @@ def accounts_table(order, reset=None):
     table = table.sort_values(["Last 24 h", "Check first", "Hosts reached", "First used"],
                               ascending=[False, False, False, True]).reset_index(drop=True)
     if reset is not None:  # last, so the counts keep their places
-        table["Reset"] = [f"{LOCK} until {moment(reset[a])}" if a in reset else "" for a in table["Account"]]
+        table[RESET] = [f"{LOCK} {moment(reset[a])}" if a in reset else "" for a in table["Account"]]
     return table
 
 
@@ -854,10 +855,11 @@ def _mark_column(label=None, **kwargs):
 def _name_widths(table):
     """Group, host and account columns, and those of until when the SOC cut one off, as wide as their longest value or
     their name: Streamlit sizes a column from the rows it shows first, so a longer value further down ("Check first"
-    below "◆ Alert") would be cut, and a column still empty would be cut to "until day" once it is not."""
+    below "◆ Alert") would be cut, and a column still empty would be too narrow for the time once a cut-off fills
+    it."""
     return {c: st.column_config.TextColumn(width=int(NAME_CHAR_PX * max([len(c), *table[c].astype(str).str.len()]))
                                            + 24)
-            for c in ("Group", "Host", "From host", "Account", "Isolated", "Reset") if c in table}
+            for c in ("Group", "Host", "From host", "Account", ISOLATED, RESET) if c in table}
 
 
 def _table_px(tree_px):
@@ -868,11 +870,12 @@ def _table_px(tree_px):
     return lambda table: min(len(table), max(MIN_ROWS, min(fit, MAX_ROWS))) * 35 + 38
 
 
-def _soc_status(run, hosts, accounts, isolated, reset, most=3):
+def _soc_status(run, hosts, accounts, isolated, reset, cut=True, most=3):
     """The SOC's line over the tree, at the clock: who decides, which of the tree's hosts (the start and the hosts
-    logons came from included) are isolated and which of its accounts reset, until when, at most `most` of each, and
-    that the tree leaves out the logons the cut-offs blocked. Names after the lock, as in the lists. Two lines high
-    even when it needs one, so the tree below does not move as cut-offs come and go."""
+    logons came from included) are isolated and which of its accounts reset, until when, at most `most` of each, and,
+    once the SOC has `cut` anything off, that the tree leaves out the logons the cut-offs blocked. Names after the
+    lock, as in the lists. Two lines high even when it needs one, so the tree below does not move as cut-offs come
+    and go."""
     who = "you, on duty" if run.mode == soc.MANUAL else "the automatic team"
 
     def listed(words, held, names):
@@ -884,8 +887,8 @@ def _soc_status(run, hosts, accounts, isolated, reset, most=3):
 
     parts = [p for p in (listed("isolated now", isolated, hosts), listed("reset now", reset, accounts)) if p]
     said = "; ".join(parts) if parts else "nothing in this tree is isolated or reset now"
-    return (f"<div style='min-height:2.8rem'><b>SOC ({who}):</b> {said}. The tree leaves out the logons its cut-offs "
-            "blocked.</div>")
+    left_out = " The tree leaves out the logons its cut-offs blocked." if cut else ""
+    return f"<div style='min-height:2.8rem'><b>SOC ({who}):</b> {said}.{left_out}</div>"
 
 
 def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None, clock_now=None):
@@ -1045,7 +1048,8 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
         if run is not None:  # whenever the replay runs, so the tree does not move as cut-offs come and go
             hosts_in = set(order["host"]) | set(order["src_comp"]) | ({seed} if seed_type == "host" else set())
             accounts_in = set(order["src_user"]) | ({seed} if seed_type == "user" else set())
-            st.caption(_soc_status(run, hosts_in, accounts_in, isolated, reset), unsafe_allow_html=True)
+            cut = not soc.actions_as_of(run, now).empty
+            st.caption(_soc_status(run, hosts_in, accounts_in, isolated, reset, cut), unsafe_allow_html=True)
         # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
         live_chart(tree_fig, key=f"{key}_chart", config=CONFIG, on_click=on_click, reveal=reveal, fresh=fresh,
                    flash={"token": st.session_state.get(pulses, 0), "trace": "picked",
@@ -1234,6 +1238,15 @@ def _inventory(root, seed_type, now):
     return lanl_data.entities(Path(root), seed_type, int(now))
 
 
+def _matches(seed, names):
+    """The inventory's names that a name typed in the custom start's search stands for: itself, case aside, or else
+    every name holding it, as the search's list shows them. Enter takes the text as typed, not the list's first."""
+    if seed in names:
+        return [seed]
+    typed = seed.strip().lower()
+    return [n for n in names if n.lower() == typed] or [n for n in names if typed in n.lower()]
+
+
 def _root_or_stop():
     root = sd.data_root()
     if root is None:
@@ -1277,15 +1290,29 @@ def render():
         if names is None:  # no curated edge table: type the name
             seed = row.text_input(word.capitalize(), key=f"v5_seed_{seed_type}", width=200).strip()
         else:
+            # a name typed that is not in the list is kept, so the page can say so; without accept_new_options Enter
+            # drops it and keeps the last choice, as if it had been taken
             seed = row.selectbox(word.capitalize(), names, index=None, key=f"v5_seed_{seed_type}", width=200,
+                                 accept_new_options=True, disabled=not names,
                                  placeholder=f"Search {len(names):,} {word}s",
                                  help=f"Every {word} seen in a logon up to the clock. Type part of its name.")
         show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key="v5_custom_show",
                          help=f"Live: the {word}'s tree from day 1 up to the clock. The other: its tree as it stood "
                               f"when one of its alerts was raised, from {sd.LOOK_BACK_H} h before the alert.")
+        if names is not None and not names:
+            st.info(f"No logon is known yet at {moment(now)}. Move the clock on to search the {word}s seen by then.")
+            return
         if not seed:
             st.info(f"Choose the {word} to start from.")
             return
+        if names is not None:  # without the inventory the name is taken as typed
+            found = _matches(seed, names)
+            if len(found) != 1:
+                seen = f"seen in a logon up to {moment(now)}"
+                st.warning(f"{len(found):,} {word}s {seen} have {seed} in their names. Pick one from the list."
+                           if found else f"No {word} {seen} has {seed} in its name. Check the name and the start type.")
+                return
+            seed = found[0]
         if show == LIVE:
             render_spread(root, seed_type, seed, None, key="v5_manual", controls=row)
             return

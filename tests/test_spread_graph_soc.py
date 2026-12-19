@@ -20,7 +20,8 @@ from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard import spread_data as sd
 from dashboard.views.spread_graph import (CUT_BAR_Y, HALO, NAME_CHAR_PX, ROOT_PX, SIZE, _cut_name_place, _name_widths,
-                                          _soc_status, accounts_table, build_figure, check_table)
+                                          _soc_status, _matches, accounts_table, build_figure,
+                                          check_table)
 from tests.test_soc_replay import LOGONS, RED_TEAM, at, score_tables
 from tests.test_spread_graph import LATER, H, layout, toy_nodes
 
@@ -115,14 +116,14 @@ class V5CustomStartTests(unittest.TestCase):
         on_duty = self._start(self._open(at(6, 10, 0)), "host", "C_RT")
         self.assertEqual(self._hosts(on_duty), {"C_T1", "C_T2", "C_W2"})  # nothing decided: nothing blocked
         self.assertIn("The data begins on day 1", self._notes(on_duty))
-        self.assertEqual(self._status(on_duty), "SOC (you, on duty): nothing in this tree is isolated or reset now. "
-                                                "The tree leaves out the logons its cut-offs blocked.")
+        # nothing cut off yet: nothing left out to say
+        self.assertEqual(self._status(on_duty), "SOC (you, on duty): nothing in this tree is isolated or reset now.")
         team = self._start(self._open(at(6, 10, 0), soc.AUTO), "host", "C_RT")
         self.assertEqual(self._hosts(team), {"C_T1", "C_T2"})  # C_RT isolated at 04:00: B5 never reached C_W2
         self.assertTrue(self._status(team).startswith(
             "SOC (the automatic team): isolated now 🔒 C_RT until day 7 04:00."))
         table = next(d.value for d in team.dataframe if "Host" in d.value.columns).set_index("Host")
-        self.assertEqual(table.loc["C_RT", "Isolated"], "🔒 until day 7 04:00")
+        self.assertEqual(table.loc["C_RT", "Isolated until"], "🔒 day 7 04:00")
         # no alert: the start is not called one
         self.assertEqual(tuple(table.loc["C_RT", ["Group", "Why"]]),
                          ("◆ Start", "the tree starts here, when the data begins"))
@@ -135,6 +136,21 @@ class V5CustomStartTests(unittest.TestCase):
             self.assertEqual((alert.options, alert.value), ([f"raised day 6 03:00, {status}"], at(6, 3, 0)))
             self.assertEqual(self._hosts(page, "U_RT"), {"C_T1"})  # the tree as at 03:00: RT1 only
             self.assertIn("keeps the moment the alert was raised", self._notes(page))
+
+    def test_a_typed_name_stands_for_the_names_it_matches(self):
+        # AppTest can only pick a listed name, so what is typed and taken with Enter is tested on its own
+        hosts = ["C_W1", "C_W2", "C_X10"]
+        self.assertEqual(_matches("C_W1", hosts), ["C_W1"])
+        self.assertEqual(_matches(" c_w1", hosts), ["C_W1"])  # Enter takes "Add: c_w1" over C_W1
+        self.assertEqual(_matches("10", hosts), ["C_X10"])  # the one name holding it
+        self.assertEqual(_matches("W", hosts), ["C_W1", "C_W2"])  # more than one: to pick from the list
+        self.assertEqual(_matches("C_NONE", hosts), [])
+
+    def test_before_any_logon_the_clock_is_to_move_on(self):
+        page = self._open(at(1, 0, 0))  # the clock at day 1 00:00 knows no logon
+        self.assertTrue(page.selectbox(key="v5_seed_host").disabled)
+        self.assertEqual(page.info[0].value, "No logon is known yet at day 1 00:00. Move the clock on to search the "
+                                             "hosts seen by then.")
 
     def test_no_alert_to_choose(self):
         page = self._start(self._open(at(6, 10, 0)), "user", "U_X", "When the alert was raised")
@@ -168,11 +184,12 @@ class V5SocPartsTests(unittest.TestCase):
     def test_isolated_and_reset_columns_appear_with_the_soc_only(self):
         order = sd.check_order(toy_nodes(), LATER)
         table = check_table(order, "host", "S", 10 * 3600, isolated={"R": 2 * 86400})
-        self.assertEqual(list(table.columns[:4]), ["#", "Group", "Host", "Isolated"])
-        self.assertEqual(table.set_index("Host").loc["R", "Isolated"], "🔒 until end of day 2")
-        self.assertNotIn("Isolated", check_table(order, "host", "S", 10 * 3600).columns)
+        self.assertEqual(list(table.columns[:4]), ["#", "Group", "Host", "Isolated until"])
+        self.assertEqual(table.set_index("Host").loc["R", "Isolated until"], "🔒 end of day 2")
+        self.assertNotIn("Isolated until", check_table(order, "host", "S", 10 * 3600).columns)
         accounts = accounts_table(order, reset={"u3": 2 * 86400}).set_index("Account")
-        self.assertEqual((accounts.columns[-1], accounts.loc["u3", "Reset"]), ("Reset", "🔒 until end of day 2"))
+        self.assertEqual((accounts.columns[-1], accounts.loc["u3", "Reset until"]),
+                         ("Reset until", "🔒 end of day 2"))
 
     def test_an_isolated_host_can_no_longer_spread(self):
         nodes = pd.DataFrame({"host": ["A", "B", "C"], "t_reached": [10 * H] * 3})
@@ -236,6 +253,7 @@ class V5SocPartsTests(unittest.TestCase):
                                                  {"U_SYN_01": 86400 + 3 * H}))
         self.assertEqual(line, "SOC (the automatic team): isolated now 🔒 C_SYN_02 until end of day 2; reset now "
                                "🔒 U_SYN_01 until day 2 03:00. The tree leaves out the logons its cut-offs blocked.")
+        self.assertNotIn("leaves out", _soc_status(run, {"C_X"}, set(), {}, {}, cut=False))  # nothing cut off yet
         many = {f"C{i}": 2 * 86400 for i in range(5)}
         line = re.sub("<[^>]+>", "", _soc_status(run, set(many), set(), many, {}))
         self.assertIn("C2 until end of day 2 and 2 more.", line)
@@ -243,14 +261,15 @@ class V5SocPartsTests(unittest.TestCase):
     def test_the_lists_lock_what_is_cut_off_and_fit_it(self):
         order = sd.check_order(toy_nodes(), LATER)
         table = check_table(order, "host", "S", 10 * H, isolated={"R": 2 * 86400}).set_index("Host")
-        self.assertEqual(list(table["Isolated"]), ["", "🔒 until end of day 2"] + [""] * 17)  # the start, then R
+        self.assertEqual(list(table["Isolated until"]), ["", "🔒 end of day 2"] + [""] * 17)  # the start, then R
         # an account's tree: the hosts its logons came from, isolated now, are locked where they are named
         by_account = check_table(order, "user", "S", 10 * H, isolated={"R": 2 * 86400}).set_index("Host")
         self.assertEqual(by_account.loc[["X", "Y", "R"], "From host"].tolist(), ["🔒 R", "🔒 R", "S"])
         widths = _name_widths(check_table(order, "host", "S", 10 * H, isolated={}))
-        self.assertEqual(widths["Isolated"]["width"], int(NAME_CHAR_PX * len("Isolated")) + 24)  # not "until day"
-        self.assertEqual(_name_widths(table.reset_index())["Isolated"]["width"],
-                         int(NAME_CHAR_PX * len("🔒 until end of day 2")) + 24)
+        # as wide as its name while empty, so a time to come is not cut; then as its longest time
+        self.assertEqual(widths["Isolated until"]["width"], int(NAME_CHAR_PX * len("Isolated until")) + 24)
+        self.assertEqual(_name_widths(table.reset_index())["Isolated until"]["width"],
+                         int(NAME_CHAR_PX * len("🔒 end of day 2")) + 24)
 
 if __name__ == "__main__":
     unittest.main()

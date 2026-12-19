@@ -31,7 +31,7 @@ class DashboardShellTests(unittest.TestCase):
 
     def test_soc_mode_switch(self):
         app = AppTest.from_file(APP, default_timeout=30).run()
-        self.assertEqual(sr.mode(app.session_state), soc.MANUAL)  # on duty by default
+        self.assertEqual(app.radio(key="soc_mode_switch").value, soc.MANUAL)  # on duty by default
         app.radio(key="soc_mode_switch").set_value(soc.AUTO).run()
         self.assertEqual(app.session_state[sr.MODE_KEY], soc.AUTO)
         app.radio(key="dashboard_view").set_value("V5").run()
