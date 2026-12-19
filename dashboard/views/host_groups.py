@@ -7,9 +7,11 @@ shared servers and ungrouped hosts in gray, number = hosts reached, amber dot = 
 logon); the groups to isolate, in order; the details and the red team evaluation in expanders.
 The spread is the team's tree (analysis/spread.py, as in V5), as known at the dashboard's clock; the groups are the
 map of the clock's day, built from the 14 days before it (see dashboard/group_data.py). Once the closed-loop SOC
-replay runs (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, a line over the matrix says what the SOC has
-isolated or reset, and a box marks the cells and a column counts the groups' hosts it keeps isolated.
-Entry points: render() as a page; render_from_context(st.session_state["investigation_context"]) from V3.
+replay runs (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, a line over the matrix names the
+spread's cut-offs, those in force and those lifted, from when to when (V5's words, spread_data.soc_words), and a box
+marks the cells and a column counts the groups' hosts it keeps isolated.
+Entry points: render() as a page, with V5's start (spread_graph.choose_start, under keys of its own) when no alert
+from the queue is followed; render_from_context(st.session_state["investigation_context"]) from V3.
 """
 from __future__ import annotations
 
@@ -24,11 +26,12 @@ from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.clock import moment
 from dashboard.group_data import (MAP_DAYS, SERVERS, UNGROUPED, GroupStore, Spread, clock, evidence,
-                                  missing_inputs)
-from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, held_until, mark, n_of, soc_line
+                                  missing_inputs, tree_start)
+from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, mark, n_of, soc_line
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
-from dashboard.spread_data import LAST_DAY, data_root, raised_at, start_of
+from dashboard.spread_data import data_root, raised_at, soc_words
 from dashboard.style import AMBER, style_figure
+from dashboard.views.spread_graph import choose_start
 
 # Hosts reached per cell, in 4 ordered bins. Ordinal ramps (dataviz reference palette, validated with --ordinal; the
 # lightest step clears 2:1 on white): blue for machine groups, gray for shared servers and ungrouped hosts, which are
@@ -66,8 +69,8 @@ def _soc_run(out: str, soc_key) -> soc.SocRun | None:
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
-def _spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, now: int, soc_key=None) -> Spread:
-    evts = _events(root, out, seed_type, seed, start_of(t_alert))
+def _spread(root: str, out: str, seed_type: str, seed: str, t_alert: int | None, now: int, soc_key=None) -> Spread:
+    evts = _events(root, out, seed_type, seed, tree_start(t_alert))
     return _store(root, out).spread(seed_type, seed, t_alert, now, evts=evts, run=_soc_run(out, soc_key))
 
 
@@ -289,30 +292,37 @@ def _evidence_text(ev: pd.DataFrame, n_groups_now: int) -> str | None:
                     "reached hosts and new processes."))
 
 
-def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, key: str = "v6",
-                  note: str | None = None) -> None:
+def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int | None, key: str = "v6",
+                  note: str | None = None, controls=None, show: str | None = None) -> None:
     """The view for an alert on seed (a host or an account) at t_alert, as known at the dashboard's clock. The alert
-    exists once its hour is scored (raised_at); the tree starts LOOK_BACK_H before the alert. note: where the alert
-    comes from, shown next to the time choice."""
+    exists once its hour is scored (raised_at); the tree starts LOOK_BACK_H before the alert. With t_alert None there
+    is no alert, as V5's live start: the tree starts at the first second of the data and is shown live. note: where
+    the alert comes from, shown over the view. controls: the row that already holds how the start was chosen
+    (spread_graph.choose_start), for the time choice; show fixes Live or When the alert was raised, None lets the
+    user choose, as in V5's render_spread."""
     who = seed if seed_type == "host" else f"account {seed}"
     clock_now = sim_clock.ensure()
-    raised = raised_at(t_alert)
+    if t_alert is None:
+        raised, show = 0, LIVE   # no alert to wait for: the spread from day 1, live
+    else:
+        raised = raised_at(t_alert)
     if clock_now < raised:
-        st.info(f"No alert on {who} yet at {moment(clock_now)}. It is raised at {moment(raised)}, once the hour it "
-                "flags has been scored, so there is no spread to show until then.")
+        st.info(f"No alert on {who} yet at {moment(clock_now)}. It is raised at {moment(raised)}, once its hour has "
+                "been scored, so there is no spread to show until then.")
         st.button("Set the clock to the alert", on_click=sim_clock.set_to, args=(raised,), key=f"{key}_goto")
         return
-    c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
-    show = c2.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
-                    help="Live follows the clock. The other keeps the moment the alert was raised.")
+    if show is None:
+        row = controls if controls is not None else st.container(horizontal=True, gap="medium", key=f"{key}_row")
+        show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
+                         help="Live follows the clock. The other keeps the moment the alert was raised.")
     now = clock_now if show == LIVE else raised
     store = _store(root, out)
     soc_key = _soc_key(out)
     run = _soc_run(out, soc_key)
-    sp = _spread(root, out, seed_type, seed, int(t_alert), int(now), soc_key)
-    c1.caption((f"{note} · " if note else "")
-               + f"Spread from {clock(sp.t0)} ({LOOK_BACK_H:g} h before the alert) to {moment(now)}, the same tree "
-                 f"as V5. {map_note(sp)}")
+    sp = _spread(root, out, seed_type, seed, None if t_alert is None else int(t_alert), int(now), soc_key)
+    since = "the first second of the data" if t_alert is None else f"{LOOK_BACK_H:g} h before the alert"
+    st.caption((f"{note} · " if note else "")
+               + f"Spread from {clock(sp.t0)} ({since}) to {moment(now)}, the same tree as V5. {map_note(sp)}")
     by = "from this host" if seed_type == "host" else "by this account"
     if sp.hosts.empty:
         if run is not None:
@@ -353,7 +363,8 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
     with st.expander("How this view is built"):
         st.markdown(
             f"- **Spread:** the team's tree (`analysis/spread.py`, the one V5 draws). Hop 1 is every remote logon "
-            f"{by}, from {LOOK_BACK_H:g} h before the alert; later hops follow only an account's first remote logon "
+            f"{by}, from {LOOK_BACK_H:g} h before the alert, or from day 1 when started live without an alert; "
+            "later hops follow only an account's first remote logon "
             f"to a host (a new edge), within {WINDOW_H:g} h after the source host was reached; each host counts once, "
             "at its earliest time. Only logons up to the clock are used.\n"
             f"- **Machine groups:** guessed from which accounts use which hosts, rebuilt each day at 00:00 from the "
@@ -368,8 +379,10 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
             "the groups in order of first contact, then shared servers and ungrouped hosts. Hover a cell for its "
             "hosts.\n"
             "- **SOC:** once the SOC replay runs (`docs/soc-loop.md`), the spread leaves out the logons its cut-offs "
-            "blocked, as V5's tree does: in the replay's world they never happened. A box marks the cells with hosts "
-            "the SOC keeps isolated at the clock, and the table counts them per group.")
+            "blocked, as V5's tree does: in the replay's world they never happened. The line over the matrix names "
+            "the cut-offs of the spread's hosts and accounts since the spread's start, those in force first, then "
+            "the lifted ones, from when to when, in V5's words. A box marks the cells with hosts the SOC keeps "
+            "isolated at the clock, and the table counts them per group.")
     with st.expander("Table view of the matrix"):
         st.dataframe(sp.matrix.assign(first_reached=sp.matrix["first_t"].map(clock)).drop(columns=["first_t"]),
                      hide_index=True, width="stretch")
@@ -383,19 +396,21 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
 
 
 def soc_status(run: soc.SocRun, sp: Spread, now: int) -> str:
-    """The SOC's line over the matrix, in V5's words: which of the spread's hosts (the start and the hosts its logons
-    came from included) the SOC keeps isolated and which of its accounts reset, at the clock, until when."""
+    """The SOC's line over the matrix, V5's (spread_data.soc_words): the cut-offs of the spread's hosts (the start
+    and the hosts its logons came from included) and accounts since the spread's start, those in force with until
+    when, then the lifted ones, from when to when."""
     h = sp.hosts
     hosts = set(h["host"]) | set(h["via_host"]) | ({sp.seed} if sp.seed_type == "host" else set())
     accounts = set(sp.accounts) | ({sp.seed} if sp.seed_type != "host" else set())
-    parts = [held_until("isolated now", soc.in_force_until(run, now, soc.ISOLATE_HOST), hosts),
-             held_until("reset now", soc.in_force_until(run, now, soc.RESET_ACCOUNT), accounts)]
-    said = "; ".join(p for p in parts if p) or "nothing in this spread is isolated or reset now"
-    return soc_line(run.mode == soc.MANUAL, said, "The spread leaves out the logons its cut-offs blocked.")
+    said, after = soc_words(run, now, hosts, accounts, sp.t0, noun="spread")
+    return soc_line(run.mode == soc.MANUAL, said, after)
 
 
-def flagged(t_alert: int) -> str:
-    """What an alert from the queue points at, in V5's words: the hour that holds t_alert."""
+def flagged(t_alert: int, what: str = "hour") -> str:
+    """What an alert points at, in V5's words: the hour that holds t_alert (an alert from the queue or the replay),
+    or one step (what='step', a red team example)."""
+    if what == "step":
+        return f"the step at {clock(t_alert)}"
     return f"the hour from {clock(t_alert)} to {clock(int(t_alert) + 3600)}"
 
 
@@ -434,18 +449,14 @@ def render() -> None:
         render_from_context(ctx, note=f"Alert from the alert queue on {kind} **{ctx.entity_id}**: it flags "
                                       f"{flagged(int(ctx.time_seconds))}")
         return
-    # V5's custom start, on one row that wraps when the page is narrow
-    row = st.container(horizontal=True, gap="medium", key="v6_controls")
-    seed_type = row.selectbox("Start type", ["host", "user"], key="v6_type", width=130,
-                              format_func={"host": "Host", "user": "Account"}.get)
-    seed = row.text_input("Host or account", value="C17693", key="v6_seed", width=200,
-                          help="Default: the red team's main source host, as an example. In use, the alert comes "
-                               "from the alert queue (V3).").strip()
-    day = row.number_input("Alert day", 1, LAST_DAY, value=2, key="v6_day", width=130)
-    hour = row.number_input("Alert hour", 0, 23, value=17, key="v6_hour", width=130)
-    if not seed:
-        st.info("Enter a host or account.")
+    # V5's start, under V6's own keys: a red team example, or any host or account seen so far, live from day 1
+    # (t_alert None) or at one of the replay's alerts on it
+    start = choose_start(roots[1], "v6")
+    if start is None:
         return
-    t_alert = (int(day) - 1) * 86400 + int(hour) * 3600 + 1
-    render_spread(*roots, seed_type, seed, t_alert, key="v6_manual",
-                  note=f"Alert set by hand: it flags {flagged(t_alert)}")
+    seed_type, seed, t_alert, what, show, row = start
+    who = seed if seed_type == "host" else f"account {seed}"
+    note = (None if t_alert is None else
+            f"{'Red team example (evaluation)' if what == 'step' else 'Alert'} on {who}: it flags "
+            f"{flagged(t_alert, what)}")
+    render_spread(*roots, seed_type, seed, t_alert, key="v6_manual", note=note, controls=row, show=show)

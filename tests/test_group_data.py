@@ -113,6 +113,12 @@ class GroupDataTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))     # an empty folder
 
+    def test_without_an_alert_the_tree_starts_on_day_1(self):
+        # V5's live start, which V6 shares: no alert, so nothing to look back from
+        sp = self.store.spread("host", "S", None, RAISED)
+        assert sp.t0 == 1 and "X" in set(sp.hosts["host"])             # S -> X at T0 + 500, before the look-back
+        assert "X" not in set(self.store.spread("host", "S", T_ALERT, RAISED).hosts["host"])
+
     def test_missing_inputs_listed(self):
         assert set(missing_inputs(self.tmp, self.tmp)) == {str(self.tmp / p) for p in (
             "curated/tv6/b4_rolling/host_group_by_day.parquet", "curated/tv6/b4_rolling/b4_rolling_summary.json",

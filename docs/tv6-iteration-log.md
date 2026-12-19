@@ -757,3 +757,63 @@ Change ledger
 - For the app: V6 now needs `curated/tv6/b4_rolling/` in its data folder. Build it with
   `analysis/machine_groups_rolling.py` (~4 min, after `analysis/machine_groups.py`); until then V6 names what is
   missing.
+
+## 19. V6 on V5's start and SOC line; busy hosts last in the process tab (20/12)
+
+Asked by the leader after the merge of #11, so that V3, V5 and V6 look alike in the slides' screenshots. Main
+(`ff2b4b1`) has V5's start as `choose_start(root, key)` (`dashboard/views/spread_graph.py`) and its SOC line as
+`spread_data.soc_words`.
+
+What changes in V6:
+- **The start, when no alert from the queue is followed:** `choose_start(LANL_OUT, "v6")` replaces the "Host or
+  account" box and the "Alert day" / "Alert hour" boxes. The analyst picks a red team example (evaluation) or any
+  host or account seen in a logon up to the clock. They see it live from day 1, or as it stood at one of the replay's
+  alerts on it. Live has no alert (`t_alert` None): the tree starts at the first second of the data and
+  follows the clock, as in V5. `GroupStore.spread` and `render_spread` take `t_alert` None for it, through the new
+  `group_data.tree_start()`. The caption says "Spread from day 1 00:00 (the first second of the data)". The Show
+  choice sits in V5's row, once: when the start fixes it, V6 draws no second one.
+- **The SOC line:** `soc_status` now returns `soc_words(run, now, hosts, accounts, sp.t0, noun="spread")` in
+  `soc_line`. It names the cut-offs of the spread's hosts and accounts since the spread's start: those in force with
+  their end time, then the lifted ones with their start and end times. It replaces "The spread leaves out the logons
+  its cut-offs blocked". "How this view is built" still says that the spread leaves out the logons the cut-offs
+  blocked. Before, the line named only what was cut off at the clock.
+
+What changes in the process tab (the leader left this one to us). Opened for an account, the tab ranked the
+account's hosts by its logons followed by a new process. On a shared server, almost every logon is followed by
+some new process, so the servers came first. U748@DOM1 over days 1 to 4 opened on C528 (424,499 logons from all
+accounts in 3.5 days, ~842 per 10 min). Just below, the tab then said that a new process there cannot be tied to one
+logon. Now a host with more than `BUSY_LOGONS` = 20 remote logons per 10 min on average in the period, from all
+accounts, comes last.
+- **Why 20:** it is the number the tab already used for "cannot be tied to one logon": a logon every 30 s. It comes
+  from that reasoning, not from the labels. On the data it falls in a wide gap: U748@DOM1's 10 shared servers take
+  370-960 per 10 min, its other hosts 0-4.
+- **Where:** `ProcessStore.user_destinations` returns `logons_per_10min` and `busy` and sorts busy hosts last. So a
+  V3 alert on an account (`resolve_context`) also opens a host that is not busy first. The caption names how many
+  hosts went last and why.
+- Result: U748@DOM1, days 1 to 4 at day 4 12:00, now opens on C721 (146 logons into it from all accounts), with the
+  10 servers at the end of the list of 64 hosts.
+
+Change ledger
+- `dashboard/group_data.py`: `tree_start()`; `GroupStore.spread` takes `t_alert` None; docstrings.
+- `dashboard/views/host_groups.py`: `render()` uses `choose_start`; `render_spread` takes `t_alert` None, `controls`
+  and `show`; `_spread` uses `tree_start`; `soc_status` uses `soc_words`; `flagged()` also words a step; the "How this
+  view is built" bullets and the docstring.
+- `dashboard/page_text.py`: `held_until` removed (V6 was its only user); `soc_line`'s docstring.
+- `dashboard/process_data.py`: `BUSY_LOGONS`; `user_destinations` counts every account's logons into each host
+  and ranks busy hosts last; `resolve_context`'s docstring.
+- `dashboard/views/process_tab.py`: the busy-host note uses `BUSY_LOGONS`; the captions and the host picker's help
+  say that busy hosts come last.
+- Tests: `tests/test_host_groups_soc.py`: the SOC line test follows the new words (in force, lifted since the
+  start, lifted before it, outside the spread, nothing yet). There are two new page tests: V5's start live from
+  day 1, and at an alert when the replay has none. `tests/test_group_data.py`: the tree without an alert starts on
+  day 1. `tests/test_process_data.py`: a busy host comes last, also for a V3 account alert, and is back on top over a
+  longer period where it is not busy.
+- Not changed: the tree, the groups, the new-process flags, every table in `curated/tv6/` and every number in
+  `reports/tv6/`.
+- Verified by running: 311 tests, 1 failure. The failure is
+  `test_spread_graph_soc...test_live_shows_everything_since_day_1_less_what_the_soc_blocked`, already failing on
+  main `ff2b4b1` before these changes: V5's test meets the SOC host queue of #12. Real data in Streamlit's AppTest,
+  no exception. C17693 live at day 9 12:00 reaches 78 hosts in 21 groups (1.2 s); at its alert raised day 9 10:00, 14
+  hosts; the red team example works. With the automatic team at day 9 12:00, the line reads "nothing in this spread is
+  cut off now; earlier, C17693 isolated from day 4 10:00 to day 5 10:00, U620@DOM1 reset from day 7 12:00 to day 7
+  13:00, ... and 3 more". The process tab for U748@DOM1 is as above.

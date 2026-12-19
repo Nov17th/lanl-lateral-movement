@@ -27,7 +27,7 @@ from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.clock import moment
 from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, mark, n_of, soc_line
-from dashboard.process_data import (CATEGORY_LABELS, DAY, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
+from dashboard.process_data import (BUSY_LOGONS, CATEGORY_LABELS, DAY, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
                                     ProcessStore, at, cut_offs, day_of, missing_inputs, relative_clock,
                                     resolve_context, tv6_root)
 from dashboard.spread_data import data_root, raised_at, start_of
@@ -282,7 +282,7 @@ def render_for_entity(entity_type: str, entity_id: str, start_day: int, end_day:
     """Inside V4: the profile's entity over V4's days (inclusive relative days), cut at the clock. entity_type and
     entity_id as in InvestigationContext. A host shows that host. A user is an account, not a host: the tab shows the
     hosts it logged on to remotely in those days, the one where most of its logons were followed by a new process
-    first, the others in a host picker."""
+    first and busy shared servers last (process_data.user_destinations), the others in a host picker."""
     if entity_type == "host":
         render_process_tab(entity_id, start_day, end_day, key=key, now=now)
     elif entity_type == "user":
@@ -315,9 +315,13 @@ def render_process_tab(host: str | None, start_day: int, end_day: int, focus_tim
                     "host to show.")
             return
         host, host_options, scope = None, hosts["dst_comp"].tolist(), account
+        n_busy = int(hosts["busy"].sum())
+        busy = (f" {n_of(n_busy, 'host')} that took more than {BUSY_LOGONS} logons per {WINDOW_S // 60} min from all "
+                f"accounts {'comes' if n_busy == 1 else 'come'} last: shared servers, where a new process cannot be "
+                "tied to one logon." if n_busy else "")
         st.caption(f"Account {account} logged on remotely to {n_of(len(host_options), 'host')} from {at(t_lo)} to "
                    f"{moment(t_hi)}; the host where most of its logons were followed by a new process is listed "
-                   "first.")
+                   f"first.{busy}")
     _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, None, scope, account)
 
 
@@ -334,7 +338,9 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
             st.info("No destination hosts to show for this selection.")
             return
         host = st.selectbox("Host", options, key=f"{key}_host_{scope}" if scope else f"{key}_host",
-                            help="Most logons followed by a new process first." if host_options else None)
+                            help=f"Most logons followed by a new process first; hosts with more than {BUSY_LOGONS} "
+                                 f"logons per {WINDOW_S // 60} min from all accounts (shared servers) last."
+                            if host_options else None)
     controls = controls if controls is not None else st.container()   # host first, then the time range
     out, soc_key = _soc()
     run = _run(out, soc_key)
@@ -368,7 +374,7 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
         if hidden:
             notes.append(f"{hidden} more widespread or warm-up processes are not drawn; the table lists all.")
         busy = a.new_starts["n_logons_before"].median()
-        if busy > 20:
+        if busy > BUSY_LOGONS:
             notes.append(f"This host receives many logons (median {busy:,.0f} in the 10 min before a new process), "
                          "so a new process cannot be tied to one logon.")
         if notes:
@@ -417,7 +423,8 @@ def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
     t_lo = start_of(t_alert)
     lead = (f"Alert on account {ctx.entity_id}, day {day} hour {hour}: it logged on to "
             f"{n_of(len(options), 'host')} that hour, listed with the one where most logons were followed by a new "
-            "process first. " if ctx.entity_type == "user" else "")
+            f"process first and shared servers (more than {BUSY_LOGONS} logons per {WINDOW_S // 60} min from all "
+            "accounts) last. " if ctx.entity_type == "user" else "")
     st.caption(f"{lead}From {at(t_lo)} ({LOOK_BACK_H:g} h before the alert, where the spread in V5 and V6 starts) "
                f"to {moment(now)}.")
     _render_period(root, host if len(options) == 1 else None, t_lo, now, now, t_alert, options, key, c2,
