@@ -685,6 +685,13 @@ def _start_cuts(run, seed_type, seed, start, now):
     return tuple(zip(a["start_at"].astype(int), a["end_at"].astype(int)))
 
 
+@st.cache_resource(show_spinner=False, max_entries=8)  # shared, never changed, as _events
+def _events_in_run(root, seed_type, seed, start, soc_key):
+    """_events less the logons the session's SOC replay blocked. That does not depend on the clock, so it is worked
+    out once per replay, not at each step."""
+    return sd.without_blocked(_events(root, seed_type, seed, start), _soc_run(root, soc_key))
+
+
 @st.cache_data(show_spinner=False, max_entries=64)
 def _drawn(root, seed_type, seed, start, hops, now, soc_key=None):
     """The hosts up to `hops` known at `now`, how many lie further out, every host reached, when the last was and
@@ -692,7 +699,7 @@ def _drawn(root, seed_type, seed, start, hops, now, soc_key=None):
     block. Cached: the chart and the lists below it use the same tree, and each step of the clock would otherwise
     build it twice."""
     run = _soc_run(root, soc_key)
-    nodes = sd.tree_at(sd.without_blocked(_events(root, seed_type, seed, start), run), seed_type, seed, start, now)
+    nodes = sd.tree_at(_events_in_run(root, seed_type, seed, start, soc_key), seed_type, seed, start, now)
     drawn = nodes[nodes["hop"] <= hops].reset_index(drop=True)
     last = int(nodes["t_reached"].max()) if len(nodes) else None
     still = bool(sd.can_spread(nodes, now, _cut_offs(run, now)[0]).any())
