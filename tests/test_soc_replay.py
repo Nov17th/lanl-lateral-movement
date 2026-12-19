@@ -3,9 +3,9 @@ python -m unittest tests.test_soc_replay
 
 Red team account U_RT steps from source host C_RT on day 6 (RT1), U_RT2 from C_RT later that day (RT2), and U_RT
 again on day 8 (RT3). The account alert on RT1's hour is confirmed an hour later: U_RT is reset for an hour and C_RT
-isolated for a day, so RT2 and RT3 never happen. U_RT3 stepped from C_RT an hour before RT1 (RT4) and is alerted on
-day 7: it is reset, but C_RT, cleaned since, is not isolated again. Background accounts and hosts score the same
-every day; days 1-3 are the warm-up, with no alert.
+isolated for a day, so RT2 and RT3 never happen. C_RT alerts with U_RT, as the host it logged on from: its scope
+finds that U_RT3 stepped from C_RT an hour before RT1 (RT4), so U_RT3 is reset too, and its own alert on day 7 cuts
+nothing off again. Background accounts and hosts score the same every day; days 1-3 are the warm-up, with no alert.
 """
 import tempfile
 import unittest
@@ -42,24 +42,20 @@ BLOCKED = {0: False, 1: True, 2: True, 3: True, 4: False, 5: True, 6: True, 7: F
 
 
 def score_tables():
-    """Per day: account U_BG1 5, U_BG2 3, U_BG3 2 and host C_W1 5, C_W2 3 at 10:00. With budget 1 a day the
-    threshold is 5, with 2 it is 3. U_RT and C_RT score 9 in the hours of their logons."""
-    ud, uh, hd, hh = [], [], [], []
+    """Per day at 10:00: account U_BG1 5 from C_W1, U_BG2 3 from C_W2, U_BG3 2 from C_W1, so host C_W1 scores 5 and
+    C_W2 3. With budget 1 a day the threshold is 5, with 2 it is 3. U_RT, U_RT2 and U_RT3 score 9 in the hours of
+    their logons, and their source host with them."""
+    ud, uh = [], []
     for d in range(1, 13):
-        for user, s in (("U_BG1", 5.0), ("U_BG2", 3.0), ("U_BG3", 2.0)):
+        for user, src, s in (("U_BG1", "C_W1", 5.0), ("U_BG2", "C_W2", 3.0), ("U_BG3", "C_W1", 2.0)):
             ud.append((user, d, s))
-            uh.append((user, d, 10, s))
-        for host, s in (("C_W1", 5.0), ("C_W2", 3.0)):
-            hd.append((host, d, s))
-            hh.append((host, d, 10, s))
-    ud += [("U_RT", 6, 9.0), ("U_RT", 8, 9.0), ("U_RT3", 7, 9.0)]
-    uh += [("U_RT", 6, 2, 9.0), ("U_RT", 8, 3, 9.0), ("U_RT3", 7, 5, 9.0)]
-    hd += [("C_RT", 6, 9.0), ("C_RT", 8, 9.0)]
-    hh += [("C_RT", 6, 5, 9.0), ("C_RT", 6, 9, 9.0), ("C_RT", 8, 3, 9.0)]
+            uh.append((user, src, d, 10, s))
+    ud += [("U_RT", 6, 9.0), ("U_RT", 8, 9.0), ("U_RT3", 7, 9.0), ("U_RT2", 6, 9.0)]
+    uh += [("U_RT", "C_RT", 6, 2, 9.0), ("U_RT", "C_RT", 8, 3, 9.0), ("U_RT3", "C_W1", 7, 5, 9.0),
+           ("U_RT2", "C_RT", 6, 5, 9.0)]
     return {"alerts_user_day": pd.DataFrame(ud, columns=["user_id", "day", "score_full"]),
-            "alerts_user_hour": pd.DataFrame(uh, columns=["user_id", "day", "hour_of_day", "score_full"]),
-            "alerts_host_day": pd.DataFrame(hd, columns=["src_comp", "day", "score_host_q3"]),
-            "alerts_host_hour": pd.DataFrame(hh, columns=["src_comp", "day", "hour_of_day", "score_host_q3"])}
+            "alerts_user_hour": pd.DataFrame(uh, columns=["user_id", "primary_src_comp", "day", "hour_of_day",
+                                                          "score_full"])}
 
 
 class InventedWorld(unittest.TestCase):
@@ -117,12 +113,15 @@ class SocReplayTests(InventedWorld):
         a = self.soc_run.alerts.set_index(["kind", "entity", "day"])
         rt3 = a.loc[("account", "U_RT3", 7)]
         self.assertEqual(rt3["verdict"], soc.MALICIOUS)
-        actions = self.soc_run.actions[self.soc_run.actions["alert_id"] == rt3["alert_id"]]
+        self.assertTrue(self.soc_run.actions[self.soc_run.actions["alert_id"] == rt3["alert_id"]].empty)
+        c_rt = a.loc[("host", "C_RT", 6)]  # the source host's alert found RT4 first, and reset U_RT3 then
+        actions = self.soc_run.actions[self.soc_run.actions["alert_id"] == c_rt["alert_id"]]
         self.assertEqual(list(zip(actions["kind"], actions["target"])), [(soc.RESET_ACCOUNT, "U_RT3")])
 
     def test_alert_does_not_fire_when_its_logons_were_blocked(self):
         a = self.soc_run.alerts
-        self.assertFalse(((a["entity"] == "C_RT") & (a["day"] == 6)).any())  # hours 5 and 9: all blocked
+        self.assertEqual(a.loc[(a["entity"] == "C_RT") & (a["day"] == 6), "hour"].tolist(), [2])  # 5: all blocked
+        self.assertFalse((a["entity"] == "U_RT2").any())  # RT2 only, from the isolated host
         self.assertFalse(((a["entity"] == "U_RT") & (a["day"] == 8)).any())  # only RT3, eradicated
         c_rt = a[(a["entity"] == "C_RT") & (a["day"] == 8)].iloc[0]  # B4 still happens
         self.assertEqual(c_rt["verdict"], soc.MALICIOUS)  # RT1 is in its 7 days
@@ -142,7 +141,7 @@ class SocReplayTests(InventedWorld):
                                              "benign_blocked", "first_malicious_at")},
                          {"rt_logons": 4, "rt_logons_blocked": 2, "rt_targets": 2, "rt_targets_reached": 2,
                           "benign_blocked": 3, "first_malicious_at": at(6, 4, 0)})
-        self.assertEqual(sr.metrics(self.soc_run, self.inputs, until=at(6, 4, 5))["alerts"], 5)  # days 4-5, RT1
+        self.assertEqual(sr.metrics(self.soc_run, self.inputs, until=at(6, 4, 5))["alerts"], 6)  # days 4-5, RT1 x2
 
     def test_budget_change_keeps_the_past(self):
         change = at(9, 0, 0)
@@ -171,12 +170,12 @@ class SocReplayTests(InventedWorld):
         self.assertIsNone(sr.current_run(None, state))
         with tempfile.TemporaryDirectory() as empty:
             self.assertIsNone(sr.current_run(empty, state))
-            self.assertEqual(len(sr.missing_inputs(empty)), 6)
+            self.assertEqual(len(sr.missing_inputs(empty)), 4)
 
 
 class OnDutyTests(InventedWorld):
     """The analyst on duty decides: U_RT's alert at day 6 04:00, as the policy suggests, and, wrongly, host C_W1's
-    alert at day 7 12:00, isolating C_W1."""
+    alert (05:00, U_RT3's B6) at day 7 12:00, isolating C_W1."""
 
     def setUp(self):
         self.state = {sr.SCHEDULE_KEY: ((0, 1),)}
@@ -212,9 +211,9 @@ class OnDutyTests(InventedWorld):
         acts = run.actions
         self.assertEqual(sorted(zip(acts["target"], acts["start_at"], acts["end_at"] - acts["start_at"])),
                          [("C_RT", at(6, 4, 0), D), ("C_W1", at(7, 12, 0), D), ("U_RT", at(6, 4, 0), H)])
-        self.assertEqual(sorted(run.confirmed["time"]), [at(6, 2, 100), at(7, 10, 50)])  # alert-hour logons
+        self.assertEqual(sorted(run.confirmed["time"]), [at(6, 2, 100), at(7, 5, 10)])  # alert-hour logons: B6
         a = run.alerts
-        self.assertFalse(((a["entity"] == "C_RT") & (a["day"] == 6)).any())
+        self.assertEqual(a.loc[(a["entity"] == "C_RT") & (a["day"] == 6), "hour"].tolist(), [2])  # with U_RT's
         self.assertFalse(((a["entity"] == "C_W1") & (a["day"] == 8)).any())  # C_W1 isolated all that hour
 
     def test_scorecard_counts_logons_outside_touch(self):

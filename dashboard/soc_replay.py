@@ -9,7 +9,8 @@ A replay takes a second or two, so the dashboard replays whenever the analyst ch
 what follows that moment changes, and everything before stays as it happened. The replay has no randomness, so
 replaying from day 1 gives the same past, and no state is kept between replays.
 
-Reads   <LANL_OUT>/tv4/alerts_{user,host}_{day,hour}.parquet   V3's scores, read as V3 reads them
+Reads   <LANL_OUT>/tv4/alerts_user_{day,hour}.parquet          V3's scores, read as V3 reads them; host alerts are
+                                                                 its account alerts by source host
         <LANL_OUT>/analysis/soc/{touch,entity_hours}.parquet    built once by analysis/soc_inputs.py
         <LANL_OUT>/analysis/spread/remote_logon.parquet         on duty only: the logons of an alert hour, and those
                                                                  that cut-offs outside the red team's block
@@ -29,7 +30,6 @@ from pathlib import Path
 import duckdb
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 
 from analysis.alerting import causal_thresholds, hour_end_second
 from analysis.feature_spec import DAY_SECONDS, EVAL_DAYS, HOUR_SECONDS, QUIET_DAYS, WARMUP_DAYS
@@ -39,7 +39,7 @@ from dashboard import soc_state as soc
 SOC_DIR = Path("analysis") / "soc"
 INPUT_FILES = ("touch.parquet", "entity_hours.parquet")
 REMOTE_LOGON = Path("analysis") / "spread" / "remote_logon.parquet"
-TV4_FILES = ("alerts_user_day", "alerts_user_hour", "alerts_host_day", "alerts_host_hour")
+TV4_FILES = ("alerts_user_day", "alerts_user_hour")
 SCHEDULE_KEY = "soc_schedule"  # session state: ((after_second, budget), ...), oldest first
 MODE_KEY = "soc_mode"  # session state: soc.MANUAL or soc.AUTO
 DECISIONS_KEY = "soc_decisions"  # session state: ((at, kind, entity, day, hour, verdict, targets), ...)
@@ -58,8 +58,7 @@ class Policy:
     recovery_account_s: int = HOUR_SECONDS
     recovery_host_s: int = DAY_SECONDS
     scope_s: int = 7 * DAY_SECONDS
-    account_score: str = "score_full"
-    host_score: str = "score_host_q3"
+    account_score: str = "score_full"  # the host queue takes it too: hosts alert through their accounts, as in V3
 
     def recovery(self, kind):
         return self.recovery_account_s if kind == soc.RESET_ACCOUNT else self.recovery_host_s
@@ -106,18 +105,21 @@ def _tv4_path(root, name):
     return post if name.startswith("alerts_user") and post.is_file() else Path(root) / "tv4" / f"{name}.parquet"
 
 
-def _queue(root, table, score):
-    """Day maxima and hour scores of one V3 queue (TV4's alerts_user_* or alerts_host_* tables), with its key renamed
-    entity. Host alerts sit on the source host once TV4's tables are keyed by src_comp; until then on the target
-    host (dst_comp)."""
-    day_path, hour_path = (_tv4_path(root, f"alerts_{table}_{part}") for part in ("day", "hour"))
-    names = pq.read_schema(day_path).names
-    key = "user_id" if table == "user" else ("src_comp" if "src_comp" in names else "dst_comp")
-    days = pd.read_parquet(day_path, columns=[key, "day", score])
-    hours = pd.read_parquet(hour_path, columns=[key, "day", "hour_of_day", score])
-    rename = {key: "entity", score: "score"}
-    role = "src_user" if table == "user" else key
-    return ("account" if table == "user" else "host", role, days.rename(columns=rename), hours.rename(columns=rename))
+def _queues(root, score):
+    """V3's two queues as (kind, role, day scores, hour scores), entity in column entity. Both come from the account
+    scores, as V3 reads them: a source host alerts in an hour when an account it logged on from (primary_src_comp)
+    crosses the account threshold, so the host queue keeps the account day maxima for its thresholds and takes the
+    highest account score of each (host, day, hour)."""
+    days = pd.read_parquet(_tv4_path(root, "alerts_user_day"), columns=["user_id", "day", score])
+    hours = pd.read_parquet(_tv4_path(root, "alerts_user_hour"),
+                            columns=["user_id", "primary_src_comp", "day", "hour_of_day", score])
+    days = days.rename(columns={"user_id": "entity", score: "score"})
+    hours = hours.rename(columns={score: "score"})
+    hosts = (hours.dropna(subset=["primary_src_comp"])
+             .groupby(["primary_src_comp", "day", "hour_of_day"], as_index=False)["score"].max()
+             .rename(columns={"primary_src_comp": "entity"}))
+    accounts = hours.drop(columns="primary_src_comp").rename(columns={"user_id": "entity"})
+    return ("account", "src_user", days, accounts), ("host", "src_comp", days, hosts)
 
 
 def _role(inputs, kind):
@@ -126,7 +128,7 @@ def _role(inputs, kind):
 
 
 def load_inputs(root, policy=Policy()):
-    queues = (_queue(root, "user", policy.account_score), _queue(root, "host", policy.host_score))
+    queues = _queues(root, policy.account_score)
     folder = Path(root) / SOC_DIR
     return make_inputs(queues, pd.read_parquet(folder / "touch.parquet"),
                        pd.read_parquet(folder / "entity_hours.parquet"))
