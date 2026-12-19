@@ -21,6 +21,10 @@ Without the loop, two things go wrong:
 - **Automatic** (`soc.AUTO`). A simulated team plays the policy below and is always right. Its numbers do not
   depend on who clicked, so V7's sweep, `reports/soc/replay_metrics.csv` and the report use it.
 
+The **SOC** switch under the dashboard's clock (`soc_mode_switch` in `dashboard/app.py`) sets the mode for the
+session, and every view reads it with `sr.mode`. The analyst's decisions are kept while the automatic team plays,
+and the budget is the same in both.
+
 The red team works from only four source hosts. The automatic team cuts the main one off on day 4, and most of the
 attack ends there; on duty, the analyst has to find it.
 
@@ -129,7 +133,7 @@ run = sr.current_run(root, st.session_state)  # root: LANL_OUT; None until the i
 run = run or soc.synthetic_run()              # an invented run, while building the view
 now = clock.now()
 
-sr.set_mode(st.session_state, soc.AUTO)       # or soc.MANUAL, the default
+sr.mode(st.session_state)                     # soc.MANUAL, the default, or soc.AUTO: the SOC switch by the clock
 sr.budget_now(st.session_state, now)          # V3: the budget in force, for its control
 sr.set_budget(st.session_state, now, budget)  # V3: the analyst changes the budget at the clock
 soc.alerts_as_of(run, now)                    # raised by now; status awaiting decision or investigating, then
@@ -151,6 +155,11 @@ between sessions: read it, never change it in place.
 
 - One attack campaign to replay.
 - The attacker does not change course when cut off; steps from footholds nobody has found still happen.
+- The red team labels are the only sign of the attacker. They mark known compromise events (Kent 2015), all from the
+  red team's four start hosts, so a stolen account's other logons from those hosts are not marked and still happen
+  after the account is reset and the host isolated: in one morning, an account the automatic team had reset logged
+  on more than a hundred times from the host it had isolated, none of them marked. The replay cannot tell such logons
+  from the owners' own use.
 - The automatic team is always right and investigates every alert in time.
 - On duty, an alert hour does not fire when its entity was cut off the whole hour, or when all its logons are in
   `touch` and were blocked. One whose logons were all blocked through some other account or host still fires.
@@ -161,6 +170,8 @@ between sessions: read it, never change it in place.
 
 ## Sources
 
+- Kent, A. D. (2015). Comprehensive, Multi-Source Cyber-Security Events. Los Alamos National Laboratory.
+  <https://doi.org/10.17021/1179829>
 - Rubinstein, B. I. P. et al. (2009). ANTIDOTE: understanding and defending against poisoning of anomaly detectors.
   IMC 2009. <https://doi.org/10.1145/1639562.1639592>
 - NIST AI 100-2e2025. Adversarial Machine Learning: A Taxonomy and Terminology of Attacks and Mitigations.

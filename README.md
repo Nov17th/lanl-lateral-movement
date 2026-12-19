@@ -51,6 +51,8 @@ V9 shows the stored benchmark results across input sizes.
 
 The header clock starts at day 1 00:00, before any events. Open **Time settings** to set a day, hour and step, then use Play or Pause to explore V2, V4 and V5 as of
 that simulated moment. V2 and V4 query only events at or before the clock; their last selected day can be partial.
+The **SOC** switch under the clock sets who decides the alerts in this session: you, on duty (the default), or a
+simulated team that is always right. See [Closed-loop SOC replay](docs/soc-loop.md).
 V4 marks first observed remote visits using the curated edge table; local logons are shown separately.
 
 ## Adding a dashboard view
