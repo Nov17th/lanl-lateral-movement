@@ -4,6 +4,8 @@ import streamlit as st
 from html import escape
 
 from dashboard import clock
+from dashboard import soc_replay as sr
+from dashboard import soc_state as soc
 from dashboard.views import (
     activity_heatmap,
     alert_queue,
@@ -25,6 +27,19 @@ from dashboard.ui import inject_theme, open_view
 def threshold_selection_with_ml() -> None:
     """V7 with TV6's Isolation Forest lines once their curves file exists."""
     threshold_selection.render(extra_curves=load_ml_curves())
+
+
+SOC_MODES = {soc.MANUAL: "On duty", soc.AUTO: "Automatic team"}
+
+
+def soc_mode_switch() -> None:
+    """The SOC replay's mode, shared by every view as the clock is: the person at the dashboard decides the alerts
+    (on duty), or the simulated team does (docs/soc-loop.md)."""
+    st.radio("SOC", list(SOC_MODES), index=list(SOC_MODES).index(sr.mode(st.session_state)), format_func=SOC_MODES.get,
+             horizontal=True, key="soc_mode_switch",
+             on_change=lambda: sr.set_mode(st.session_state, st.session_state["soc_mode_switch"]),
+             help="On duty: you are the analyst, and each alert waits for your decision. Automatic team: a simulated "
+                  "team investigates every alert and is always right, as V7 and the report assume.")
 
 
 VIEWS = {
@@ -60,41 +75,22 @@ NAV = {
 
 
 def main() -> None:
-    st.set_page_config(page_title="LANL Sentinel | Security operations", page_icon="◈", layout="wide", initial_sidebar_state="collapsed")
-    inject_theme()
-    with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="medium"):
-        st.container(key="bar_name", width="stretch").html(
-            '<div class="brand"><div class="brand-symbol">◈</div><div><div class="brand-name">LANL / SENTINEL</div>'
-            '<div class="brand-sub">LATERAL MOVEMENT INTELLIGENCE</div></div></div>')
-        with st.container(key="bar_clock_group", width="content"):
-            clock.header(compact=True)
-    with st.container(key="workspace_nav"):
-        selected = st.segmented_control(
-            "Dashboard view", list(NAV), default="Master", required=True,
-            format_func=lambda code: f"{NAV[code][0]}" if not code.startswith("V") else f"{code} {NAV[code][0]}",
-            key="dashboard_view", label_visibility="collapsed", width="stretch",
-        )
-    ctx = st.session_state.get("investigation_context")
-    if ctx is not None and selected != "Master":
-        st.html(f'<div class="context-strip">INVESTIGATION CONTEXT &nbsp; / &nbsp; '
-                f'{escape(ctx.entity_type.upper())} <b>{escape(ctx.entity_id)}</b> &nbsp; · &nbsp; '
-                f'Flagged hour: {escape(clock.moment(ctx.time_seconds))}</div>')
-    view_name = NAV[selected or "Master"][1]
-    render = VIEWS[view_name]
-    with st.container(key="dashboard_page"):
-        if render is None:
-            st.header(view_name)
-            st.info("This view has not been integrated yet.")
-        else:
-            render()
-    if selected in ("V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9"):
-        st.divider()
-        targets = {"V1": "V2", "V2": "V4", "V3": "V4", "V4": "V5", "V5": "V6",
-                   "V6": "V3", "V7": "V3", "V8": "V1", "V9": "V8"}
-        back, onward = st.columns(2)
-        with back: open_view("Master", "← Supervisor overview", "workspace_overview")
-        with onward: open_view(targets[selected], key="workspace_next")
-    st.html('<div class="footer">LANL / SENTINEL &nbsp; · &nbsp; 58-DAY HISTORICAL DATASET &nbsp; · &nbsp; EVIDENCE BEFORE INFERENCE</div>')
+    st.set_page_config(page_title="LANL investigation dashboard", layout="wide", initial_sidebar_state="collapsed")
+    title, controls = st.columns([1.3, 1], vertical_alignment="center")
+    title.title("LANL investigation dashboard")
+    with controls:
+        clock.header()
+        soc_mode_switch()
+    labels = {"Example": "Example view", "Rehearsal": "Integration rehearsal (synthetic)"}
+    labels.update({name.split(" · ")[0]: name for name in VIEWS if " · " in name})
+    tab = st.radio("Dashboard view", list(labels), horizontal=True, key="dashboard_view", label_visibility="collapsed")
+    selected = labels[tab]
+    render = VIEWS[selected]
+    if render is None:
+        st.header(selected)
+        st.info("This view has not been integrated yet.")
+    else:
+        render()
 
 
 if __name__ == "__main__":

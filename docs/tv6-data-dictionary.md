@@ -229,7 +229,9 @@ to V7's `extra_curves`.
 
 The rule is TV4's (`analysis/alerting.py`): a budget B gives each day d a threshold X_d from the daily maxima of days
 d-7..d-1 only; a red team user-day is caught when an hour at or after its first red team hour crosses X_d (one
-alerted only earlier is counted in `n_early_only`); latency = end of that hour - first red team second, in minutes.
+alerted only earlier is counted in `n_early_only`); latency = alert time - first red team second, in minutes. The
+alert time is the end of that hour; for the lists with the new-process features (`*_proc`) it is 10 min later, when
+the process window of the hour's last logon has ended (`evaluate_ml.PROC_WINDOW_S`).
 The IF's X_d has no floor (`min_score = 0`, its hour table keeps every hour); the z-score keeps TV4's floor 1.0. The
 IF has no score before day 4, so it has no X_d on day 4.
 
