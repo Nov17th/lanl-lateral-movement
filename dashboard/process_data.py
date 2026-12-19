@@ -4,6 +4,10 @@ Every query stops at the dashboard's clock (`now`): a period runs from t_lo to t
 followed by a new process only once its 10-minute window has ended by now, and the number of hosts that ran a process
 counts hosts up to now. Nothing after now is read.
 
+With the closed-loop SOC replay (docs/soc-loop.md), pass its run: the logons its cut-offs blocked are left out, as
+in V5 and V6 (in the replay's world they never happened), and cut_offs() lists the host's or account's cut-offs in
+the period. Process Starts are kept: the replay removes logons only.
+
 Reads from the team's data folder, as V2 and V4 do (tv6_root: LANL_OUT, or data/ when unset; LANL_DATA overrides it):
   <root>/clean/proc/day=N/data_0.parquet          one row per process Start
   <root>/curated/tv6/proc_new_flags.parquet       first start, host age, 24 h spread per (host, process)
@@ -17,6 +21,8 @@ from pathlib import Path
 
 import duckdb
 import pandas as pd
+
+from dashboard import soc_state as soc
 
 DAY = 86400
 # Parameters and where they come from. None was picked from the red team labels.
@@ -91,6 +97,8 @@ class HostActivity:
     n_logons_done: int          # of those, logons whose 10-min window has ended by now
     new_starts: pd.DataFrame    # first-ever Starts of a process on this host, with category and preceding logon
     logons_new: pd.DataFrame    # logons followed within WINDOW_S by a process new to this host (window ended by now)
+    n_logons_blocked: int = 0   # remote logons into the host in the period that the SOC replay's cut-offs blocked:
+                                # left out of every count and table above
 
     @property
     def start_day(self) -> int:
@@ -131,8 +139,10 @@ class ProcessStore:
         return int(lo), int(hi)
 
     def host_activity(self, host: str, t_lo: int, t_hi: int, now: int | None = None, window_s: int = WINDOW_S,
-                      warmup_days: int = WARMUP_DAYS, spread_k: int = SPREAD_K) -> HostActivity:
-        """What the host started from t_lo to t_hi (LANL seconds, both included), as known at now (default t_hi)."""
+                      warmup_days: int = WARMUP_DAYS, spread_k: int = SPREAD_K,
+                      run: soc.SocRun | None = None) -> HostActivity:
+        """What the host started from t_lo to t_hi (LANL seconds, both included), as known at now (default t_hi).
+        run: the SOC replay's run; the logons its cut-offs blocked are left out."""
         t_lo, t_hi = int(t_lo), int(t_hi)
         now = t_hi if now is None else int(now)
         if t_lo < 1 or t_hi < t_lo:
@@ -145,12 +155,14 @@ class ProcessStore:
         period = [host, d_lo, d_hi, t_lo, t_hi]
         in_period = "comp = ? AND day BETWEEN ? AND ? AND time BETWEEN ? AND ?"
         cur = self._cur()
+        kept = _kept(cur, run, "lp")
         per_day = cur.execute(
             f"SELECT day, count(*) FROM proc_clean WHERE {in_period} GROUP BY day ORDER BY day", period).fetchall()
         n_procs = cur.execute(f"SELECT count(DISTINCT proc) FROM proc_clean WHERE {in_period}", period).fetchall()[0][0]
-        n_logons_in, n_logons_done = cur.execute(
-            f"SELECT count(*), count(*) FILTER (WHERE time + {int(window_s)} <= {now}) FROM logon_proc "
-            f"WHERE {in_period.replace('comp', 'dst_comp', 1)}", period).fetchall()[0]
+        n_logons_in, n_logons_done, n_logons_blocked = cur.execute(
+            f"SELECT count(*) FILTER (WHERE kept), count(*) FILTER (WHERE kept AND time + {int(window_s)} <= {now}), "
+            f"count(*) FILTER (WHERE NOT kept) FROM (SELECT time, {kept} AS kept FROM logon_proc lp "
+            f"WHERE {in_period.replace('comp', 'dst_comp', 1)})", period).fetchall()[0]
 
         # first-ever Starts of a process on this host; several accounts in the same second are merged.
         # hosts_by_now: hosts that had started the process by now (proc_new_flags holds each host's first start).
@@ -168,8 +180,8 @@ class ProcessStore:
                 SELECT proc, count(*) AS hosts_by_now FROM proc_new_flags
                 WHERE first_time <= {now} AND proc IN (SELECT proc FROM s) GROUP BY proc),
             l_raw AS (
-                SELECT time, src_user, src_comp FROM logon_proc
-                WHERE dst_comp = ? AND day BETWEEN ? AND ? AND time <= ?),
+                SELECT time, src_user, src_comp FROM logon_proc lp
+                WHERE dst_comp = ? AND day BETWEEN ? AND ? AND time <= ? AND {kept}),
             l AS (
                 SELECT time, string_agg(DISTINCT src_user, ', ' ORDER BY src_user) AS logon_users,
                        string_agg(DISTINCT src_comp, ', ' ORDER BY src_comp) AS logon_sources
@@ -203,9 +215,9 @@ class ProcessStore:
         col = SPREAD_COLUMNS[spread_k]
         logons = cur.execute(f"""
             SELECT time, src_user, src_comp, n_new_mature_10m, {col} AS n_new_local_10m
-            FROM logon_proc
+            FROM logon_proc lp
             WHERE dst_comp = ? AND day BETWEEN ? AND ? AND time BETWEEN ? AND ?
-              AND time + {int(window_s)} <= {now} AND n_new_mature_10m > 0
+              AND time + {int(window_s)} <= {now} AND n_new_mature_10m > 0 AND {kept}
             ORDER BY time, src_user, src_comp""", period).df()
         logons = pd.concat([logons, relative_clock(logons["time"])], axis=1) if len(logons) else \
             logons.assign(day=pd.Series(dtype="int64"), clock=pd.Series(dtype="object"))
@@ -215,40 +227,70 @@ class ProcessStore:
             days_with_proc=[int(d) for d, _ in per_day],
             n_starts=int(sum(n for _, n in per_day)), n_procs=int(n_procs),
             n_logons_in=int(n_logons_in), n_logons_done=int(n_logons_done),
-            new_starts=new, logons_new=logons)
+            new_starts=new, logons_new=logons, n_logons_blocked=int(n_logons_blocked))
 
-    def user_destinations(self, user: str, t_lo: int, t_hi: int, now: int | None = None) -> pd.DataFrame:
+    def user_destinations(self, user: str, t_lo: int, t_hi: int, now: int | None = None,
+                          run: soc.SocRun | None = None) -> pd.DataFrame:
         """Hosts the account logged on to remotely from t_lo to t_hi (LANL seconds, both included), as known at now
         (default t_hi): most logons followed by a new process first, counting only logons whose 10-min window has
-        ended by now. A user profile (V4) or a user alert (V3) names an account, not a host: these are its hosts."""
+        ended by now. A user profile (V4) or a user alert (V3) names an account, not a host: these are its hosts.
+        run: the SOC replay's run; the logons its cut-offs blocked are left out."""
         t_lo, t_hi = int(t_lo), int(t_hi)
         now = t_hi if now is None else int(now)
         if t_hi > now:
             raise ValueError("the period ends after now: nothing after the clock is known")
-        return self._cur().execute(f"""
+        cur = self._cur()
+        kept = _kept(cur, run, "lp")
+        return cur.execute(f"""
             SELECT dst_comp, count(*) AS n_logons,
                    count(*) FILTER (WHERE n_new_mature_10m > 0 AND time + {WINDOW_S} <= {now}) AS n_logons_new,
                    min(time) AS first_time
-            FROM logon_proc
-            WHERE day BETWEEN ? AND ? AND src_user = ? AND time BETWEEN ? AND ?
+            FROM logon_proc lp
+            WHERE day BETWEEN ? AND ? AND src_user = ? AND time BETWEEN ? AND ? AND {kept}
             GROUP BY dst_comp
             ORDER BY n_logons_new DESC, n_logons DESC, length(dst_comp), dst_comp""",
             [day_of(t_lo), day_of(t_hi), user, t_lo, t_hi]).df()
 
 
-def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_seconds: int):
+def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_seconds: int,
+                    run: soc.SocRun | None = None):
     """V3 hand-off (InvestigationContext fields) -> (host or None, host options, relative day).
 
     A host alert opens that host. A user alert opens the host the account reached in that hour with the
-    most logons followed by a new process; the other hosts it reached that hour are the options."""
+    most logons followed by a new process; the other hosts it reached that hour are the options. run: the SOC
+    replay's run; logons it blocked do not count."""
     day = day_of(time_seconds)
     if entity_type == "host":
         return entity_id, [entity_id], day
     if entity_type == "user":   # the alert's hour, as known when it ends and the alert is raised
         hour_lo = (int(time_seconds) - 1) // 3600 * 3600 + 1
-        hosts = store.user_destinations(entity_id, hour_lo, hour_lo + 3599)["dst_comp"].tolist()
+        hosts = store.user_destinations(entity_id, hour_lo, hour_lo + 3599, run=run)["dst_comp"].tolist()
         return (hosts[0] if hosts else None), hosts, day
     raise ValueError("entity_type must be 'user' or 'host'")
+
+
+def cut_offs(run: soc.SocRun | None, now: int, t_lo: int, t_hi: int, host: str | None = None,
+             account: str | None = None) -> pd.DataFrame:
+    """The SOC's cut-offs of this host (isolated) or account (reset) that held at some point from t_lo to t_hi, as
+    known at now, oldest first: kind, target, start_at, end_at, state (soc_state.actions_as_of). Empty without the
+    replay."""
+    cols = ["kind", "target", "start_at", "end_at", "state"]
+    if run is None:
+        return pd.DataFrame(columns=cols)
+    a = soc.actions_as_of(run, int(now))
+    mine = ((a["kind"] == soc.ISOLATE_HOST) & (a["target"] == host)) | \
+           ((a["kind"] == soc.RESET_ACCOUNT) & (a["target"] == account))
+    a = a[mine & (a["start_at"] <= int(t_hi)) & (a["end_at"] > int(t_lo))]
+    return a.sort_values(["start_at", "kind", "target"])[cols].reset_index(drop=True)
+
+
+def _kept(cur, run: soc.SocRun | None, alias: str) -> str:
+    """SQL condition, true for a logon of `alias` (a logon_proc table) that the run's cut-offs did not block; the
+    run's tables are registered on `cur` (soc_state.register). Always true without the replay or a cut-off."""
+    if run is None or (run.actions.empty and run.eradicated.empty):
+        return "TRUE"
+    soc.register(cur, run)
+    return f"NOT ({soc.blocked_sql(alias)})"
 
 
 def _sql_path(path: Path) -> str:

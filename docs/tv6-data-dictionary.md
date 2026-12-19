@@ -241,7 +241,16 @@ the lines stay comparable.
 
 ---
 
-## Data dictionary – TV6 b4 (machine groups for V6; for TV3 to merge into the shared data dictionary)
+## `curated/tv6/b3_feedback/eval_if_feedback.parquet`
+
+From `analysis/isolation_forest_feedback.py`. One row per (`budget`, `variant`, `method`, `seed`): V7's two Isolation
+Forest lists (`if_no_ntlm`, `if_no_ntlm_proc`) read at the budget `budget` of the SOC replay's automatic team
+(`dashboard/soc_replay.BUDGETS`, V3's choices). `variant`: `b3` (b3's scores) or `feedback` (the same forests fitted
+without the user-hours that hold a logon that run confirmed, by the time of each fit). `seed`: 0, 1, 2. The other
+columns are those of `eval_if_curves.parquet` at `target_budget` = `budget` (the same rule; `alerts_per_day_eval`,
+`recall_user_day`, `recall_event`, `median_latency_min`, ...). No host or account IDs. 84 rows.
+
+## Data dictionary – TV6 b4 (machine groups; for TV3 to merge into the shared data dictionary)
 
 - **Owner/steward:** TV6
 - **Produced by:** `analysis/machine_groups.py` + `analysis/sql/groups_01_user_host.sql`, `groups_02_host_pairs.sql`
@@ -249,9 +258,10 @@ the lines stay comparable.
 - **Inputs:** TV3's `curated/edge_day` and `curated/dim_host` (`<LANL_OUT>/curated`, commit `0abb087`).
 - **Meaning:** the machine groups are **inferred from behaviour**: two hosts are in the same group when the same
   accounts work on both. LANL has no host names, subnets or asset list, so this is a hint for reading the spread, not
-  ground truth. Like TV3's `dim_host.role` it uses all 58 days, so it is **not used as a model feature**. V6 treats
-  this map as an existing host inventory (like a SOC's asset list), not as something known at the "now" mark; only
-  V6's spread tree follows the shared clock.
+  ground truth. Like TV3's `dim_host.role` it uses all 58 days, so it is **not used as a model feature**, and since
+  19/12 V6 does not read it either: at the "now" mark it would show groups shaped by logons that have not happened
+  yet. This map fixes the method and its parameters; V6 reads the maps rebuilt each day from past days only
+  (`curated/tv6/b4_rolling/`, below).
 - **Labels:** no table has labels. The evaluation against the red team runs only after the map is written, and is
   only in the report.
 
@@ -287,8 +297,36 @@ the lines stay comparable.
 
 ## `curated/tv6/b4/b4_summary.json`
 
-Parameters, statistics of the map, red team destinations by `kind`, and the evaluation results. V6 quotes the
-`evaluation_by_groups_touched` part of the days 31–58 map (the cautious one).
+Parameters, statistics of the map, red team destinations by `kind`, and the evaluation results. Until 19/12 V6
+quoted the `evaluation_by_groups_touched` part of the days 31–58 map; it now quotes its own maps'
+(`b4_rolling_summary.json`). `analysis/machine_groups_rolling.py` reads the parameters from here.
+
+## `curated/tv6/b4_rolling/host_group_by_day.parquet`: one row per (map, day, host) (2,726,194)
+
+From `analysis/machine_groups_rolling.py`; checks in `reports/tv6/machine_groups_rolling/report.md`, lineage and
+sha256 in its `manifest.json`. For each day d (2–58), four maps built with b4's method and parameters (resolution,
+seed, minimum group, the broad-account quantile, here taken over the window) from the past W days only, days
+max(1, d − W) to d − 1. **V6 reads the `past 14 d, window servers` maps** (`dashboard/group_data.MAP`): at the clock
+on day d, the map of day d, which an analyst has from 00:00 that day; the other three are for the comparison in the
+report. Not a model feature. Group ids are per map and per day, so they cannot be compared from one day to the next
+(the report matches groups by shared hosts). No labels.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `map` | varchar | `past 7 d, window servers`, `past 14 d, window servers`: the server list is rebuilt from the window with `dim_host`'s rule (≥ 20 accounts log on from another host), so the map uses nothing from day d on. `past 7 d, 58-day servers`, `past 14 d, 58-day servers`: `dim_host`'s server list, built from all 58 days |
+| `day` | int | The day the map is for (2–58) |
+| `window_first`, `window_last` | int | The days the map uses: max(1, `day` − W) and `day` − 1 |
+| `host` | varchar | A host with a successful human logon in the window, or on the map's server list (with the 58-day list, all 156 servers on every day) |
+| `kind` | varchar | `group`, `server`, `small`, `single`, as in `host_group.parquet`, on that map (`no_logons` has no row) |
+| `group_id` | varchar | `G001`…, numbered by decreasing size on that map; NULL when `kind` is not `group` |
+| `group_size` | int | Hosts in the group |
+
+## `curated/tv6/b4_rolling/b4_rolling_summary.json`
+
+Parameters, the checks' status and the evaluation results of every map (`evaluation`, and
+`evaluation_by_groups_touched`: the same day, split by the groups the attacker had touched). V6 quotes
+`evaluation_by_groups_touched` of its own maps. Counts only; written after the labels are read, once the map table
+is in place.
 
 ## What V6 also reads
 

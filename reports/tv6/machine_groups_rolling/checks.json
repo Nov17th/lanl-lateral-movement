@@ -1,0 +1,37 @@
+[
+ {
+  "id": "R1",
+  "check": "days 1-58 with dim_host servers rebuild the fixed map",
+  "status": "PASS",
+  "value": "0 hosts differ",
+  "expect": 0
+ },
+ {
+  "id": "R2",
+  "check": "the window server rule on days 1-58 gives dim_host's servers",
+  "status": "PASS",
+  "value": "156 vs 156, 0 differ",
+  "expect": "identical"
+ },
+ {
+  "id": "R3",
+  "check": "every map uses only days before its own day",
+  "status": "PASS",
+  "value": "latest day used = day - 1",
+  "expect": "day - 1 or earlier"
+ },
+ {
+  "id": "R4",
+  "check": "the walk on the fixed maps gives machine_groups.py's numbers",
+  "status": "PASS",
+  "value": "days 1-58 (fixed, V6) / all earlier days: 215 0.8000 0.4143; days 1-58 (fixed, V6) / same day: 261 0.6935 0.1880; days 31-58 (fixed) / all earlier days: 179 0.7654 0.3818; days 31-58 (fixed) / same day: 217 0.6267 0.1820",
+  "expect": "reports/tv6/machine_groups/eval.csv"
+ },
+ {
+  "id": "R5",
+  "check": "days 2-8: every window holds all earlier days, so the maps are the same",
+  "status": "PASS",
+  "value": "0 of 14 day maps differ",
+  "expect": 0
+ }
+]

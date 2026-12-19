@@ -5,11 +5,15 @@ hop 1 is every remote logon from the alerted host, or by the alerted account, fr
 alert; later hops only new edges (an account's first remote logon to a host) within WINDOW_H (24 h) after the source
 host was reached; each host once, at its earliest time. Nothing after `now` is used: a reached host's new-process
 flag stays unknown until the 10-min window after the logon that reached it has ended.
-The machine groups are a fixed map, built once from all 58 days (analysis/machine_groups.py) and used like the asset
-list a SOC already has; only the spread follows the clock.
+With the closed-loop SOC replay (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, as V5's does,
+and each reached host carries until when the SOC keeps it isolated, for those isolated at `now`.
+The machine groups follow the clock too: at `now` on day d, the map of day d, built at 00:00 from days d-14 .. d-1
+only, its server list included (MAP, from analysis/machine_groups_rolling.py). Day 1 has no map: every host is
+ungrouped. A map built from all 58 days would use logons that have not happened yet at `now`.
 
 Reads   <out>/analysis/spread/remote_logon.parquet                              from analysis/spread.py
-        <data>/curated/tv6/b4/{host_group,group_summary}.parquet, b4_summary.json  from analysis/machine_groups.py
+        <data>/curated/tv6/b4_rolling/host_group_by_day.parquet, b4_rolling_summary.json
+                                                                                from analysis/machine_groups_rolling.py
         <data>/curated/tv6/logon_proc/, proc_new_flags.parquet                  from pipeline/run_logon_proc.py
 <out> is LANL_OUT, as for V5 (dashboard/spread_data.data_root); <data> is the same folder unless LANL_DATA points to a
 separate copy of TV6's tables (dashboard/process_data.tv6_root).
@@ -24,18 +28,21 @@ import duckdb
 import pandas as pd
 
 from analysis.spread import open_remote_logon
+from dashboard import soc_state as soc
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S   # one definition, shared with the process tab
 from dashboard.spread_data import events as spread_events
-from dashboard.spread_data import remote_logon_path, start_of, tree_at
+from dashboard.spread_data import remote_logon_path, start_of, tree_at, without_blocked
 
 SERVERS = "Shared servers"
 UNGROUPED = "Ungrouped hosts"
 KIND_COLUMN = {"server": SERVERS, "small": UNGROUPED, "single": UNGROUPED, "no_logons": UNGROUPED}
+MAP_DAYS = 14                       # 14 days are steadier from one day to the next than 7 (the report)
+MAP = f"past {MAP_DAYS} d, window servers"   # the maps V6 reads, from analysis/machine_groups_rolling.py
+MAP_COLUMNS = ["host", "kind", "group_id", "group_size"]
 
 REQUIRED = {
-    "host_group": Path("curated/tv6/b4/host_group.parquet"),
-    "group_summary": Path("curated/tv6/b4/group_summary.parquet"),
-    "summary": Path("curated/tv6/b4/b4_summary.json"),
+    "host_group_by_day": Path("curated/tv6/b4_rolling/host_group_by_day.parquet"),
+    "summary": Path("curated/tv6/b4_rolling/b4_rolling_summary.json"),
     "logon_proc": Path("curated/tv6/logon_proc"),
     "proc_new_flags": Path("curated/tv6/proc_new_flags.parquet"),
 }
@@ -62,24 +69,34 @@ class Spread:
     t0: int                    # where the tree starts: LOOK_BACK_H before the alert
     hosts: pd.DataFrame        # one row per reached host: host, t, hop, via_user, via_host, kind, column, group_size,
                                # new_proc (True/False; NA = no proc data that day, host still in its proc warm-up, or
-                               # the 10-min window after the logon not over at now)
-    matrix: pd.DataFrame       # long: account, column, n_hosts, n_new_proc, first_t, hosts
+                               # the 10-min window after the logon not over at now), isolated_until (when the SOC
+                               # brings it back, for a host isolated at now; NA otherwise)
+    matrix: pd.DataFrame       # long: account, column, n_hosts, n_new_proc, n_isolated, first_t, hosts
     columns: list[str]         # group columns in order of first contact, then servers, then ungrouped
     accounts: list[str]        # accounts in order of first contact
     seed_type: str = "host"    # "host" or "user" (an account)
+    map_day: int | None = None                  # the day whose group map is used: the day of now
+    map_window: tuple[int, int] | None = None   # the days that map is built from; None: no map that day (day 1)
+
+
+def day_of(seconds: int) -> int:
+    return (int(seconds) - 1) // 86400 + 1
 
 
 class GroupStore:
-    """Read-only access to the group map, the logon table with processes and the tree's remote logons. One DuckDB
-    connection; every query runs on its own cursor, so concurrent Streamlit sessions do not share state."""
+    """Read-only access to the daily group maps, the logon table with processes and the tree's remote logons. One
+    DuckDB connection; every query runs on its own cursor, so concurrent Streamlit sessions do not share state."""
 
     def __init__(self, root: Path, out: Path):
         self.root, self.out = Path(root), Path(out)
         missing = missing_inputs(self.root, self.out)
         if missing:
             raise FileNotFoundError(f"missing: {', '.join(missing)}")
-        self.host_group = pd.read_parquet(self.root / REQUIRED["host_group"])
-        self.group_summary = pd.read_parquet(self.root / REQUIRED["group_summary"])
+        maps = pd.read_parquet(self.root / REQUIRED["host_group_by_day"], filters=[("map", "==", MAP)],
+                               columns=["day", "window_first", "window_last", *MAP_COLUMNS])
+        self.maps = {int(d): g[MAP_COLUMNS].reset_index(drop=True) for d, g in maps.groupby("day")}
+        self.windows = {int(d): (int(g["window_first"].iat[0]), int(g["window_last"].iat[0]))
+                        for d, g in maps.groupby("day")}
         self.summary = json.loads((self.root / REQUIRED["summary"]).read_text())
         self._logons = _sql_path(self.root / REQUIRED["logon_proc"] / "day=*" / "*.parquet")
         self._flags = _sql_path(self.root / REQUIRED["proc_new_flags"])
@@ -90,18 +107,35 @@ class GroupStore:
         """The logons that can carry the spread from this seed, from start on (analysis.spread.tree_events)."""
         return spread_events(self.con, seed_type, seed, int(start))
 
-    def spread(self, seed_type: str, seed: str, t_alert: int, now: int, evts: list | None = None) -> Spread:
+    def spread(self, seed_type: str, seed: str, t_alert: int, now: int, evts: list | None = None,
+               run: soc.SocRun | None = None) -> Spread:
         """The tree for an alert on seed (a host or an account) at t_alert, as known at now: every hop, each host at
-        its earliest time. evts: self.events(seed_type, seed, start_of(t_alert)), when the caller has them cached."""
+        its earliest time. evts: self.events(seed_type, seed, start_of(t_alert)), when the caller has them cached.
+        run: the SOC replay's run; the tree then leaves out the logons its cut-offs blocked."""
         start = start_of(t_alert)
         if evts is None:
             evts = self.events(seed_type, seed, start)
-        nodes = tree_at(evts, seed_type, seed, start, int(now))
+        nodes = tree_at(without_blocked(evts, run), seed_type, seed, start, int(now))
         reached = pd.DataFrame({
             "host": nodes["host"].astype(str), "t": nodes["t_reached"].astype("int64"),
             "hop": nodes["hop"].astype("int64"), "via_user": nodes["src_user"].astype(str),
             "via_host": nodes["src_comp"].astype(str)})
-        return assemble(seed, start, self._with_proc(reached), self.host_group, seed_type, now=int(now))
+        isolated = soc.in_force_until(run, int(now), soc.ISOLATE_HOST) if run is not None else None
+        day = day_of(now)
+        sp = assemble(seed, start, self._with_proc(reached), self.map_on(day), seed_type, now=int(now),
+                      isolated=isolated)
+        sp.map_day, sp.map_window = day, self.windows.get(day)
+        return sp
+
+    def map_on(self, day: int) -> pd.DataFrame:
+        """The group map an analyst has on that day (host, kind, group_id, group_size); empty on a day without one."""
+        return self.maps.get(int(day), pd.DataFrame(columns=MAP_COLUMNS))
+
+    def group_summary(self, day: int) -> pd.DataFrame:
+        """One row per group of that day's map: group_id, n_hosts."""
+        m = self.map_on(day)
+        return (m[m["kind"] == "group"].groupby("group_id").size().rename("n_hosts").reset_index()
+                if len(m) else pd.DataFrame({"group_id": pd.Series(dtype=str), "n_hosts": pd.Series(dtype=int)}))
 
     def _with_proc(self, reached: pd.DataFrame) -> pd.DataFrame:
         """Per reached host: proc data that day (proc_day), new processes within 10 min after the logon that reached
@@ -129,13 +163,14 @@ class GroupStore:
             cur.close()
 
     def group_table(self, sp: Spread) -> pd.DataFrame:
-        return group_table(sp, self.group_summary)
+        return group_table(sp, self.group_summary(sp.map_day))
 
 
 def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame,
-             seed_type: str = "host", now: int | None = None) -> Spread:
+             seed_type: str = "host", now: int | None = None, isolated: dict | None = None) -> Spread:
     """Reached hosts -> long account x column matrix. Pure pandas, so it is unit-tested without data. now: the clock;
-    a host reached less than WINDOW_S before it has no new-process flag yet."""
+    a host reached less than WINDOW_S before it has no new-process flag yet. isolated: {host: when it is back} for the
+    hosts the SOC keeps isolated at now (soc_state.in_force_until)."""
     hg = host_group.set_index("host")
     h = reached.copy()
     h["kind"] = h["host"].map(hg["kind"]).fillna("no_logons")
@@ -153,12 +188,13 @@ def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame
                      or int(d) - int(f) < WARMUP_DAYS else bool(int(n) > 0)
                      for o, p, n, f, d in zip(still_open, proc_day, n_new, hfd, day)]
     h = h.drop(columns=[c for c in ("proc_day", "n_new", "host_first_day") if c in h])
+    h["isolated_until"] = h["host"].map(isolated or {}).astype("Int64")
     if h.empty:
-        empty = pd.DataFrame(columns=["account", "column", "n_hosts", "n_new_proc", "first_t", "hosts"])
+        empty = pd.DataFrame(columns=["account", "column", "n_hosts", "n_new_proc", "n_isolated", "first_t", "hosts"])
         return Spread(seed, t0, h, empty, [], [], seed_type)
-    m = (h.assign(new=h["new_proc"].fillna(False).astype(bool))
+    m = (h.assign(new=h["new_proc"].fillna(False).astype(bool), cut=h["isolated_until"].notna())
          .groupby(["via_user", "column"], as_index=False)
-         .agg(n_hosts=("host", "size"), n_new_proc=("new", "sum"), first_t=("t", "min"),
+         .agg(n_hosts=("host", "size"), n_new_proc=("new", "sum"), n_isolated=("cut", "sum"), first_t=("t", "min"),
               hosts=("host", lambda s: ", ".join(sorted(s, key=lambda x: (len(x), x))))))
     m = m.rename(columns={"via_user": "account"})
     first_col = h.groupby("column")["t"].min()
@@ -186,6 +222,7 @@ def group_table(sp: Spread, group_summary: pd.DataFrame) -> pd.DataFrame:
             "share_reached": round(len(sub) / float(gs.loc[col, "n_hosts"]), 3) if is_group and col in gs.index else None,
             "reached_with_proc_data": int(with_proc.sum()),
             "reached_new_process": int(sub.loc[with_proc, "new_proc"].astype(bool).sum()),
+            "isolated_now": int(sub["isolated_until"].notna().sum()),
             "accounts": int(sub["via_user"].nunique()),
             "first_t": int(sub["t"].min()),
             "first_reached": clock(int(sub["t"].min())),
@@ -197,8 +234,8 @@ def group_table(sp: Spread, group_summary: pd.DataFrame) -> pd.DataFrame:
     return t.reset_index(drop=True)
 
 
-def evidence(summary: dict, map_name: str = "days 31-58") -> pd.DataFrame:
-    """Same-day evaluation split by groups touched; the conservative days 31-58 map by default."""
+def evidence(summary: dict, map_name: str = MAP) -> pd.DataFrame:
+    """Same-day evaluation split by groups touched, each event on its own day's map; V6's maps by default."""
     rows = summary.get("evaluation_by_groups_touched", [])
     return pd.DataFrame([r for r in rows if r.get("map") == map_name])
 
