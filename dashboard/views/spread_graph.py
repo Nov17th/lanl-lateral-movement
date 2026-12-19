@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from analysis.spread import red_team_seeds
-from dashboard import clock, lanl_data
+from dashboard import clock
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard import spread_data as sd
@@ -693,10 +693,16 @@ def _drawn(root, seed_type, seed, start, hops, now, soc_key=None):
     return drawn, int((nodes["hop"] > hops).sum()), frozenset(nodes["host"]), last, still
 
 
-@st.cache_data
+@st.cache_data(show_spinner=False, max_entries=8)
+def _red_team_steps(root, soc_key=None):
+    """The red team's steps in the world of the session's SOC replay (sd.red_team_steps), read once for it: each step
+    of the clock only cuts them."""
+    return sd.red_team_steps(_con(root), _soc_run(root, soc_key))
+
+
 def _targets(root, seed_type, seed, start, now, soc_key=None):
     """The red team's targets as known at `now` (sd.red_team_targets), in the world of the session's SOC replay."""
-    return sd.red_team_targets(_con(root), seed_type, seed, start, now, _soc_run(root, soc_key))
+    return sd.red_team_targets(_red_team_steps(root, soc_key), seed_type, seed, start, now)
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
@@ -1228,14 +1234,25 @@ def _alerts_on(root, seed_type, seed, now):
     return {int(r): f"raised {moment(int(r))}, {s}" for r, s in zip(a["raised_at"], a["status"])}
 
 
-@st.cache_data(show_spinner=False, max_entries=8)
+@st.cache_data(show_spinner=False, max_entries=4)
+def _first_seen(root, seed_type):
+    """Every host or account in the curated edge table, sorted, with when it first shows in a logon; None without the
+    table. Read once: the list at each step of the clock is a cut of it."""
+    edge = Path(root) / "curated" / "edge.parquet"
+    if not edge.is_file():
+        return None
+    columns = ["src_user"] if seed_type == "user" else ["src_comp", "dst_comp"]
+    union = " UNION ALL ".join(f"SELECT {c} AS name, first_time FROM read_parquet(?)" for c in columns)
+    return _con(root).execute(f"SELECT name, min(first_time) AS first FROM ({union}) WHERE name IS NOT NULL "
+                              "GROUP BY name ORDER BY name", [str(edge)] * len(columns)).df()
+
+
 def _inventory(root, seed_type, now):
     """Every host or account seen in a logon up to `now`, sorted, from the curated edge table; None without it. The
     list grows as the logs show new ones, as an inventory fed from the logs does; nothing leaves it, as the data
     records no machine or account being retired."""
-    if not (Path(root) / "curated" / "edge.parquet").is_file():
-        return None
-    return lanl_data.entities(Path(root), seed_type, int(now))
+    seen = _first_seen(root, seed_type)
+    return None if seen is None else seen.loc[seen["first"] <= int(now), "name"].tolist()
 
 
 def _matches(seed, names):

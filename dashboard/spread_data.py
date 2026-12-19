@@ -47,14 +47,17 @@ def has_labels(con):
     return con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = 'redteam'").fetchone()[0] > 0
 
 
-def red_team_targets(con, seed_type, seed, start, now, run=None):
-    """As known at `now`: (every destination the red team had logged on to, from any of its hosts; those it had
-    logged on to from this seed since `start`). With a SOC replay's run, only by the red team's logons the run did not
-    block: in its world the others never happened."""
-    steps = con.execute('SELECT time, "user" AS src_user, src_comp, dst_comp FROM redteam WHERE time <= ?',
-                        [int(now)]).df()
-    if run is not None:
-        steps = soc.drop_blocked(steps, run)
+def red_team_steps(con, run=None):
+    """Every step of the red team's log; with a SOC replay's run, less those the run blocked: in its world they never
+    happened. Few (749 in LANL), so a view reads them once and cuts them at its clock with red_team_targets."""
+    steps = con.execute('SELECT time, "user" AS src_user, src_comp, dst_comp FROM redteam').df()
+    return steps if run is None else soc.drop_blocked(steps, run)
+
+
+def red_team_targets(steps, seed_type, seed, start, now):
+    """As known at `now`, from red_team_steps: (every destination the red team had logged on to, from any of its
+    hosts; those it had logged on to from this seed since `start`)."""
+    steps = steps[steps["time"] <= int(now)]
     col = "src_comp" if seed_type == "host" else "src_user"
     from_seed = steps[(steps[col] == seed) & (steps["time"] >= int(start))]
     return set(steps["dst_comp"]), set(from_seed["dst_comp"])

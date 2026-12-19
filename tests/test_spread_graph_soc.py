@@ -176,10 +176,11 @@ class V5SocPartsTests(unittest.TestCase):
             con.execute('CREATE TABLE redteam (time BIGINT, "user" VARCHAR, src_comp VARCHAR, dst_comp VARCHAR)')
             con.execute("INSERT INTO redteam VALUES (?, 'U_SYN_09', 'C_SYN_02', 'C_A'), (?, 'U_SYN_09', 'C_SYN_02', "
                         "'C_B')", [d2 + 100, d2 + 7300])
-            self.assertEqual(sd.red_team_targets(con, "host", "C_SYN_02", 1, 2 * d2), ({"C_A", "C_B"},) * 2)
-            self.assertEqual(sd.red_team_targets(con, "host", "C_SYN_02", 1, 2 * d2, soc.synthetic_run()),
-                             ({"C_A"},) * 2)
-            self.assertEqual(sd.red_team_targets(con, "user", "U_SYN_09", d2 + 200, 2 * d2), ({"C_A", "C_B"}, {"C_B"}))
+            steps, in_run = sd.red_team_steps(con), sd.red_team_steps(con, soc.synthetic_run())
+        self.assertEqual(sd.red_team_targets(steps, "host", "C_SYN_02", 1, 2 * d2), ({"C_A", "C_B"},) * 2)
+        self.assertEqual(sd.red_team_targets(in_run, "host", "C_SYN_02", 1, 2 * d2), ({"C_A"},) * 2)
+        self.assertEqual(sd.red_team_targets(steps, "user", "U_SYN_09", d2 + 200, 2 * d2), ({"C_A", "C_B"}, {"C_B"}))
+        self.assertEqual(sd.red_team_targets(steps, "host", "C_SYN_02", 1, d2 + 200), ({"C_A"},) * 2)  # at the clock
 
     def test_isolated_and_reset_columns_appear_with_the_soc_only(self):
         order = sd.check_order(toy_nodes(), LATER)
