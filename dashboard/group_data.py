@@ -5,6 +5,8 @@ hop 1 is every remote logon from the alerted host, or by the alerted account, fr
 alert; later hops only new edges (an account's first remote logon to a host) within WINDOW_H (24 h) after the source
 host was reached; each host once, at its earliest time. Nothing after `now` is used: a reached host's new-process
 flag stays unknown until the 10-min window after the logon that reached it has ended.
+With the closed-loop SOC replay (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, as V5's does,
+and each reached host carries until when the SOC keeps it isolated, for those isolated at `now`.
 The machine groups are a fixed map, built once from all 58 days (analysis/machine_groups.py) and used like the asset
 list a SOC already has; only the spread follows the clock.
 
@@ -24,9 +26,10 @@ import duckdb
 import pandas as pd
 
 from analysis.spread import open_remote_logon
+from dashboard import soc_state as soc
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S   # one definition, shared with the process tab
 from dashboard.spread_data import events as spread_events
-from dashboard.spread_data import remote_logon_path, start_of, tree_at
+from dashboard.spread_data import remote_logon_path, start_of, tree_at, without_blocked
 
 SERVERS = "Shared servers"
 UNGROUPED = "Ungrouped hosts"
@@ -62,8 +65,9 @@ class Spread:
     t0: int                    # where the tree starts: LOOK_BACK_H before the alert
     hosts: pd.DataFrame        # one row per reached host: host, t, hop, via_user, via_host, kind, column, group_size,
                                # new_proc (True/False; NA = no proc data that day, host still in its proc warm-up, or
-                               # the 10-min window after the logon not over at now)
-    matrix: pd.DataFrame       # long: account, column, n_hosts, n_new_proc, first_t, hosts
+                               # the 10-min window after the logon not over at now), isolated_until (when the SOC
+                               # brings it back, for a host isolated at now; NA otherwise)
+    matrix: pd.DataFrame       # long: account, column, n_hosts, n_new_proc, n_isolated, first_t, hosts
     columns: list[str]         # group columns in order of first contact, then servers, then ungrouped
     accounts: list[str]        # accounts in order of first contact
     seed_type: str = "host"    # "host" or "user" (an account)
@@ -90,18 +94,22 @@ class GroupStore:
         """The logons that can carry the spread from this seed, from start on (analysis.spread.tree_events)."""
         return spread_events(self.con, seed_type, seed, int(start))
 
-    def spread(self, seed_type: str, seed: str, t_alert: int, now: int, evts: list | None = None) -> Spread:
+    def spread(self, seed_type: str, seed: str, t_alert: int, now: int, evts: list | None = None,
+               run: soc.SocRun | None = None) -> Spread:
         """The tree for an alert on seed (a host or an account) at t_alert, as known at now: every hop, each host at
-        its earliest time. evts: self.events(seed_type, seed, start_of(t_alert)), when the caller has them cached."""
+        its earliest time. evts: self.events(seed_type, seed, start_of(t_alert)), when the caller has them cached.
+        run: the SOC replay's run; the tree then leaves out the logons its cut-offs blocked."""
         start = start_of(t_alert)
         if evts is None:
             evts = self.events(seed_type, seed, start)
-        nodes = tree_at(evts, seed_type, seed, start, int(now))
+        nodes = tree_at(without_blocked(evts, run), seed_type, seed, start, int(now))
         reached = pd.DataFrame({
             "host": nodes["host"].astype(str), "t": nodes["t_reached"].astype("int64"),
             "hop": nodes["hop"].astype("int64"), "via_user": nodes["src_user"].astype(str),
             "via_host": nodes["src_comp"].astype(str)})
-        return assemble(seed, start, self._with_proc(reached), self.host_group, seed_type, now=int(now))
+        isolated = soc.in_force_until(run, int(now), soc.ISOLATE_HOST) if run is not None else None
+        return assemble(seed, start, self._with_proc(reached), self.host_group, seed_type, now=int(now),
+                        isolated=isolated)
 
     def _with_proc(self, reached: pd.DataFrame) -> pd.DataFrame:
         """Per reached host: proc data that day (proc_day), new processes within 10 min after the logon that reached
@@ -133,9 +141,10 @@ class GroupStore:
 
 
 def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame,
-             seed_type: str = "host", now: int | None = None) -> Spread:
+             seed_type: str = "host", now: int | None = None, isolated: dict | None = None) -> Spread:
     """Reached hosts -> long account x column matrix. Pure pandas, so it is unit-tested without data. now: the clock;
-    a host reached less than WINDOW_S before it has no new-process flag yet."""
+    a host reached less than WINDOW_S before it has no new-process flag yet. isolated: {host: when it is back} for the
+    hosts the SOC keeps isolated at now (soc_state.in_force_until)."""
     hg = host_group.set_index("host")
     h = reached.copy()
     h["kind"] = h["host"].map(hg["kind"]).fillna("no_logons")
@@ -153,12 +162,13 @@ def assemble(seed: str, t0: int, reached: pd.DataFrame, host_group: pd.DataFrame
                      or int(d) - int(f) < WARMUP_DAYS else bool(int(n) > 0)
                      for o, p, n, f, d in zip(still_open, proc_day, n_new, hfd, day)]
     h = h.drop(columns=[c for c in ("proc_day", "n_new", "host_first_day") if c in h])
+    h["isolated_until"] = h["host"].map(isolated or {}).astype("Int64")
     if h.empty:
-        empty = pd.DataFrame(columns=["account", "column", "n_hosts", "n_new_proc", "first_t", "hosts"])
+        empty = pd.DataFrame(columns=["account", "column", "n_hosts", "n_new_proc", "n_isolated", "first_t", "hosts"])
         return Spread(seed, t0, h, empty, [], [], seed_type)
-    m = (h.assign(new=h["new_proc"].fillna(False).astype(bool))
+    m = (h.assign(new=h["new_proc"].fillna(False).astype(bool), cut=h["isolated_until"].notna())
          .groupby(["via_user", "column"], as_index=False)
-         .agg(n_hosts=("host", "size"), n_new_proc=("new", "sum"), first_t=("t", "min"),
+         .agg(n_hosts=("host", "size"), n_new_proc=("new", "sum"), n_isolated=("cut", "sum"), first_t=("t", "min"),
               hosts=("host", lambda s: ", ".join(sorted(s, key=lambda x: (len(x), x))))))
     m = m.rename(columns={"via_user": "account"})
     first_col = h.groupby("column")["t"].min()
@@ -186,6 +196,7 @@ def group_table(sp: Spread, group_summary: pd.DataFrame) -> pd.DataFrame:
             "share_reached": round(len(sub) / float(gs.loc[col, "n_hosts"]), 3) if is_group and col in gs.index else None,
             "reached_with_proc_data": int(with_proc.sum()),
             "reached_new_process": int(sub.loc[with_proc, "new_proc"].astype(bool).sum()),
+            "isolated_now": int(sub["isolated_until"].notna().sum()),
             "accounts": int(sub["via_user"].nunique()),
             "first_t": int(sub["t"].min()),
             "first_reached": clock(int(sub["t"].min())),

@@ -6,7 +6,9 @@ what to do; the account x group matrix (rows = accounts the spread moved through
 shared servers and ungrouped hosts in gray, number = hosts reached, amber dot = a new process right after the
 logon); the groups to isolate, in order; the details and the red team evaluation in expanders.
 The spread is the team's tree (analysis/spread.py, as in V5), as known at the dashboard's clock; the groups are a
-fixed map built from all 58 days (see dashboard/group_data.py).
+fixed map built from all 58 days (see dashboard/group_data.py). Once the closed-loop SOC replay runs
+(docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, a line over the matrix says what the SOC has
+isolated or reset, and a box marks the cells and a column counts the groups' hosts it keeps isolated.
 Entry points: render() as a page; render_from_context(st.session_state["investigation_context"]) from V3.
 """
 from __future__ import annotations
@@ -18,9 +20,11 @@ import streamlit as st
 
 from analysis.spread import LOOK_BACK_H, WINDOW_H
 from dashboard import clock as sim_clock
+from dashboard import soc_replay as sr
+from dashboard import soc_state as soc
 from dashboard.clock import moment
 from dashboard.group_data import SERVERS, UNGROUPED, GroupStore, Spread, clock, evidence, missing_inputs
-from dashboard.page_text import MUTED, heading, mark, n_of
+from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, held_until, mark, n_of, soc_line
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
 from dashboard.spread_data import LAST_DAY, data_root, raised_at, start_of
 from dashboard.style import AMBER, style_figure
@@ -51,10 +55,19 @@ def _events(root: str, out: str, seed_type: str, seed: str, start: int) -> list:
     return _store(root, out).events(seed_type, seed, start)
 
 
+def _soc_key(out: str):
+    """The session's SOC replay as a cache key (soc_replay.session_key); None before its inputs exist."""
+    return None if sr.missing_inputs(out) else sr.session_key(st.session_state)
+
+
+def _soc_run(out: str, soc_key) -> soc.SocRun | None:
+    return None if soc_key is None else sr.run_for(out, soc_key)
+
+
 @st.cache_data(show_spinner=False, max_entries=64)
-def _spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, now: int) -> Spread:
+def _spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, now: int, soc_key=None) -> Spread:
     evts = _events(root, out, seed_type, seed, start_of(t_alert))
-    return _store(root, out).spread(seed_type, seed, t_alert, now, evts=evts)
+    return _store(root, out).spread(seed_type, seed, t_alert, now, evts=evts, run=_soc_run(out, soc_key))
 
 
 def _bin(n: int) -> int:
@@ -134,8 +147,9 @@ def matrix_cells(sp: Spread, max_accounts: int = MAX_ACCOUNTS, max_groups: int =
 def _hover(r, group_sizes: dict) -> str:
     size = f" of {group_sizes[r.column]}" if r.column in group_sizes else ""
     hosts = r.hosts if r.hosts.count(",") < 12 else ", ".join(r.hosts.split(", ")[:12]) + ", …"
+    cut = f"Isolated now by the SOC: {int(r.n_isolated)}<br>" if getattr(r, "n_isolated", 0) else ""
     return (f"<b>{r.account}</b> → {r.column}<br>Hosts reached: {r.n_hosts}{size}<br>"
-            f"With a new process ≤10 min after the logon: {r.n_new_proc}<br>"
+            f"With a new process ≤10 min after the logon: {r.n_new_proc}<br>{cut}"
             f"First reached: {clock(r.first_t)}<br>{hosts}")
 
 
@@ -149,8 +163,9 @@ def _steps(ramp: list[str]) -> list:
 
 def build_figure(sp: Spread, group_sizes: dict, max_accounts: int = MAX_ACCOUNTS, max_groups: int = MAX_GROUPS):
     """Account x group matrix: a number in each cell (hosts reached), blue for machine groups, gray for the context
-    columns, an amber dot where a new process ran right after the logon. Returns (figure, hidden accounts, hidden
-    group columns)."""
+    columns, an amber dot where a new process ran right after the logon, and a box, in the ink V5 draws its cut-offs
+    in, where the SOC keeps some of the cell's hosts isolated now. Returns (figure, hidden accounts, hidden group
+    columns)."""
     accounts, groups, context, xpos, cells, hid_a, hid_g = matrix_cells(sp, max_accounts, max_groups)
     n = len(accounts)
     fig = go.Figure()
@@ -177,6 +192,14 @@ def build_figure(sp: Spread, group_sizes: dict, max_accounts: int = MAX_ACCOUNTS
             hovertext=[f"{r.account} → {r.column}: a new process started within {WINDOW_S // 60} min after the "
                        f"logon on {_n(int(r.n_new_proc), 'host')}" for r in new.itertuples(index=False)],
             hoverinfo="text", showlegend=False))
+    cut = cells[cells["n_isolated"] > 0] if "n_isolated" in cells else cells.iloc[0:0]
+    if len(cut):   # top left, across from the new-process dot: a square, as V5 boxes an isolated host
+        fig.add_trace(go.Scatter(
+            x=cut["x"] - 0.33, y=cut["i"] - 0.26, mode="markers", name="Isolated now",
+            marker={"symbol": "square-open", "color": CUT_COLOR, "size": 9, "line": {"color": CUT_COLOR, "width": 2}},
+            hovertext=[f"{r.account} → {r.column}: the SOC keeps {int(r.n_isolated)} of the {_n(int(r.n_hosts), 'host')}"
+                       " isolated now" for r in cut.itertuples(index=False)],
+            hoverinfo="text", showlegend=False))
     span = len(groups) + len(context) + (GAP if groups and context else 0)
     cell_w = min(CELL_W, (FIG_W - LABEL_W) / max(span, 1))
     size_line = cell_w >= 58         # the group's size under its name, when the column has room for it
@@ -198,7 +221,7 @@ def build_figure(sp: Spread, group_sizes: dict, max_accounts: int = MAX_ACCOUNTS
     return fig, hid_a, hid_g
 
 
-def legend_html(has_context: bool, has_new: bool) -> str:
+def legend_html(has_context: bool, has_new: bool, has_isolated: bool = False) -> str:
     """The key under the matrix, written out (Plotly's colorbar shows a continuous scale, not 4 steps)."""
     def chip(color: str, label: str) -> str:
         return (f"<span style='display:inline-block;width:0.9em;height:0.9em;background:{color};border-radius:2px;"
@@ -208,22 +231,28 @@ def legend_html(has_context: bool, has_new: bool) -> str:
         parts.append(chip(GRAY_RAMP[1], "gray: shared servers and ungrouped hosts, not one unit to isolate"))
     if has_new:
         parts.append(f"{mark(AMBER)} a new process started within {WINDOW_S // 60} min after the logon")
+    if has_isolated:
+        parts.append(f"{mark(CUT_COLOR, '▢')} some of the hosts isolated now by the SOC")
     return (f"<div style='font-size:0.85rem;color:{MUTED};line-height:1.8;margin-bottom:1.2rem'>"
             f"{' · '.join(parts)}</div>")
 
 
-def groups_table(gt: pd.DataFrame) -> pd.DataFrame:
+def groups_table(gt: pd.DataFrame, soc_on: bool = False) -> pd.DataFrame:
     """The isolation table as shown: groups first in the order to isolate, then the context rows; blanks, not
-    'None', where a value does not apply."""
+    'None', where a value does not apply. soc_on: with the SOC replay, a column of the reached hosts it keeps
+    isolated now; it stays while the replay runs, so it does not come and go with the clock."""
     def known(r) -> str:
         if not r.reached_with_proc_data:
             return "not known"
         return f"{r.reached_new_process} of {r.reached_with_proc_data}"
     dash = "–"
+    cut = ({"Isolated now": [f"{LOCK} {int(v)}" if v else "" for v in gt["isolated_now"]]}
+           if soc_on and "isolated_now" in gt else {})
     return pd.DataFrame({
         "Group": gt["column"],
         "Hosts in group": [f"{int(v):,}" if g else dash for v, g in zip(gt["hosts_in_group"], gt["is_group"])],
         "Reached": gt["hosts_reached"].astype(int),
+        **cut,
         "Share reached": gt["share_reached"].astype(float),
         "New process after the logon": [known(r) for r in gt.itertuples(index=False)],
         "First reached": gt["first_reached"],
@@ -268,22 +297,28 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
                     help="Live follows the clock. The other keeps the moment the alert was raised.")
     now = clock_now if show == LIVE else raised
     store = _store(root, out)
-    sp = _spread(root, out, seed_type, seed, int(t_alert), int(now))
+    soc_key = _soc_key(out)
+    run = _soc_run(out, soc_key)
+    sp = _spread(root, out, seed_type, seed, int(t_alert), int(now), soc_key)
     c1.caption((f"{note} · " if note else "")
                + f"Spread from {clock(sp.t0)} ({LOOK_BACK_H:g} h before the alert) to {moment(now)}, the same tree "
                  "as V5.")
     by = "from this host" if seed_type == "host" else "by this account"
     if sp.hosts.empty:
+        if run is not None:
+            st.markdown(soc_status(run, sp, now), unsafe_allow_html=True)
         st.info(f"No remote logon {by} between {clock(sp.t0)} and {moment(now)}, so the spread reached no host.")
         return
     sizes = store.group_summary.set_index("group_id")["n_hosts"].to_dict()
     gt = store.group_table(sp)
     title, subtitle = finding(sp, gt, who, now)
     st.markdown(heading(title, subtitle), unsafe_allow_html=True)
+    if run is not None:
+        st.markdown(soc_status(run, sp, now), unsafe_allow_html=True)
     fig, hid_a, hid_g = build_figure(sp, sizes)
     st.plotly_chart(fig, width="content", key=f"{key}_fig", config={"displayModeBar": False})
-    st.markdown(legend_html(bool(set(sp.columns) & {SERVERS, UNGROUPED}), bool(sp.matrix["n_new_proc"].gt(0).any())),
-                unsafe_allow_html=True)
+    st.markdown(legend_html(bool(set(sp.columns) & {SERVERS, UNGROUPED}), bool(sp.matrix["n_new_proc"].gt(0).any()),
+                            bool(sp.matrix["n_isolated"].gt(0).any())), unsafe_allow_html=True)
     if hid_a or hid_g:
         hidden = " and ".join(x for x in (_n(hid_a, "more account") if hid_a else "",
                                           _n(hid_g, "more group") if hid_g else "") if x)
@@ -292,8 +327,10 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
                    "tables below.")
 
     st.markdown("#### Groups to isolate, in this order")
-    st.dataframe(groups_table(gt), hide_index=True, width="stretch", column_config={
+    st.dataframe(groups_table(gt, run is not None), hide_index=True, width="stretch", column_config={
         "Hosts in group": st.column_config.TextColumn(alignment="right"),
+        "Isolated now": st.column_config.TextColumn(
+            alignment="right", help="Reached hosts the SOC keeps isolated at the clock (the SOC replay)"),
         "Share reached": st.column_config.ProgressColumn(format="percent", min_value=0.0, max_value=1.0,
                                                          color="#1b64be"),
         "New process after the logon": st.column_config.TextColumn(
@@ -317,7 +354,10 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
             f"{WARMUP_DAYS} days of process data, or reached less than {WINDOW_S // 60} min before the clock.\n"
             "- **Matrix:** rows are the accounts the spread moved through, in order of first contact; columns are "
             "the groups in order of first contact, then shared servers and ungrouped hosts. Hover a cell for its "
-            "hosts.")
+            "hosts.\n"
+            "- **SOC:** once the SOC replay runs (`docs/soc-loop.md`), the spread leaves out the logons its cut-offs "
+            "blocked, as V5's tree does: in the replay's world they never happened. A box marks the cells with hosts "
+            "the SOC keeps isolated at the clock, and the table counts them per group.")
     with st.expander("Table view of the matrix"):
         st.dataframe(sp.matrix.assign(first_reached=sp.matrix["first_t"].map(clock)).drop(columns=["first_t"]),
                      hide_index=True, width="stretch")
@@ -328,6 +368,18 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
                        "of the whole period, on the machine group map (analysis/machine_groups.py), not on this "
                        "spread. It only tells how far the groups can be trusted.")
             st.markdown(txt)
+
+
+def soc_status(run: soc.SocRun, sp: Spread, now: int) -> str:
+    """The SOC's line over the matrix, in V5's words: which of the spread's hosts (the start and the hosts its logons
+    came from included) the SOC keeps isolated and which of its accounts reset, at the clock, until when."""
+    h = sp.hosts
+    hosts = set(h["host"]) | set(h["via_host"]) | ({sp.seed} if sp.seed_type == "host" else set())
+    accounts = set(sp.accounts) | ({sp.seed} if sp.seed_type != "host" else set())
+    parts = [held_until("isolated now", soc.in_force_until(run, now, soc.ISOLATE_HOST), hosts),
+             held_until("reset now", soc.in_force_until(run, now, soc.RESET_ACCOUNT), accounts)]
+    said = "; ".join(p for p in parts if p) or "nothing in this spread is isolated or reset now"
+    return soc_line(run.mode == soc.MANUAL, said, "The spread leaves out the logons its cut-offs blocked.")
 
 
 def flagged(t_alert: int) -> str:

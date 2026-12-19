@@ -532,3 +532,116 @@ Change ledger
   budgets; threshold and catch rule; TV4's features and scores; b1, b2, b4 outputs; red team data.
 - Verified by running: b6 8/8 PASS (K4, K4b, K5 max abs diff 0; K7); before/after diff of `eval_if_curves.parquet`
   (only `median_latency_min` of the three proc lists changes, by +10.0 min); tests.
+
+## 15. V6 and the process tab in the closed-loop SOC replay (19/12)
+
+The leader's note of 19/12 (closed-loop SOC, `docs/soc-loop.md`, main `b8daf22`): the dashboard now replays the SOC's
+cut-offs (accounts reset, hosts isolated), and every view must leave out the logons they blocked and show what is cut
+off. TV6's part: V6 and the process tab; the Isolation Forest without the confirmed logons only if time allows; the
+IF as a detector of the loop for V7 is the leader's.
+
+- **V6:** the spread is built from the logons the session's run did not block (`spread_data.without_blocked`, the
+  call V5 makes), so a host reached only through a blocked logon is not reached. Each reached host carries until when
+  the SOC keeps it isolated at the clock (`soc.in_force_until`); the matrix boxes the cells that hold such a host (top
+  left, across from the new-process dot, in the ink V5 draws its cut-offs in), the groups table has an "Isolated now"
+  column, and a line over the matrix says, in V5's words, which of the spread's hosts (the start and the hosts its
+  logons came from included) are isolated and which of its accounts reset, until when.
+- **Process tab:** every logon count and table leaves out the logons the run blocked (DuckDB, `soc.register` and
+  `blocked_sql`): logons into the host, logons followed by a new process, the last logon before a new process, and an
+  account's hosts. Process Starts stay, as the replay removes logons only, so a new process whose logon was blocked
+  stays, without a logon before it. A line under the title names the host's (and the account's) cut-offs in the
+  period, from when to when, and how many logons into the host the tab leaves out; a bar along the top of the timeline
+  shows how long each held, with a dotted line where it began.
+- The views read the run as V5 does (`soc_replay.session_key` as a cache key, `run_for`), from `$LANL_OUT`, in the
+  mode of the SOC switch. Until the replay's inputs exist, the run is None and both views are as before.
+- The SOC line's wording sits once in `dashboard/page_text.py` (`LOCK`, `CUT_COLOR`, `held_until`, `soc_line`).
+
+Checked on the real data with the real replay (`analysis/soc_inputs.py`, 0 FAIL; automatic team, budget 20: 11
+actions, 35 logons confirmed):
+- V6 on an alert on C17693 (day 4 08:00): at day 4 12:00 and day 5 06:00 the tree is the same with and without the
+  SOC (17 hosts); at the end of day 6 it is 17 hosts with the automatic team against 44 without, because the team
+  isolated C17693 at day 4 10:00 and its red team logons after that are gone for good. On the account alert A2
+  (U1723@DOM1) the tree is the same in both modes (22 hosts), and the line names C17693 isolated until day 5 10:00.
+- No reached host of any malicious alert's spread was isolated: the automatic team isolates source hosts only. The box
+  in the matrix is for the analyst on duty, who isolates the hosts V6 points to.
+- The process tab on C22409 (days 15-16) names its isolation from day 15 17:00 to day 16 17:00 and draws the bar; on
+  account U737@DOM1 (day 6) it names the reset from day 6 10:00 to 11:00 and leaves out the 5 logons into C586 it
+  blocked.
+
+Not done in this round (done in §16): the Isolation Forest trained without the confirmed logons. The confirmed logons
+depend on the run (mode, budget, decisions), and once the IF is a detector of the loop (the leader's part) its own
+alerts decide what gets confirmed; how to train it inside the loop is to agree with the leader first. At budget 20
+the automatic team confirms 35 logons, all red team.
+
+Change ledger
+- `dashboard/group_data.py`: `GroupStore.spread(..., run=None)` drops the blocked logons before the tree;
+  `assemble(..., isolated=None)` adds `isolated_until` per host, `n_isolated` per cell; `group_table` adds
+  `isolated_now`.
+- `dashboard/views/host_groups.py`: the run from the session (`_soc_key`, `_soc_run`, part of `_spread`'s cache key);
+  `soc_status()`; the box in `build_figure`; `legend_html(..., has_isolated)`; `groups_table(gt, soc_on)`; a "SOC"
+  line in "How this view is built".
+- `dashboard/process_data.py`: `run=None` on `host_activity`, `user_destinations` and `resolve_context`;
+  `HostActivity.n_logons_blocked` (default 0); `cut_offs()`; `_kept()`.
+- `dashboard/views/process_tab.py`: the run from the session (`_soc`, `_run`, in the cache keys); `soc_status()`;
+  `build_figure(..., cuts=None)`; `_render_period(..., account=None)`; a "SOC" line in "How to read this tab".
+- `dashboard/page_text.py`: `LOCK`, `CUT_COLOR`, `held_until`, `soc_line`.
+- New tests: `tests/test_host_groups_soc.py` (7), `tests/test_process_tab_soc.py` (9): the blocked logons left out,
+  the isolated hosts marked, the cut-offs listed and drawn, nothing changed without a cut-off, and both views as the
+  shell opens them with a run in place of the replay.
+- Not changed: the spread's rules, the machine-group map, the proc tables, the Isolation Forest, any number in
+  `reports/tv6/`; nothing of the leader's (`soc_state.py`, `soc_replay.py`, `docs/soc-loop.md`).
+- Verified by running: 290 tests OK; V6 and the process tab with the real replay in both modes (above); the box and the
+  bar seen in screenshots.
+
+## 16. The Isolation Forest without the logons the SOC confirmed (19/12)
+
+The leader's note of 19/12, "if time allows": leave the confirmed logons out of the Isolation Forest's 7-day training
+window (`soc.confirmed_as_of(run, now)`), as `docs/soc-loop.md` asks of every baseline (a detector that learns
+"normal" from attack data takes later attacks for normal). The leader is adding the IF as a detector of the replay
+(V7's closed-loop numbers); this gives that replay the scores, and measures the effect now, with V3's z-score queues
+as the replay's detectors.
+
+Decided before the run:
+- **What leaves:** the user-hour (one input row) that holds a confirmed logon, from the first fit after its verdict:
+  00:00 of day d, or 00:10 for the lists with the new-process features, as their last hour is complete only then
+  (§14). The features are TV4's and are not recomputed without the logon; the row is the unit the forest learns from.
+- **Only the touched fits are refitted:** a user-hour of day c lies only in the windows of days c+1..c+7. Every other
+  day keeps b3's scores, and a refit with nothing left out must reproduce them exactly (F1) before any is used.
+  Refitted scores are stored as float32, as b3 stores its own (F1 first failed at 3.0e-08 for that reason alone).
+- **Runs:** the automatic team at each of V3's budgets (5-100), the policy's defaults; each list read at the run's own
+  budget, three seeds, V7's two IF lists. Labels: only the replay's automatic verdicts and the evaluation read them.
+- **For the replay:** `FeedbackScorer(lanl_out, data).hour_scores(run.confirmed)` (main list and seed from b3's
+  manifest; loads in ~4 s, rescoring budget 20's confirmations takes ~4 s for 15 refits, a repeated call 0.05 s) and
+  `until_stable(replay_with, scorer)`, which replays and rescores until a replay confirms exactly the logons the
+  scores were trained without. A forest reads only verdicts given before it is fitted, and a verdict comes at least
+  an hour after the hour it judges, so each round settles at least one more day: it ends.
+
+Results (`reports/tv6/isolation_forest_feedback/report.md`; 5/5 checks PASS, 252 fits, 91 s):
+- The automatic team confirms 26-35 logons (11-14 user-hours; at budgets 20 and 100, where `analysis/soc_inputs.py`
+  checks it, all red team), first verdict day 4 08:00-10:00 (day 5 03:00 at budget 5); 8-15 of the 55 daily fits
+  change per list, 43-60 rows left out in all.
+- The scores barely move: on the refitted days the mean |score change| (0.0054-0.0058) is below the mean gap between
+  seeds 0 and 1 on the same rows (0.0061-0.0069). Removing ~5 rows from a window of ~850,000 also changes which 256
+  rows each tree samples, and that, not the rows' content, is most of the change.
+- Over the three seeds, the feedback range overlaps b3's in 41 of 42 comparisons (user-days, events and alerts/day;
+  2 lists x 7 budgets). The exception: IF + new processes at 25/day catches 76.5-78.0% of events with feedback against
+  78.5-79.8% in b3, 1-2 points lower. The largest gap of the main seed, IF + new processes at 20/day, 60.0% -> 54.3% of
+  user-days, sits inside b3's own range (53.7-60.0%). Alerts/day on days 4-30 move both ways (e.g. 38.6 -> 44.6 at
+  15/day, 75.6 -> 67.3 at 25/day), as those days' X_d rests on only a few past days. No consistent effect: with no effect at all,
+  two sets of three seeds fall apart in 2 of the 20 equally likely orderings, so 1 of 42 is no sign of one.
+- What this means: with this attack and this policy, the attack hours are too few to teach the forest anything, so
+  leaving them out is a matter of being right, not of better numbers. It would matter for an attacker who stays
+  longer at a low rate, which LANL's labels do not show.
+
+Change ledger
+- `analysis/isolation_forest.py`: `create_proc_table`, `joined_frame`, `model_matrices` and `forest` taken out of
+  `main()` unchanged, so the new module reads and fits exactly as b3 does. No output changed: F1 refits 17 days x 2
+  lists x 3 seeds with the new functions and gets b3's stored scores exactly; b3 not rerun.
+- New `analysis/isolation_forest_feedback.py`: `fit_time`, `confirmed_rows`, `CausalForest`, `load_inputs`,
+  `load_base`, `FeedbackScorer`, `same_confirmed`, `until_stable`, and the comparison script (checks F1-F5).
+- New `tests/test_isolation_forest_feedback.py` (6): with nothing confirmed it is b3's loop; a row leaves only the fits
+  after its verdict (10 min later for the proc list); only touched days are refitted, each as a direct fit would;
+  first verdict per user-hour; the fixed point is reached, and a replay with none fails.
+- Not changed: b3's and b6's outputs, V7's lines, the IF's features, models and parameters, the budgets, the
+  evaluation rule, the leader's replay (`dashboard/soc_replay.py`).
+- Verified by running: the script on the real data (F1-F5 PASS); `FeedbackScorer` on the real data; tests.

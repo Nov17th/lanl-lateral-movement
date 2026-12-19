@@ -21,3 +21,27 @@ def mark(color: str, symbol: str = "●") -> str:
 def n_of(count: int, word: str, plural: str | None = None) -> str:
     """'1 host', '3 hosts', '1 process', '2 processes'."""
     return f"{count:,} {word if count == 1 else plural or word + 's'}"
+
+
+# The SOC replay's cut-offs (docs/soc-loop.md), as V5 marks them: a lock before the name in text, the ink colour in
+# a chart, which pops out without a new hue.
+LOCK, CUT_COLOR = "🔒", INK
+
+
+def held_until(words: str, held: dict, names, most: int = 3) -> str | None:
+    """'isolated now 🔒 C1 until day 5 10:00, …' for the names in `held` ({name: when it is back}), at most `most`;
+    None when none of them is held."""
+    from dashboard.clock import moment
+    names = sorted(set(names) & set(held), key=lambda x: (len(x), x))
+    if not names:
+        return None
+    shown = ", ".join(f"{LOCK} <b>{n}</b> until {moment(held[n])}" for n in names[:most])
+    return f"{words} {shown}" + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def soc_line(manual: bool, said: str, left_out: str) -> str:
+    """The SOC's line over a view, in V5's words: who decides, what the SOC has cut off (said) and what the view
+    leaves out because of it."""
+    who = "you, on duty" if manual else "the automatic team"
+    return (f"<div style='font-size:0.9rem;line-height:1.5;margin-bottom:0.5rem'><b>SOC ({who}):</b> {said}. "
+            f"{left_out}</div>")

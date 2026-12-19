@@ -241,6 +241,15 @@ the lines stay comparable.
 
 ---
 
+## `curated/tv6/b3_feedback/eval_if_feedback.parquet`
+
+From `analysis/isolation_forest_feedback.py`. One row per (`budget`, `variant`, `method`, `seed`): V7's two Isolation
+Forest lists (`if_no_ntlm`, `if_no_ntlm_proc`) read at the budget `budget` of the SOC replay's automatic team
+(`dashboard/soc_replay.BUDGETS`, V3's choices). `variant`: `b3` (b3's scores) or `feedback` (the same forests fitted
+without the user-hours that hold a logon that run confirmed, by the time of each fit). `seed`: 0, 1, 2. The other
+columns are those of `eval_if_curves.parquet` at `target_budget` = `budget` (the same rule; `alerts_per_day_eval`,
+`recall_user_day`, `recall_event`, `median_latency_min`, ...). No host or account IDs. 84 rows.
+
 ## Data dictionary – TV6 b4 (machine groups for V6; for TV3 to merge into the shared data dictionary)
 
 - **Owner/steward:** TV6

@@ -44,10 +44,12 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
 | b3 | `python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 min | `curated/tv6/b3/` | `reports/tv6/isolation_forest/` |
 | b4 | `python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~20 s | `curated/tv6/b4/` | `reports/tv6/machine_groups/` |
 | b6 | `python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~10 s | `curated/tv6/b6/eval_if_curves.parquet` | `reports/tv6/evaluate_ml/` |
+| b3 without confirmed logons | `python -I analysis/isolation_forest_feedback.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~1.5 min | `curated/tv6/b3_feedback/eval_if_feedback.parquet` | `reports/tv6/isolation_forest_feedback/` |
 | b1 hand-off to TV2 | `python -I pipeline/make_proc_handoff.py --data "${LANL_DATA:-$LANL_OUT}"` | ~30 s | | `reports/tv6/handoff/` |
 
 - Dependencies: b2 needs b1; b3 needs b2 and TV4's outputs; b6 needs b3 and TV4's evaluation outputs; b4 needs only
-  TV3's curated layer. When an input changes, rerun that step and every step after it.
+  TV3's curated layer; b3 without confirmed logons needs b3, b6 and the SOC replay's inputs
+  (`python analysis/soc_inputs.py --out "$LANL_OUT"`). When an input changes, rerun that step and every step after it.
 - Each step checks itself (PASS/FAIL in `checks.json`). If a check FAILs, the earlier outputs are kept.
 - `manifest.json` records the inputs, the library versions and the sha256 of the outputs (lineage). Pass
   `--lanl-out` and `--data` as paths relative to the repo root (for example `../data/processed/out`) so that no
@@ -60,11 +62,12 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
 
 | File | Role |
 |---|---|
-| `dashboard/process_data.py`, `dashboard/views/process_tab.py` | The process tab in V4; shows only what is known at the "now" of the shared clock `dashboard/clock.py` (on main) |
-| `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: account × machine group matrix; the shared spread tree `analysis/spread.py` (as in V5), cut at the shared clock `dashboard/clock.py`; both are on main |
-| `dashboard/page_text.py` | Chart titles (the finding) and subtitles, in V5's style; used by V6 and the process tab |
+| `dashboard/process_data.py`, `dashboard/views/process_tab.py` | The process tab in V4; shows only what is known at the "now" of the shared clock `dashboard/clock.py` (on main); with the SOC replay, without the logons its cut-offs blocked, and with the host's or account's cut-offs in the period |
+| `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: account × machine group matrix; the shared spread tree `analysis/spread.py` (as in V5), cut at the shared clock `dashboard/clock.py`; both are on main; with the SOC replay, without the logons its cut-offs blocked, and with the hosts it keeps isolated marked |
+| `dashboard/page_text.py` | Chart titles (the finding) and subtitles, in V5's style, and the SOC line over a view; used by V6 and the process tab |
 | `dashboard/ml_overlay.py` | The Isolation Forest lines added to TV4's V7 (`render(extra_curves=load_ml_curves())`) |
-| `tests/test_*.py` (TV6's 6 files) | `unittest` tests on synthetic data, run with the team's command `python -m unittest discover -s tests` |
+| `analysis/isolation_forest_feedback.py` | The Isolation Forest trained without the logons the SOC replay confirmed: `FeedbackScorer` and `until_stable` for the replay (`docs/soc-loop.md`), and the comparison with b3 at each of V3's budgets |
+| `tests/test_*.py` (TV6's 9 files) | `unittest` tests on synthetic data, run with the team's command `python -m unittest discover -s tests` |
 
 The views read TV6's tables from the folder V4 reads (`$LANL_OUT`, or `data/` when it is not set), unless `LANL_DATA`
 is set; V6 also reads `$LANL_OUT/analysis/spread/remote_logon.parquet`, as V5 does (built once with
@@ -72,6 +75,11 @@ is set; V6 also reads `$LANL_OUT/analysis/spread/remote_logon.parquet`, as V5 do
 main's `analysis/spread.py`, `dashboard/spread_data.py` and `dashboard/clock.py` are there. The interface agreed with
 TV5 and the two lines that wire the views into the app went to TV5 and the leader as a note; the leader adds them when
 merging.
+
+The closed-loop SOC replay (`docs/soc-loop.md`) reaches V6 and the process tab once its inputs exist under
+`$LANL_OUT/analysis/soc/` (`python analysis/soc_inputs.py --out "$LANL_OUT"`, under a minute here); until then both views
+show the data as before. Both read the session's run as V5 does (`soc_replay.session_key`, `run_for`), in the mode of
+the SOC switch under the clock.
 
 ## Documents
 
