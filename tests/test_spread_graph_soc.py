@@ -1,6 +1,6 @@
 """V5 with the SOC replay: as the shell opens it (Streamlit's AppTest), on the invented world of test_soc_replay, the
 custom start chosen from the hosts and accounts seen so far and the tree without the logons the SOC's cut-offs blocked;
-then the parts that show the cut-offs (the boxes, the strip's lines, the line over the tree and the lists' cells).
+then the parts that show the cut-offs (the locks, the strip's lines, the line over the tree and the lists' cells).
 Run from the repo root: python -m unittest tests.test_spread_graph_soc"""
 import os
 import re
@@ -19,9 +19,9 @@ from analysis.spread import sql_path
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard import spread_data as sd
-from dashboard.views.spread_graph import (CUT_BAR_Y, HALO, NAME_CHAR_PX, ROOT_PX, SIZE, _cut_name_place, _name_widths,
-                                          _soc_status, _matches, accounts_table, build_figure,
-                                          check_table)
+from dashboard.views.spread_graph import (CUT_BAR_Y, DOT_LOCK_PX, HALO, LOCK_PX, NAME_CHAR_PX, ROOT_LOCK_PX,
+                                          _cut_name_place, _matches, _name_widths, _soc_status, accounts_table,
+                                          build_figure, check_table)
 from tests.test_soc_replay import LOGONS, RED_TEAM, at, score_tables
 from tests.test_spread_graph import LATER, H, layout, toy_nodes
 
@@ -201,20 +201,33 @@ class V5SocPartsTests(unittest.TestCase):
         order = sd.check_order(toy_nodes(), 12 * H, {"R": 12 * H + sd.WINDOW})
         self.assertEqual(list(order.loc[order["host"].isin(["R", "L01"]), "open"]), [False, True])
 
-    def test_isolated_hosts_are_boxed_under_their_mark(self):
+    def test_an_isolated_host_is_drawn_as_a_lock(self):
         order = sd.check_order(toy_nodes(), LATER)
         plain = build_figure(*layout(order, "S"), order, 1, LATER)
-        fig = build_figure(*layout(order, "S"), order, 1, LATER, isolated={"R": 2 * 86400, "S": 2 * 86400})
-        names = [t.name for t in fig.data]
-        box = fig.data[names.index("isolated")]
-        self.assertEqual(len(fig.data), len(plain.data) + 1)
-        self.assertEqual((box.marker.symbol, list(box.marker.size)), ("square", [SIZE + 8, ROOT_PX + 4]))  # R, S
-        root = next(i for i, t in enumerate(fig.data) if t.marker.symbol == "diamond")
-        self.assertLess(names.index("isolated"), root)  # under the hosts, so their colour and shape show
+        cut = {"X": 2 * 86400, "R": 2 * 86400, "S": 2 * 86400, "L03": 2 * 86400}  # leaf, relay, start, a dot
+        fig = build_figure(*layout(order, "S"), order, 1, LATER, isolated=cut)
+        self.assertEqual(len(fig.data), len(plain.data) + 1)  # the locks; no frame, which would read as the host picked
+        locked = next(t for t in fig.data if t.name == "locked")
+        self.assertIs(fig.data[-1], locked)  # last, so nothing covers a lock
+        at = {}  # where each host's mark is, and whether it shows
+        for t in fig.data:
+            if t.customdata is not None and t.mode in ("markers", "markers+text") and t.xaxis != "x2":
+                for i, h in enumerate(t.customdata):
+                    opacity = t.marker.opacity[i] if isinstance(t.marker.opacity, tuple) else t.marker.opacity
+                    at[h] = (t.x[i], t.y[i], opacity)
+        locks = {(x, y): size for x, y, size in zip(locked.x, locked.y, locked.textfont.size)}
+        for h, size in (("X", LOCK_PX), ("R", LOCK_PX), ("S", ROOT_LOCK_PX), ("L03", DOT_LOCK_PX)):
+            x, y, opacity = at[h]
+            self.assertEqual((locks[(x, y)], opacity), (size, 0))  # the lock in place of the mark, hidden
+        self.assertEqual(set(locked.text), {"🔒"})
+        self.assertEqual(at["Y"][2], 1)
+        names = next(t for t in fig.data if t.mode == "markers+text" and t.marker.opacity == 0)
+        self.assertEqual(list(names.text), ["Y", "X", "R"])  # names stay as they are, centred where they were
         r = next(t for t in fig.data if t.customdata is not None and "R" in list(t.customdata)
                  and t.hovertext is not None)
         self.assertIn("Isolated by the SOC until end of day 2", r.hovertext[list(r.customdata).index("R")])
-        self.assertTrue(any("isolated now" in a.text for a in fig.layout.annotations))
+        self.assertTrue(any("🔒 isolated now" in a.text for a in fig.layout.annotations))
+        self.assertFalse(any("isolated now" in a.text for a in plain.layout.annotations))
 
     def test_the_start_cut_off_on_the_strip(self):
         order = sd.check_order(toy_nodes(), LATER)

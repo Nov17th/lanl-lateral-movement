@@ -46,16 +46,21 @@ COUNT_HELP = {"Last 24 h": "Hosts this account reached in the last 24 h: they ca
 ROOT_COLOR, BRACKET_COLOR, EDGE_COLOR, PATH_COLOR = "#172033", "#94a3b8", "#dfe4ea", "#a3adbb"
 MAX_TEXT = 60  # above this many hosts drawn one by one, names show on hover only
 SIZE, DOT, ROOT_PX = 10, 6, 16  # a host drawn on its own, a host as a dot in a block, the start's diamond
+# An isolated host is drawn as a lock in place of its mark, about 1.4 times the mark's size, as the lock's body fills
+# about 80% of its box: the start's, a host's and a dot's keep the order of their marks' sizes, and a dot's is about
+# as wide as the dots' pitch (sd.DOT_PX), so it covers no other dot
+ROOT_LOCK_PX, LOCK_PX, DOT_LOCK_PX = 22, 14, 9
 CUT_BAR_Y = 0.04  # the bar of a cut-off of the start on the strip: this far up from its time axis, as a share of it
 CUT_CHAR_PX, CUT_LINE_PX = 7, 16  # a character of a cut-off's name on the strip (11 px text), at most, and its line
 LABEL_LINE_PX, LABEL_CHAR_PX = 16, 6.0  # a line of a block's label (12 px text) and a character of it, at most
 # A white halo, so a name stays readable where an edge passes under it (above a relay, its incoming edge does);
 # a few stacked shadows, as one soft shadow leaves the edge showing through the letters.
 HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px white"
-# The SOC's cut-offs: in the tree and on the strip, in the start's ink, the strongest, as intensity pops out without a
-# new hue (the tree's colours are the check order, light grey is the strip's last 24 h and a list's marked row, blue is
-# the dashboard's own for what is selected); in the lists and the line over the tree, a lock before the words, a mark
-# that pops out without filling the cell, and not the tree's box, which in a list would read as a box to tick.
+# The SOC's cut-offs: on the strip, in the start's ink, the strongest, as intensity pops out without a new hue (the
+# tree's colours are the check order, light grey is the strip's last 24 h and a list's marked row, blue is the
+# dashboard's own for what is selected); a lock, in the tree in place of the host's mark and in the lists and the
+# line over the tree before the name, a mark that pops out without filling a cell or framing a node (a dark frame is
+# the outline of the host picked).
 CUT_COLOR, LOCK = ROOT_COLOR, "🔒"
 ISOLATED, RESET = "Isolated until", "Reset until"  # the lists' columns of the cut-offs
 OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
@@ -180,7 +185,6 @@ def _key(color, circle):
 
 
 RING_KEY = f"<span style='color:{OPEN_COLOR}'>◯</span>"
-BOX_KEY = f"<span style='color:{CUT_COLOR}'>▢</span>"
 
 
 def _rings_drawn(pts):
@@ -214,12 +218,12 @@ def _block_labels(shapes, pts, mode, rings=None):
     return xs, ys, text
 
 
-def _key_line(pts, mode, boxed=False):
+def _key_line(pts, mode, locked=False):
     """A line above the tree for what marks mean, over the hosts it is first read on: circle and square, when hosts
     are drawn on their own (a block's label, often a screen further down, is the legend of its own dots only; not in
     evaluation, where every host is a circle and only colour speaks), and the ring, whenever rings are drawn (a
-    block's label counts its own), or that rings are left off because most hosts can still spread; and the box, when
-    a host of the tree is isolated now (boxed). Empty otherwise."""
+    block's label counts its own), or that rings are left off because most hosts can still spread; and the lock,
+    when a host of the tree is isolated now. Empty otherwise."""
     parts, shapes = [], set(pts["circle"])
     if mode == PRIORITY and not pts["dot"].all():
         words = {True: "first logon there", False: "logged on there before"}
@@ -229,8 +233,8 @@ def _key_line(pts, mode, boxed=False):
         parts.append(f"{RING_KEY} can still spread (last 24 h)")
     elif pts["open"].any():  # no ring does not mean none can spread: the list marks them all
         parts.append(f"{RING_KEY} not drawn: most can still spread")
-    if boxed:
-        parts.append(f"{BOX_KEY} isolated now")
+    if locked:
+        parts.append(f"{LOCK} isolated now")
     return ("&nbsp;" * 6).join(parts)
 
 
@@ -380,10 +384,10 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     share the hosts, and shown apart (split_figure). `picked`, a host chosen in the tree or the check list, is marked:
     a dark outline, its name in bold where names go and the path to it from the start drawn dark. `marked`, the hosts
     an account chosen in its list reached, are marked the same way, without adding names to dots. `isolated`, the
-    hosts the SOC has isolated at `now` ({host: when it is back}), are boxed in, the start too: a frame of its own
-    around the node, so its colour and shape still say its group and how it was reached. `cuts`, the start's own
-    cut-offs up to `now` ((from, to): the host isolated or the account reset), are marked on the strip. Every host
-    and dot carries its name in customdata, for a click to send."""
+    hosts the SOC has isolated at `now` ({host: when it is back}), are drawn as a lock in place of their mark, the
+    start too, so it is in the same place for every host; the lists give their group meanwhile. `cuts`, the start's
+    own cut-offs up to `now` ((from, to): the host isolated or the account reset), are
+    marked on the strip. Every host and dot carries its name in customdata, for a click to send."""
     hops = int(shapes["hop"].max())
     usual = hops + 2 * sd.X_PAD
     # Switching Color by recolours the tree and moves nothing, and nor does the clock: a change in place is seen, a
@@ -447,19 +451,13 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
             px += ([None] if px else []) + x  # a gap between paths
             py += ([None] if py else []) + y
         traces.append(go.Scatter(x=px, y=py, mode="lines", line={"color": ROOT_COLOR, "width": 2}, hoverinfo="skip"))
-    boxed, start_boxed = pts[back.notna()], root[root["id"].isin(isolated)]
-    if len(boxed) or len(start_boxed):  # a box only when there is one, so no trace comes or goes otherwise
-        size = [*np.where(boxed["dot"], DOT + 4, SIZE + 8), *[ROOT_PX + 4] * len(start_boxed)]
-        traces.append(go.Scatter(name="isolated", x=[*boxed["x"], *start_boxed["hop"]],
-                                 y=[*boxed["y"], *start_boxed["y"]], mode="markers", hoverinfo="skip",
-                                 marker={"symbol": "square", "size": size, "color": "rgba(0,0,0,0)",
-                                         "line": {"color": CUT_COLOR, "width": 1.5}}))
     seed_word = f"The {'alerted' if alerted else 'start'} {'host' if seed_type == 'host' else 'account'}"
     traces += [
-        # a space after a boxed start's name, so the name clears its box
         go.Scatter(x=root["hop"], y=root["y"], mode="markers+text", textposition="middle left",
-                   text=[f"{h}\u00a0" if h in isolated else h for h in root["id"]],
-                   marker={"symbol": "diamond", "size": ROOT_PX, "color": ROOT_COLOR}, hoverinfo="text",
+                   text=list(root["id"]), hoverinfo="text",
+                   marker={"symbol": "diamond", "color": ROOT_COLOR,  # sized as its lock, so the name clears it
+                           "size": [ROOT_LOCK_PX if h in isolated else ROOT_PX for h in root["id"]],
+                           "opacity": [0 if h in isolated else 1 for h in root["id"]]},
                    hovertext=[seed_word], customdata=list(root["id"])),
     ]
     for g, (name, color) in enumerate(GROUPS[mode]):
@@ -468,13 +466,14 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
             x=part["x"], y=part["y"], mode="markers", name=name, hoverinfo="text", hovertext=part["hover"],
             customdata=part["host"],
             marker={"size": [DOT if d else SIZE for d in part["dot"]], "color": color,
+                    "opacity": [0 if h in isolated else 1 for h in part["host"]],
                     "symbol": ["circle" if c else "square" for c in part["circle"]],
                     "line": {"color": "white", "width": [0.5 if d else 1 for d in part["dot"]]}}))
     traces.append(go.Scatter(x=rings["x"], y=rings["y"], mode="markers", hoverinfo="skip",
                              marker={"symbol": "circle-open", "color": OPEN_COLOR,
                                      "size": np.where(rings["dot"], DOT + 4, SIZE + 6),
                                      "line": {"width": np.where(rings["dot"], 1, 2)}}))
-    name_px = np.where(named["host"].isin(isolated) & ~named["dot"], SIZE + 8, SIZE)  # a name clears its host's box
+    name_px = np.where(named["host"].isin(isolated) & ~named["dot"], LOCK_PX, SIZE)  # a name clears a lock
     traces.append(go.Scatter(x=named["x"], y=named["y"], textposition=named["position"],
                              text=[f"<b>{h}</b>" if h == picked or h in marked else h for h in named["host"]],
                              mode="markers+text", hoverinfo="skip", marker={"size": name_px, "opacity": 0},
@@ -510,12 +509,19 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
             customdata=[mark.host],
             marker={"size": (DOT if mark.dot else SIZE) + 4, "color": GROUPS[mode][int(mark.group)][1],
                     "symbol": "circle" if mark.circle else "square", "line": {"color": ROOT_COLOR, "width": 2}}))
+    locked, start_locked = pts[back.notna()], root[root["id"].isin(isolated)]
+    if len(locked) or len(start_locked):  # last, so nothing covers a lock; a host picked keeps its outline around it
+        traces.append(go.Scatter(name="locked", x=[*locked["x"], *start_locked["hop"]],
+                                 y=[*locked["y"], *start_locked["y"]], mode="text",
+                                 text=[LOCK] * (len(locked) + len(start_locked)), textposition="middle center",
+                                 textfont={"size": [*np.where(locked["dot"], DOT_LOCK_PX, LOCK_PX),
+                                                    *[ROOT_LOCK_PX] * len(start_locked)]}, hoverinfo="skip"))
     fig = go.Figure(data=traces)
 
     labels = [(y, text) for _, ys, texts in longest for y, text in zip(ys, texts)]
     tree_px = _tree_px(shapes, labels)
     area = tree_px + gap_px + CURVE_PX
-    key_line = _key_line(pts, mode, len(boxed) + len(start_boxed) > 0)
+    key_line = _key_line(pts, mode, bool(set(isolated) & ({*pts["host"], *root["id"]})))
     top = TOP_PX + KEY_PX
     height = top + area + BOTTOM_PX
     per_hop = order.groupby("hop").size()
@@ -1207,9 +1213,10 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
             "24 h, when the hosts reached can still pass the spread on. Each host to check first is a dot on its own "
             "step of the line. Times are relative days of the LANL data, not calendar dates.\n"
             "- **SOC:** with the SOC replay (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked. "
-            "A host isolated now is boxed and can no longer pass the spread on; the line over the tree says until "
-            "when, as does the lock in the lists. On the strip, a dark line and bar mark when the start itself "
-            "was isolated or reset, and a hover on the line says until when: the count before it stays as it was.\n"
+            "A host isolated now is drawn as a lock (the lists have it before the name) and can no longer pass the "
+            "spread on; the line over the tree says until when. On the strip, a dark line and bar "
+            "mark when the start itself was isolated or reset, and a hover on the line says until when: the count "
+            "before it stays as it was.\n"
             "- **Red team label (evaluation):** red marks hosts the red team had logged on to by then, from any of "
             "its start hosts; with the SOC replay, only by its logons the cut-offs did not block.")
 
