@@ -1,0 +1,44 @@
+{
+ "script": "analysis/machine_groups_rolling.py",
+ "finished_utc": "2026-12-19T14:49:20Z",
+ "runtime_s": 253.0,
+ "versions": {
+  "python": "3.11.14",
+  "duckdb": "2.0.0",
+  "pandas": "3.1.1",
+  "networkx": "3.6.1"
+ },
+ "params": {
+  "resolution": 3.0,
+  "seed": 0,
+  "min_group": 5,
+  "cap_quantile": 0.99,
+  "windows": [
+   7,
+   14
+  ],
+  "server_min_users": 20,
+  "days": [
+   2,
+   58
+  ]
+ },
+ "inputs": {
+  "edge_day": "../data/processed/out/curated/edge_day/day=*/*.parquet",
+  "dim_host.parquet": "3ea7a2de4c620429108257b5bef04da71aac2e8fb58be79ba031dc5e1a0a6411",
+  "b4/host_group.parquet": "20b197e01b14863d156e3a3788d2374a6a6f09305881fe2c6b9d022c67af8c5c",
+  "b4/b4_summary.json": "d90f6dc92e11c5d5e45281f698f16852011e06903969002a4c7a351fb881b38a",
+  "sql": {
+   "groups_01_user_host.sql": "dbcb43d98cda69d9ae8b11b027a0259d32a942ef52f5fde9dc7f2eaa7ccf37c6",
+   "groups_02_host_pairs.sql": "351ef2432a1f4c9b709084c17498fc9e8701bd03f17baa32a6fd4ac8cff3c473"
+  }
+ },
+ "outputs": {
+  "b4_rolling_summary.json": {
+   "sha256": "3bd4ce0390e60f04444d7675196b83677ae68a127b8952b47952336d76acb928"
+  },
+  "host_group_by_day.parquet": {
+   "sha256": "25c47bbd1a90adebdfceaa7b28db76ccc905ff1f87857f99d302d78814d7d620"
+  }
+ }
+}

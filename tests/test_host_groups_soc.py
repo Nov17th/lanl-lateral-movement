@@ -61,7 +61,7 @@ class SpreadWithTheSocTests(unittest.TestCase):
         assert h.loc["A", "isolated_until"] == T0 + 2 * H + 50 + DAY and pd.isna(h.loc["B", "isolated_until"])
         m = sp.matrix.set_index(["account", "column"])
         assert m.loc[("u1", "G001"), "n_isolated"] == 1
-        gt = group_table(sp, self.store.group_summary).set_index("column")
+        gt = self.store.group_table(sp).set_index("column")
         assert gt.loc["G001", "isolated_now"] == 1
         # a day later A is back: nothing is isolated, though the logons blocked meanwhile stay out
         later = self.store.spread("host", "S", T_ALERT, T0 + 2 * H + 51 + DAY, run=make_run())

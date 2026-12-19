@@ -1,0 +1,37 @@
+history,days,map,window_is_all_earlier_days,new_targets,in_a_group,hit_rate,random,lift
+all earlier days,2-8,"days 1-58 (fixed, V6)",fixed map,23,14,0.7143,0.0357,19.98
+all earlier days,2-8,days 31-58 (fixed),fixed map,23,11,0.6364,0.0287,22.2
+all earlier days,2-8,"past 7 d, window servers",yes,23,10,0.7,0.0557,12.56
+all earlier days,2-8,"past 14 d, window servers",yes,23,10,0.7,0.0557,12.56
+all earlier days,2-8,"past 7 d, 58-day servers",yes,23,9,0.6667,0.0442,15.08
+all earlier days,2-8,"past 14 d, 58-day servers",yes,23,9,0.6667,0.0442,15.08
+all earlier days,9-15,"days 1-58 (fixed, V6)",fixed map,267,191,0.7958,0.4312,1.85
+all earlier days,9-15,days 31-58 (fixed),fixed map,267,160,0.7688,0.3959,1.94
+all earlier days,9-15,"past 7 d, window servers",no,267,151,0.7219,0.3956,1.82
+all earlier days,9-15,"past 14 d, window servers",yes,267,149,0.7315,0.3918,1.87
+all earlier days,9-15,"past 7 d, 58-day servers",no,267,138,0.7029,0.3963,1.77
+all earlier days,9-15,"past 14 d, 58-day servers",yes,267,138,0.7101,0.4067,1.75
+all earlier days,16-58,"days 1-58 (fixed, V6)",fixed map,10,10,1.0,0.622,1.61
+all earlier days,16-58,days 31-58 (fixed),fixed map,10,8,0.875,0.5852,1.5
+all earlier days,16-58,"past 7 d, window servers",no,10,8,0.875,0.5243,1.67
+all earlier days,16-58,"past 14 d, window servers",no,10,9,0.8889,0.5542,1.6
+all earlier days,16-58,"past 7 d, 58-day servers",no,10,8,0.75,0.5243,1.43
+all earlier days,16-58,"past 14 d, 58-day servers",no,10,9,0.8889,0.554,1.6
+same day,2-8,"days 1-58 (fixed, V6)",fixed map,23,13,0.5385,0.0246,21.89
+same day,2-8,days 31-58 (fixed),fixed map,23,11,0.4545,0.0214,21.24
+same day,2-8,"past 7 d, window servers",yes,23,9,0.5556,0.0532,10.44
+same day,2-8,"past 14 d, window servers",yes,23,9,0.5556,0.0532,10.44
+same day,2-8,"past 7 d, 58-day servers",yes,23,8,0.5,0.0373,13.41
+same day,2-8,"past 14 d, 58-day servers",yes,23,8,0.5,0.0373,13.41
+same day,9-15,"days 1-58 (fixed, V6)",fixed map,321,212,0.717,0.2177,3.29
+same day,9-15,days 31-58 (fixed),fixed map,321,179,0.6648,0.2093,3.18
+same day,9-15,"past 7 d, window servers",no,321,176,0.6761,0.2046,3.3
+same day,9-15,"past 14 d, window servers",yes,321,174,0.6782,0.1801,3.76
+same day,9-15,"past 7 d, 58-day servers",no,321,154,0.6364,0.1992,3.19
+same day,9-15,"past 14 d, 58-day servers",yes,321,155,0.6323,0.1911,3.31
+same day,16-58,"days 1-58 (fixed, V6)",fixed map,47,36,0.6111,0.0718,8.51
+same day,16-58,days 31-58 (fixed),fixed map,47,27,0.4444,0.0671,6.63
+same day,16-58,"past 7 d, window servers",no,47,29,0.4138,0.0537,7.71
+same day,16-58,"past 14 d, window servers",no,47,30,0.4,0.0835,4.79
+same day,16-58,"past 7 d, 58-day servers",no,47,23,0.3043,0.0425,7.16
+same day,16-58,"past 14 d, 58-day servers",no,47,28,0.3929,0.0837,4.69

@@ -43,12 +43,15 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
 | b2 | `python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~40 min with duckdb 2.0.0 (~2.5 min with 2.0.1) | `curated/tv6/{proc_new_flags,logon_proc,host_hour_proc,user_hour_proc}`, `curated/tv6/c17693_hosts.csv` (names hosts, so it stays in the data folder and is not committed) | `reports/tv6/logon_proc/` |
 | b3 | `python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 min | `curated/tv6/b3/` | `reports/tv6/isolation_forest/` |
 | b4 | `python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~20 s | `curated/tv6/b4/` | `reports/tv6/machine_groups/` |
+| b4 from past days only | `python -I analysis/machine_groups_rolling.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 min | `curated/tv6/b4_rolling/` (names hosts, so it stays in the data folder) | `reports/tv6/machine_groups_rolling/` |
 | b6 | `python -I analysis/evaluate_ml.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~10 s | `curated/tv6/b6/eval_if_curves.parquet` | `reports/tv6/evaluate_ml/` |
 | b3 without confirmed logons | `python -I analysis/isolation_forest_feedback.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~1.5 min | `curated/tv6/b3_feedback/eval_if_feedback.parquet` | `reports/tv6/isolation_forest_feedback/` |
 | b1 hand-off to TV2 | `python -I pipeline/make_proc_handoff.py --data "${LANL_DATA:-$LANL_OUT}"` | ~30 s | | `reports/tv6/handoff/` |
 
 - Dependencies: b2 needs b1; b3 needs b2 and TV4's outputs; b6 needs b3 and TV4's evaluation outputs; b4 needs only
-  TV3's curated layer; b3 without confirmed logons needs b3, b6 and the SOC replay's inputs
+  TV3's curated layer; b4 from past days only (the maps V6 reads) needs b4 (its parameters, its maps and
+  `reports/tv6/machine_groups/eval.csv`);
+  b3 without confirmed logons needs b3, b6 and the SOC replay's inputs
   (`python analysis/soc_inputs.py --out "$LANL_OUT"`). When an input changes, rerun that step and every step after it.
 - Each step checks itself (PASS/FAIL in `checks.json`). If a check FAILs, the earlier outputs are kept.
 - `manifest.json` records the inputs, the library versions and the sha256 of the outputs (lineage). Pass
@@ -56,14 +59,14 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
   machine path ends up in a committed manifest. `report.md` is the version for readers, written by the script, not
   edited by hand.
 - No step reads the red team labels before the model or the machine-group map is written. Labels are used only for
-  evaluation (b6, and the last part of b4).
+  evaluation (b6, and the last part of b4 and of b4 from past days only).
 
 ## Dashboard (b4, b5, b6)
 
 | File | Role |
 |---|---|
 | `dashboard/process_data.py`, `dashboard/views/process_tab.py` | The process tab in V4; shows only what is known at the "now" of the shared clock `dashboard/clock.py` (on main); with the SOC replay, without the logons its cut-offs blocked, and with the host's or account's cut-offs in the period |
-| `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: account × machine group matrix; the shared spread tree `analysis/spread.py` (as in V5), cut at the shared clock `dashboard/clock.py`; both are on main; with the SOC replay, without the logons its cut-offs blocked, and with the hosts it keeps isolated marked |
+| `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: account × machine group matrix; the shared spread tree `analysis/spread.py` (as in V5), cut at the shared clock `dashboard/clock.py`; both are on main; the machine groups of the clock's day, from the 14 days before it (`curated/tv6/b4_rolling/`); with the SOC replay, without the logons its cut-offs blocked, and with the hosts it keeps isolated marked |
 | `dashboard/page_text.py` | Chart titles (the finding) and subtitles, in V5's style, and the SOC line over a view; used by V6 and the process tab |
 | `dashboard/ml_overlay.py` | The Isolation Forest lines added to TV4's V7 (`render(extra_curves=load_ml_curves())`) |
 | `analysis/isolation_forest_feedback.py` | The Isolation Forest trained without the logons the SOC replay confirmed: `FeedbackScorer` and `until_stable` for the replay (`docs/soc-loop.md`), and the comparison with b3 at each of V3's budgets |

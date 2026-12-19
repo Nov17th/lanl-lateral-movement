@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Machine groups for V6: two hosts belong together when the same accounts work on both.
+"""Machine groups: two hosts belong together when the same accounts work on both (the method V6's daily maps use).
 
 LANL has no host names, subnets or asset inventory, so the groups are guessed from behaviour; they are a hint
 for reading a spread, not a fact.
@@ -16,7 +16,7 @@ for reading a spread, not a fact.
 Reads   <LANL_OUT>/curated/edge_day, <LANL_OUT>/curated/dim_host.parquet, <LANL_OUT>/redteam
 Writes  <data>/curated/tv6/b4/host_group.parquet     one row per host: role, kind, group, days 31-58 map
         <data>/curated/tv6/b4/group_summary.parquet  one row per group: hosts, roles, accounts that use it
-        <data>/curated/tv6/b4/b4_summary.json        parameters and the evaluation numbers V6 quotes
+        <data>/curated/tv6/b4/b4_summary.json        parameters (read by machine_groups_rolling.py) and the evaluation
         reports/tv6/machine_groups/: report.md, checks.json, resolution_scan.csv, eval*.csv, manifest.json
 """
 from __future__ import annotations
@@ -42,9 +42,9 @@ from sklearn.metrics import adjusted_rand_score
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 SQL = HERE / "sql"
-# The main map uses all 58 days on purpose: V6 reads it as a fixed host inventory, like the asset list a SOC already
-# has, not as something known at the dashboard's clock (only V6's spread follows the clock). The days 31-58 map
-# checks that the groups do not hinge on the attacker's own logons.
+# The main map uses all 58 days: it fixes the method and its parameters, which analysis/machine_groups_rolling.py
+# reuses for the daily maps V6 reads (a map from all 58 days would show the analyst logons that have not happened
+# yet). The days 31-58 map checks that the groups do not hinge on the attacker's own logons.
 MAIN_DAYS = (1, 58)
 QUIET_DAYS = (31, 58)   # no labelled red team
 

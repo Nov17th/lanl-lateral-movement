@@ -5,9 +5,9 @@ the most reached hosts. The page reads top-down like V5: a title that states the
 what to do; the account x group matrix (rows = accounts the spread moved through, columns = machine groups, then
 shared servers and ungrouped hosts in gray, number = hosts reached, amber dot = a new process right after the
 logon); the groups to isolate, in order; the details and the red team evaluation in expanders.
-The spread is the team's tree (analysis/spread.py, as in V5), as known at the dashboard's clock; the groups are a
-fixed map built from all 58 days (see dashboard/group_data.py). Once the closed-loop SOC replay runs
-(docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, a line over the matrix says what the SOC has
+The spread is the team's tree (analysis/spread.py, as in V5), as known at the dashboard's clock; the groups are the
+map of the clock's day, built from the 14 days before it (see dashboard/group_data.py). Once the closed-loop SOC
+replay runs (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, a line over the matrix says what the SOC has
 isolated or reset, and a box marks the cells and a column counts the groups' hosts it keeps isolated.
 Entry points: render() as a page; render_from_context(st.session_state["investigation_context"]) from V3.
 """
@@ -23,7 +23,8 @@ from dashboard import clock as sim_clock
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.clock import moment
-from dashboard.group_data import SERVERS, UNGROUPED, GroupStore, Spread, clock, evidence, missing_inputs
+from dashboard.group_data import (MAP_DAYS, SERVERS, UNGROUPED, GroupStore, Spread, clock, evidence,
+                                  missing_inputs)
 from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, held_until, mark, n_of, soc_line
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
 from dashboard.spread_data import LAST_DAY, data_root, raised_at, start_of
@@ -78,6 +79,14 @@ def _bin(n: int) -> int:
 
 
 _n = n_of
+
+
+def map_note(sp: Spread) -> str:
+    """Which group map the view uses: the clock's day's, and the days it is built from."""
+    if sp.map_window is None:
+        return f"No machine-group map on day {sp.map_day} (it needs earlier days): every host is ungrouped."
+    a, b = sp.map_window
+    return f"Machine groups: day {sp.map_day}'s map, built from " + (f"day {a}." if a == b else f"days {a}–{b}.")
 
 
 def finding(sp: Spread, gt: pd.DataFrame, who: str, now: int) -> tuple[str, str]:
@@ -271,8 +280,9 @@ def _evidence_text(ev: pd.DataFrame, n_groups_now: int) -> str | None:
         mark = "**" if str(r.groups_touched) == stage else ""
         parts.append(f"{mark}{r.groups_touched} touched: {r.hit_rate:.0%} vs {r.random:.0%} at random, "
                      f"~{r.median_hosts_in_touched_groups:.0f} hosts{mark}")
-    return ("**Red team evidence (days 31-58 map):** on the same day, the attacker's next new target "
-            "was inside the groups it had already touched — " + "; ".join(parts) + ". "
+    return (f"**Red team evidence (each event on its own day's map, from the {MAP_DAYS} days before):** on the "
+            "same day, the attacker's next new target was inside the groups it had already touched — "
+            + "; ".join(parts) + ". "
             f"This spread has touched **{n_groups_now}** group(s): "
             + ("isolating them is selective." if n_groups_now <= 10
                else "isolating all of them is barely better than random; start with the groups that have the most "
@@ -302,14 +312,14 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
     sp = _spread(root, out, seed_type, seed, int(t_alert), int(now), soc_key)
     c1.caption((f"{note} · " if note else "")
                + f"Spread from {clock(sp.t0)} ({LOOK_BACK_H:g} h before the alert) to {moment(now)}, the same tree "
-                 "as V5.")
+                 f"as V5. {map_note(sp)}")
     by = "from this host" if seed_type == "host" else "by this account"
     if sp.hosts.empty:
         if run is not None:
             st.markdown(soc_status(run, sp, now), unsafe_allow_html=True)
         st.info(f"No remote logon {by} between {clock(sp.t0)} and {moment(now)}, so the spread reached no host.")
         return
-    sizes = store.group_summary.set_index("group_id")["n_hosts"].to_dict()
+    sizes = store.group_summary(sp.map_day).set_index("group_id")["n_hosts"].to_dict()
     gt = store.group_table(sp)
     title, subtitle = finding(sp, gt, who, now)
     st.markdown(heading(title, subtitle), unsafe_allow_html=True)
@@ -346,9 +356,11 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
             f"{by}, from {LOOK_BACK_H:g} h before the alert; later hops follow only an account's first remote logon "
             f"to a host (a new edge), within {WINDOW_H:g} h after the source host was reached; each host counts once, "
             "at its earliest time. Only logons up to the clock are used.\n"
-            "- **Machine groups:** a fixed map, guessed once from which accounts use which hosts over all 58 days "
-            "(`analysis/machine_groups.py`) and used like the asset list a SOC already has. They are a guess from "
-            "behaviour, not a real inventory; only the spread follows the clock.\n"
+            f"- **Machine groups:** guessed from which accounts use which hosts, rebuilt each day at 00:00 from the "
+            f"{MAP_DAYS} days before it only (`analysis/machine_groups_rolling.py`), so the map uses nothing the "
+            "analyst could not have seen at the clock. A guess from behaviour, not a real inventory. The map changes "
+            "from one day to the next (about a quarter of the hosts move to another group), so group names hold for "
+            "one day only; a host with no logon in those days is ungrouped. On day 1 there is no map yet.\n"
             f"- **New process:** a process never seen on that host started within {WINDOW_S // 60} min after the "
             f"logon that reached it. Not known for hosts without process data that day, in their first "
             f"{WARMUP_DAYS} days of process data, or reached less than {WINDOW_S // 60} min before the clock.\n"
@@ -365,8 +377,8 @@ def render_spread(root: str, out: str, seed_type: str, seed: str, t_alert: int, 
     if txt:
         with st.expander("Does isolating whole groups pay off? (evaluation with the red team labels)"):
             st.caption("Not something an analyst on shift has: it is measured afterwards, with the red team labels "
-                       "of the whole period, on the machine group map (analysis/machine_groups.py), not on this "
-                       "spread. It only tells how far the groups can be trusted.")
+                       "of the whole period, on the same daily maps (analysis/machine_groups_rolling.py), not on "
+                       "this spread. It only tells how far the groups can be trusted.")
             st.markdown(txt)
 
 
@@ -404,9 +416,9 @@ def _roots_or_stop() -> tuple[str, str] | None:
     root = tv6_root()
     missing = missing_inputs(root, out)
     if missing:
-        st.error("Missing inputs: " + ", ".join(missing) + ". Build them with pipeline/run_logon_proc.py and "
-                 "analysis/machine_groups.py (docs/tv6.md), and with `python analysis/spread.py --out $LANL_OUT` for "
-                 "the tree's logon table, as for V5.")
+        st.error("Missing inputs: " + ", ".join(missing) + ". Build them with pipeline/run_logon_proc.py, "
+                 "analysis/machine_groups.py and then analysis/machine_groups_rolling.py (docs/tv6.md), and with "
+                 "`python analysis/spread.py --out $LANL_OUT` for the tree's logon table, as for V5.")
         return None
     return str(root), str(out)
 

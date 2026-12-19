@@ -645,3 +645,115 @@ Change ledger
 - Not changed: b3's and b6's outputs, V7's lines, the IF's features, models and parameters, the budgets, the
   evaluation rule, the leader's replay (`dashboard/soc_replay.py`).
 - Verified by running: the script on the real data (F1-F5 PASS); `FeedbackScorer` on the real data; tests.
+
+## 17. Machine groups from past days only (19/12)
+
+The review of 15/12 (`README_1512.md`, V6) noted that the machine groups are built from all 58 days; §8 kept the
+fixed map and stated it as a host inventory, like a SOC's asset list. This round measures what that choice hides:
+maps rebuilt every day from the past 7 or 14 days only, put through the same red team walk as the fixed map.
+
+Design (as in `analysis/machine_groups_rolling.py`; labels are read only after every map is written):
+- **Same method:** b4's parameters (resolution 3, seed 0, groups of >= 5 hosts, broad accounts above the 0.99
+  quantile, taken over the window). The map of day d uses days max(1, d-W) to d-1, with W = 7 (the z-score's
+  window) and 14: 4 maps x 57 days.
+- **Two sources of look-ahead kept apart:** the server list rebuilt from the window with `dim_host`'s rule ("window
+  servers": nothing from day d on), or `dim_host`'s list over all 58 days ("58-day servers").
+- **Label-free first:** how a map changes from one day to the next: ARI between consecutive days against the ARI of
+  two seeds on the same day (the algorithm's own noise), and the share of grouped hosts that move to another group
+  (groups matched one-to-one by shared hosts).
+- **Then b4's walk**, each event on its own day's map; R4 checks that on the fixed maps it gives b4's numbers. Maps
+  compared on all new targets and on the targets that are in a group on every map.
+
+Results (`reports/tv6/machine_groups_rolling/report.md`; 5/5 checks PASS, ~4 min):
+- The past-days maps hold fewer hosts in groups (median 5,231 for 7 days and 6,983 for 14, against 11,497 on the
+  fixed map), so fewer red team targets fall in a group: 56% of the new targets, against 72%.
+- On the same events the lift is the same: 1.97 / 2.01 (7 / 14 days) against 1.97 for the fixed map, history from
+  the start; 3.62 / 3.89 against 3.87, the same day. The hit rate is lower (75-76% against 83%), and so is the random
+  baseline.
+- The groups do not hold from one day to the next: ARI between consecutive days 0.51-0.53 (7 days) and 0.61-0.64
+  (14 days), against 0.75-0.79 for two seeds on the same graph; 26-29% of grouped hosts change group every day, and
+  of the hosts in a group on every full-window day about 80% move 4 times or more. ARI with the fixed map: 0.15-0.23.
+- The 58-day server list does not help: the server list from the window puts slightly more targets in a group (56%
+  against 52%) at about the same lift.
+
+Added after seeing the results (19/12): **the red team's timing against the windows.** A W-day map of day d is the
+map of all earlier days as long as d <= W + 1, and 587 of the 715 events (82%) fall on days 9-15. So the past-14-day
+map is the map of all earlier days for 89% of the events, the 7- and 14-day maps are the same map up to day 8 (new
+check R5: 0 of 14 day maps differ), and on the red team the two window lengths differ only from day 9 on. Both are
+shorter than the history only from day 16 on, where 10 new targets have history from the start (47 the same day).
+The report now says so and splits the walk by event day (`eval_by_period.csv`). On days 9-15, where the evidence
+is, the lift with history from the start is 1.85 for the fixed map, 1.82 for 7 days and 1.87 for 14 days (here the
+map of all earlier days); the same day, 3.29, 3.30 and 3.76. No earlier number changed: the earlier CSVs and the map
+table are byte-identical to the first run.
+
+What this means:
+- The fixed map's look-ahead does not make V6's evidence look better: a map built from the past only gives the same
+  lift. What the fixed map adds is coverage (more targets in a group) and a map that stays the same while the analyst
+  works, which a daily map cannot give: a quarter of the hosts change group every day, more than the algorithm's own
+  noise. So V6 keeps the fixed map, and its caption now says why. (Reversed the same day, §18: the question is
+  what the analyst can know at the clock, not which map scores better.)
+- The red team cannot tell 7 days from 14: almost all its events come before day 16. Only the label-free drift tells
+  them apart, and it favours 14 days (steadier from day to day).
+
+Change ledger
+- New `analysis/machine_groups_rolling.py`, which reuses b4's `build_graph`, `communities`, `label_hosts` and `ari`
+  unchanged: checks R1-R5; `curated/tv6/b4_rolling/host_group_by_day.parquet` (names hosts, data folder only);
+  `reports/tv6/machine_groups_rolling/` (counts only).
+- 19/12, after the results: `periods()`, check R5, the "When the red team acts" paragraph and the table by event day
+  in the report, `eval_by_period.csv`. Rerun with paths relative to the repo root (the first run's manifest held a
+  machine path).
+- `dashboard/views/host_groups.py`: one sentence on the past-days maps in "How this view is built".
+- Docs: the run line and its dependencies in `docs/tv6.md`; the table in `docs/tv6-data-dictionary.md`.
+- Not changed: b4's map, parameters and outputs; V6's data and logic; any other report.
+- Verified by running: the script on the real data (5/5 PASS; the earlier CSVs and `host_group_by_day.parquet`
+  byte-identical to the first run); 296 tests OK.
+
+## 18. V6 on the daily map from the past 14 days (19/12)
+
+Decided by the user after §17: a map built from all 58 days shows the analyst groups shaped by logons that have not
+happened yet at the clock. That is a leak whatever the scores say: the question is whether V6 reads the data as the
+analyst would have it, not which map scores better. So V6 now reads the daily maps of §17.
+
+What V6 reads:
+- **At the clock on day d, the `past 14 d, window servers` map of day d:** built at 00:00 of day d from days
+  max(1, d-14) to d-1, its server list included, so it uses nothing from day d on. Day 1 has no map: every host is
+  ungrouped. A host with no logon in those 14 days is not on the map, so it is ungrouped too.
+- **Why 14 days:** the red team cannot tell 7 from 14 (§17); 14 is steadier from one day to the next (next-day ARI
+  0.61 against 0.51), and for most red team events it is the map of all earlier days.
+- **What follows from the map:** group sizes ("Hosts in group", the cumulative hosts to isolate) are that day's.
+  The caption under the time choice names the map ("day 9's map, built from days 1-8"), and "How this view is built"
+  says that the map changes every day, so a group's name holds for one day only. The red team expander quotes the
+  same-day evaluation of these maps by groups touched (1: 50% against 1% at random; 2-3: 47% against 6%; 4-10: 69%
+  against 11%; > 10: 67% against 30%) in place of the days 31-58 map's. The numbers come from the new
+  `b4_rolling_summary.json`, written by the rolling script next to its maps.
+
+What changes for the analyst (real data, 6 h after each alert is raised): C17693 on day 4 08:00, 5 of the 17
+reached hosts in 5 groups, 318 hosts to isolate (fixed map: 7 of 17, 684 hosts); account U1723@DOM1 at the same
+time, 3 of 22 in 3 groups, 214 hosts (fixed: 4 of 22 in 2 groups, 296); C17693 on day 9 10:00, 41 of 82 in 21
+groups, 1,222 hosts (fixed: 57 of 82 in 18 groups, 2,917). Fewer reached hosts fall in a group, and the groups to
+isolate are smaller.
+
+Change ledger
+- `dashboard/group_data.py`: `MAP_DAYS` (14) and `MAP`. `REQUIRED` now lists `curated/tv6/b4_rolling/`
+  (`host_group_by_day.parquet`, `b4_rolling_summary.json`) in place of b4's three files. New `GroupStore.maps` and
+  `windows`, `map_on(day)` and `day_of()`; `group_summary(day)` is now a method (it was a frame). `spread()` uses the
+  map of the clock's day and sets `Spread.map_day` and `map_window`, and `evidence()` defaults to `MAP`.
+- `dashboard/views/host_groups.py`: `map_note()` in the caption; group sizes from that day's map; the machine-group
+  line in "How this view is built"; the evidence text and its caption; the missing-inputs message; the docstring.
+- `analysis/machine_groups_rolling.py`: writes `b4_rolling_summary.json` (counts only, after the labels, as
+  `b4_summary.json` is), and the docstring and report say which maps V6 reads. Rerun: every number and the map table
+  are identical.
+- `analysis/machine_groups.py`: comments only (V6 no longer reads its map; the map fixes the method and the
+  parameters). Not rerun: nothing it writes changes.
+- Tests: `tests/test_group_data.py` now writes daily maps (two days with different maps, plus another map V6 must
+  not read) and the rolling summary. Two new tests: the map of the clock's day is used, and a day without a map
+  leaves every host ungrouped. The page test checks the map note, and `tests/test_host_groups_soc.py` uses
+  `store.group_table`.
+- Docs: `docs/tv6.md`, `docs/tv6-data-dictionary.md`, and a pointer at the end of §17.
+- Not changed: the spread tree, the new-process flag, the SOC parts, b4's outputs, the maps themselves (same
+  sha256), and every number in `reports/tv6/`.
+- Verified by running: 298 tests OK; V6 on the real data (`GroupStore`, and the page in Streamlit's AppTest on days 2
+  and 9, no exception); on every map the group sizes equal the hosts listed (0 differ).
+- For the app: V6 now needs `curated/tv6/b4_rolling/` in its data folder. Build it with
+  `analysis/machine_groups_rolling.py` (~4 min, after `analysis/machine_groups.py`); until then V6 names what is
+  missing.
