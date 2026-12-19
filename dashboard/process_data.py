@@ -36,6 +36,10 @@ WARMUP_DAYS = 3             # pipeline/run_logon_proc.py --warmup-days
 # reads no labels (reports/tv6/clean_proc K30). The labels were compared with 10/50/100/500 only later
 # (reports/tv6/logon_proc) and did not change it. Only a display default: the attacker's own tools can spread too.
 SPREAD_K = 100
+# A host that takes more than this many remote logons in 10 min (one every 30 s) gets so many logons that a new
+# process on it cannot be tied to one of them. Set from that reasoning, not from the labels. On the data it falls in a
+# wide gap: the shared servers take hundreds per 10 min (C528: ~840), most hosts fewer than 5.
+BUSY_LOGONS = 20
 SPREAD_COLUMNS = {10: "n_new_lt10_10m", 50: "n_new_lt50_10m", 100: "n_new_lt100_10m", 500: "n_new_lt500_10m"}
 
 CATEGORY_LABELS = {
@@ -233,23 +237,39 @@ class ProcessStore:
                           run: soc.SocRun | None = None) -> pd.DataFrame:
         """Hosts the account logged on to remotely from t_lo to t_hi (LANL seconds, both included), as known at now
         (default t_hi): most logons followed by a new process first, counting only logons whose 10-min window has
-        ended by now. A user profile (V4) or a user alert (V3) names an account, not a host: these are its hosts.
-        run: the SOC replay's run; the logons its cut-offs blocked are left out."""
+        ended by now; busy hosts last. A busy host (busy: True) took more than BUSY_LOGONS remote logons per 10 min on
+        average in the period, from every account (logons_per_10min): a shared server, where a new process cannot be
+        tied to one logon, so its count says little about this account. A user profile (V4) or a user alert (V3)
+        names an account, not a host: these are its hosts. run: the SOC replay's run; the logons its cut-offs blocked
+        are left out."""
         t_lo, t_hi = int(t_lo), int(t_hi)
         now = t_hi if now is None else int(now)
         if t_hi > now:
             raise ValueError("the period ends after now: nothing after the clock is known")
         cur = self._cur()
         kept = _kept(cur, run, "lp")
+        windows = (t_hi - t_lo + 1) / WINDOW_S
+        period = [day_of(t_lo), day_of(t_hi), t_lo, t_hi]
         return cur.execute(f"""
-            SELECT dst_comp, count(*) AS n_logons,
-                   count(*) FILTER (WHERE n_new_mature_10m > 0 AND time + {WINDOW_S} <= {now}) AS n_logons_new,
-                   min(time) AS first_time
-            FROM logon_proc lp
-            WHERE day BETWEEN ? AND ? AND src_user = ? AND time BETWEEN ? AND ? AND {kept}
-            GROUP BY dst_comp
-            ORDER BY n_logons_new DESC, n_logons DESC, length(dst_comp), dst_comp""",
-            [day_of(t_lo), day_of(t_hi), user, t_lo, t_hi]).df()
+            WITH mine AS (
+                SELECT dst_comp, count(*) AS n_logons,
+                       count(*) FILTER (WHERE n_new_mature_10m > 0 AND time + {WINDOW_S} <= {now}) AS n_logons_new,
+                       min(time) AS first_time
+                FROM logon_proc lp
+                WHERE day BETWEEN ? AND ? AND src_user = ? AND time BETWEEN ? AND ? AND {kept}
+                GROUP BY dst_comp),
+            every AS (
+                SELECT dst_comp, count(*) AS n_logons_all
+                FROM logon_proc lp
+                WHERE day BETWEEN ? AND ? AND time BETWEEN ? AND ? AND {kept}
+                  AND dst_comp IN (SELECT dst_comp FROM mine)
+                GROUP BY dst_comp)
+            SELECT m.dst_comp, m.n_logons, m.n_logons_new, m.first_time,
+                   round(e.n_logons_all / {windows}, 1) AS logons_per_10min,
+                   e.n_logons_all / {windows} > {BUSY_LOGONS} AS busy
+            FROM mine m JOIN every e USING (dst_comp)
+            ORDER BY busy, n_logons_new DESC, n_logons DESC, length(dst_comp), dst_comp""",
+            [period[0], period[1], user, t_lo, t_hi, *period]).df()
 
 
 def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_seconds: int,
@@ -257,8 +277,8 @@ def resolve_context(store: ProcessStore, entity_type: str, entity_id: str, time_
     """V3 hand-off (InvestigationContext fields) -> (host or None, host options, relative day).
 
     A host alert opens that host. A user alert opens the host the account reached in that hour with the
-    most logons followed by a new process; the other hosts it reached that hour are the options. run: the SOC
-    replay's run; logons it blocked do not count."""
+    most logons followed by a new process, busy shared servers last (user_destinations); the other hosts it reached
+    that hour are the options. run: the SOC replay's run; logons it blocked do not count."""
     day = day_of(time_seconds)
     if entity_type == "host":
         return entity_id, [entity_id], day

@@ -1,6 +1,7 @@
 """V6 with the SOC replay (docs/soc-loop.md), on the tiny network of test_group_data: the spread without the logons the
-SOC's cut-offs blocked, the hosts it keeps isolated marked in the matrix, the table and the line over the matrix, and
-the view as the shell opens it (Streamlit's AppTest) with a run in place of the replay.
+SOC's cut-offs blocked, the hosts it keeps isolated marked in the matrix, the table and the line over the matrix (V5's
+words, spread_data.soc_words), and the view as the shell opens it (Streamlit's AppTest) with a run in place of the
+replay, from an alert or from V5's start (spread_graph.choose_start).
 Run from the repo root: python -m unittest tests.test_host_groups_soc"""
 import os
 import tempfile
@@ -96,15 +97,20 @@ class ViewPartsTests(unittest.TestCase):
         t = groups_table(self.gt, soc_on=True)
         assert t["Isolated now"].tolist() == [f"{LOCK} 1"]
 
-    def test_soc_line_names_the_start_and_the_hosts_until_when(self):
-        line = soc_status(make_run(actions=[("X", "X", soc.ISOLATE_HOST, "S", RAISED - H, RAISED + 2 * H),
-                                            ("Y", "X", soc.RESET_ACCOUNT, "u9", RAISED - H, RAISED + H)]),
-                          self.sp, RAISED)
+    def test_soc_line_names_the_cut_offs_in_force_and_lifted(self):
+        outside = ("Z", "X", soc.RESET_ACCOUNT, "u9", RAISED - H, RAISED + H)       # an account outside this spread
+        line = soc_status(make_run(actions=[
+            ("X", "X", soc.ISOLATE_HOST, "S", RAISED - H, RAISED + 2 * H),             # the start, isolated now
+            ("Y", "X", soc.RESET_ACCOUNT, "u2", T0 + H, T0 + 2 * H),                  # lifted since the spread's start
+            ("W", "X", soc.ISOLATE_HOST, "A", T0 - 2 * H, T0 - H),                    # lifted before it: not named
+            outside]), self.sp, RAISED)
         assert "the automatic team" in line and f"isolated now {LOCK} <b>S</b> until" in line
-        assert "u9" not in line                                         # an account outside this spread
-        assert "The spread leaves out the logons its cut-offs blocked" in line
+        assert "; earlier, <b>u2</b> reset from day 11 01:00 to day 11 02:00." in line
+        assert "u9" not in line and "<b>A</b>" not in line
+        assert "leaves out the logons" not in line                       # V5's line names the cut-offs instead
+        assert "nothing in this spread has been cut off." in soc_status(make_run(actions=[outside]), self.sp, RAISED)
         quiet = soc_status(make_run(actions=(), mode=soc.MANUAL), self.sp, RAISED)
-        assert "you, on duty" in quiet and "nothing in this spread is isolated or reset now" in quiet
+        assert "you, on duty" in quiet and "nothing cut off yet." in quiet
 
 
 def _v6_page():
@@ -138,6 +144,31 @@ class V6WithTheReplayTests(unittest.TestCase):
         assert any("the spread from S had reached 2 hosts" in m.value for m in at.markdown)
         assert any(f"isolated now {LOCK} <b>A</b> until" in m.value for m in at.markdown)
         assert any("Isolated now" in df.value.columns for df in at.dataframe)
+
+    def test_v5s_start_live_from_day_1(self):
+        at = AppTest.from_function(_v6_page, default_timeout=30)
+        at.session_state["clock_in_shell"] = True     # the shell draws the clock, as V5's start test has it
+        at.session_state["clock_value"] = RAISED
+        at.run()
+        assert at.selectbox(key="v6_start").value == "Custom"
+        at.selectbox(key="v6_type").set_value("host").run()
+        at.text_input(key="v6_seed_host").set_value("S").run()     # no curated edge table here: the name is typed
+        assert not at.exception
+        assert not [r for r in at.radio if r.key == "v6_manual_show"]   # Live is chosen in V5's row, once
+        assert any("Spread from day 1 00:00 (the first second of the data)" in c.value for c in at.caption)
+        # X, reached long before the 24 h an alert looks back, counts from day 1; C and D stay out (blocked)
+        assert any("the spread from S had reached 3 hosts" in m.value for m in at.markdown)
+        assert any(f"isolated now {LOCK} <b>A</b> until" in m.value for m in at.markdown)
+
+    def test_v5s_start_at_an_alert_needs_one(self):
+        at = AppTest.from_function(_v6_page, default_timeout=30)
+        at.session_state["clock_in_shell"] = True     # the shell draws the clock, as V5's start test has it
+        at.session_state["clock_value"] = RAISED
+        at.run()
+        at.text_input(key="v6_seed_host").set_value("S").run()
+        at.radio(key="v6_custom_show").set_value("When the alert was raised").run()
+        assert not at.exception
+        assert any("No alert on host S by" in i.value for i in at.info)   # the stand-in replay raised none
 
 
 if __name__ == "__main__":

@@ -166,6 +166,24 @@ class ProcessDataTests(unittest.TestCase):
         with self.assertRaises(ValueError):                                 # nothing after the clock
             self.store.user_destinations("U_SYN_1@D", D2 + 1, END2, now=D2 + 100)
 
+    def test_busy_hosts_come_last(self):
+        """A shared server takes so many logons from every account that a new process there cannot be tied to one: it
+        comes last, though more of this account's logons there were followed by a new process."""
+        others = [(D2 + 10 + 25 * i, f"U_SYN_O{i}@D", "C_SYN_O", "C_SYN_B", 0) for i in range(121)]
+        mine = [(D2 + 700, "U_SYN_1@D", "C_SYN_S1", "C_SYN_B", 2), (D2 + 800, "U_SYN_1@D", "C_SYN_S1", "C_SYN_B", 1)]
+        with mock.patch(f"{__name__}.LOGONS", LOGONS + others + mine):
+            store = make_store(self.tmp)
+        try:
+            d = store.user_destinations("U_SYN_1@D", D2 + 1, D2 + 3600).set_index("dst_comp")
+            assert list(d.index) == ["C_SYN_X", "C_SYN_Y", "C_SYN_B"]        # B has the most followed: 2
+            assert list(d["n_logons_new"]) == [1, 0, 2] and list(d["busy"]) == [False, False, True]
+            assert d.loc["C_SYN_B", "logons_per_10min"] == 20.5               # 123 logons, all accounts, in 6 windows
+            assert resolve_context(store, "user", "U_SYN_1@D", D2 + 1)[0] == "C_SYN_X"
+            # over the whole of day 2 the same logons are 123 in 144 windows: not busy, back on top
+            assert store.user_destinations("U_SYN_1@D", D2 + 1, END2)["dst_comp"].iloc[0] == "C_SYN_B"
+        finally:
+            store.con.close()
+
     def test_data_folder_is_the_teams_unless_lanl_data_is_set(self):
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop("LANL_DATA", None)

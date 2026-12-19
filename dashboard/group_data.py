@@ -2,8 +2,9 @@
 
 The spread is the team's tree (analysis/spread.py, the one V5 draws), as known at the dashboard's clock (`now`):
 hop 1 is every remote logon from the alerted host, or by the alerted account, from LOOK_BACK_H (24 h) before the
-alert; later hops only new edges (an account's first remote logon to a host) within WINDOW_H (24 h) after the source
-host was reached; each host once, at its earliest time. Nothing after `now` is used: a reached host's new-process
+alert, or from the first second of the data when there is no alert (V5's live start, tree_start); later hops only
+new edges (an account's first remote logon to a host) within WINDOW_H (24 h) after the source host was reached; each
+host once, at its earliest time. Nothing after `now` is used: a reached host's new-process
 flag stays unknown until the 10-min window after the logon that reached it has ended.
 With the closed-loop SOC replay (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked, as V5's does,
 and each reached host carries until when the SOC keeps it isolated, for those isolated at `now`.
@@ -66,7 +67,7 @@ def clock(seconds: int) -> str:
 @dataclass
 class Spread:
     seed: str
-    t0: int                    # where the tree starts: LOOK_BACK_H before the alert
+    t0: int                    # where the tree starts: LOOK_BACK_H before the alert; 1 without an alert (live)
     hosts: pd.DataFrame        # one row per reached host: host, t, hop, via_user, via_host, kind, column, group_size,
                                # new_proc (True/False; NA = no proc data that day, host still in its proc warm-up, or
                                # the 10-min window after the logon not over at now), isolated_until (when the SOC
@@ -81,6 +82,12 @@ class Spread:
 
 def day_of(seconds: int) -> int:
     return (int(seconds) - 1) // 86400 + 1
+
+
+def tree_start(t_alert: int | None) -> int:
+    """Where the tree starts: LOOK_BACK_H before the alert (spread_data.start_of); with no alert (t_alert None, V5's
+    live start, which V6 shares), the first second of the data, as V5's render_spread does."""
+    return 1 if t_alert is None else start_of(t_alert)
 
 
 class GroupStore:
@@ -107,12 +114,13 @@ class GroupStore:
         """The logons that can carry the spread from this seed, from start on (analysis.spread.tree_events)."""
         return spread_events(self.con, seed_type, seed, int(start))
 
-    def spread(self, seed_type: str, seed: str, t_alert: int, now: int, evts: list | None = None,
+    def spread(self, seed_type: str, seed: str, t_alert: int | None, now: int, evts: list | None = None,
                run: soc.SocRun | None = None) -> Spread:
         """The tree for an alert on seed (a host or an account) at t_alert, as known at now: every hop, each host at
-        its earliest time. evts: self.events(seed_type, seed, start_of(t_alert)), when the caller has them cached.
+        its earliest time. t_alert None: no alert, the tree from the first second of the data (tree_start).
+        evts: self.events(seed_type, seed, tree_start(t_alert)), when the caller has them cached.
         run: the SOC replay's run; the tree then leaves out the logons its cut-offs blocked."""
-        start = start_of(t_alert)
+        start = tree_start(t_alert)
         if evts is None:
             evts = self.events(seed_type, seed, start)
         nodes = tree_at(without_blocked(evts, run), seed_type, seed, start, int(now))
