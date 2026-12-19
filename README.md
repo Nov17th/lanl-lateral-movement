@@ -140,8 +140,10 @@ per red team source host, starting 24 hours before its first labelled step; `--s
 Trees are written to `<out>/analysis/spread/` and stay outside the repo.
 
 View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
-in V3 or for a host or account typed in, with the hosts to check first, a time strip of hosts reached and the
-accounts used. It reads the same `remote_logon.parquet` from `LANL_OUT`.
+in V3 or for any host or account seen so far, live from day 1 or as it stood when one of its alerts was raised, with
+the hosts to check first, a time strip of hosts reached and the accounts used. It reads the same
+`remote_logon.parquet` from `LANL_OUT`. With the SOC replay it leaves out the logons the SOC's cut-offs blocked and
+shows the hosts isolated and the accounts reset, until when.
 
 ## Layout
 

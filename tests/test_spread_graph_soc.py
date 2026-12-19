@@ -1,0 +1,256 @@
+"""V5 with the SOC replay: as the shell opens it (Streamlit's AppTest), on the invented world of test_soc_replay, the
+custom start chosen from the hosts and accounts seen so far and the tree without the logons the SOC's cut-offs blocked;
+then the parts that show the cut-offs (the boxes, the strip's lines, the line over the tree and the lists' cells).
+Run from the repo root: python -m unittest tests.test_spread_graph_soc"""
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import duckdb
+import numpy as np
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+from analysis import soc_inputs
+from analysis.spread import sql_path
+from dashboard import soc_replay as sr
+from dashboard import soc_state as soc
+from dashboard import spread_data as sd
+from dashboard.views.spread_graph import (CUT_BAR_Y, HALO, NAME_CHAR_PX, ROOT_PX, SIZE, _cut_name_place, _name_widths,
+                                          _soc_status, accounts_table, build_figure, check_table)
+from tests.test_soc_replay import LOGONS, RED_TEAM, at, score_tables
+from tests.test_spread_graph import LATER, H, layout, toy_nodes
+
+
+def _write(out):
+    logons = pd.DataFrame(LOGONS, columns=soc.EVENT_KEY).sort_values("time", ignore_index=True)
+    logons.insert(1, "day", (logons["time"] - 1) // 86400 + 1)
+    first = logons.groupby(["src_user", "dst_comp"])["time"].transform("min")
+    (out / sr.REMOTE_LOGON).parent.mkdir(parents=True)
+    logons.assign(is_new=logons["time"] == first).to_parquet(out / sr.REMOTE_LOGON)
+    (out / "curated").mkdir()
+    edge = logons.groupby(["src_user", "src_comp", "dst_comp"], as_index=False)["time"].min()
+    edge.rename(columns={"time": "first_time"}).assign(is_local=False).to_parquet(out / "curated" / "edge.parquet")
+    red_team = pd.DataFrame(RED_TEAM, columns=["time", "user", "src_comp", "dst_comp"])
+    for day, g in red_team.groupby((red_team["time"] - 1) // 86400 + 1):
+        (out / "redteam" / f"day={day}").mkdir(parents=True)
+        g.to_parquet(out / "redteam" / f"day={day}" / "part.parquet")
+    (out / "tv4").mkdir()
+    for name, df in score_tables().items():
+        df.to_parquet(out / "tv4" / f"{name}.parquet")
+    with duckdb.connect() as con:
+        con.execute(f"CREATE VIEW remote_logon AS SELECT * FROM '{sql_path(out / sr.REMOTE_LOGON)}'")
+        con.execute(f"CREATE VIEW redteam AS SELECT * FROM read_parquet('{sql_path(out / 'redteam')}/day=*/*.parquet')")
+        soc_inputs.build(con, out / sr.SOC_DIR)
+
+
+def _v5_page():
+    from dashboard.views import spread_graph
+    spread_graph.render()
+
+
+class V5CustomStartTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._dir = tempfile.TemporaryDirectory()
+        cls.out = Path(cls._dir.name)
+        _write(cls.out)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._dir.cleanup()
+
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, {"LANL_OUT": str(self.out)}))
+
+    def _open(self, now, mode=soc.MANUAL):
+        page = AppTest.from_function(_v5_page, default_timeout=30)
+        page.session_state["clock_in_shell"] = True
+        page.session_state["clock_value"] = now
+        page.session_state[sr.SCHEDULE_KEY] = ((0, 1),)
+        page.session_state[sr.MODE_KEY] = mode
+        return page.run()
+
+    def _start(self, page, seed_type, seed, show=None):
+        page.selectbox(key="v5_type").set_value(seed_type).run()
+        page.selectbox(key=f"v5_seed_{seed_type}").set_value(seed).run()
+        if show is not None:
+            page.radio(key="v5_custom_show").set_value(show).run()
+        self.assertFalse(page.exception)
+        return page
+
+    def _hosts(self, page, seed="C_RT"):
+        table = next(d.value for d in page.dataframe if "Host" in d.value.columns)
+        return set(table["Host"]) - {seed}
+
+    def _notes(self, page):
+        return " ".join(c.value for c in page.caption)
+
+    def _status(self, page):
+        """The SOC's line over the tree, without its markup."""
+        line = next(c.value for c in page.caption if "<b>SOC (" in c.value)
+        return re.sub("<[^>]+>", "", line)
+
+    def test_opens_on_custom(self):
+        page = AppTest.from_function(_v5_page, default_timeout=30)
+        page.session_state["clock_in_shell"] = True
+        page.session_state["clock_value"] = at(6, 10, 0)
+        page.run()
+        self.assertEqual(page.selectbox(key="v5_start").value, "Custom")
+        self.assertEqual(page.info[0].value, "Choose the host to start from.")
+
+    def test_the_list_holds_what_the_logs_have_shown_by_the_clock(self):
+        page = self._open(at(5, 12, 0))
+        self.assertFalse(page.exception)
+        page.selectbox(key="v5_type").set_value("user").run()
+        self.assertEqual(page.selectbox(key="v5_seed_user").options, ["U_BG1"])  # the rest log on from day 6
+        self.assertIsNone(page.selectbox(key="v5_seed_user").value)  # nothing chosen for the user
+        page.selectbox(key="v5_type").set_value("host").run()
+        self.assertEqual(page.selectbox(key="v5_seed_host").options, ["C_W1", "C_W2"])
+
+    def test_live_shows_everything_since_day_1_less_what_the_soc_blocked(self):
+        on_duty = self._start(self._open(at(6, 10, 0)), "host", "C_RT")
+        self.assertEqual(self._hosts(on_duty), {"C_T1", "C_T2", "C_W2"})  # nothing decided: nothing blocked
+        self.assertIn("The data begins on day 1", self._notes(on_duty))
+        self.assertEqual(self._status(on_duty), "SOC (you, on duty): nothing in this tree is isolated or reset now. "
+                                                "The tree leaves out the logons its cut-offs blocked.")
+        team = self._start(self._open(at(6, 10, 0), soc.AUTO), "host", "C_RT")
+        self.assertEqual(self._hosts(team), {"C_T1", "C_T2"})  # C_RT isolated at 04:00: B5 never reached C_W2
+        self.assertTrue(self._status(team).startswith(
+            "SOC (the automatic team): isolated now 🔒 C_RT until day 7 04:00."))
+        table = next(d.value for d in team.dataframe if "Host" in d.value.columns).set_index("Host")
+        self.assertEqual(table.loc["C_RT", "Isolated"], "🔒 until day 7 04:00")
+        # no alert: the start is not called one
+        self.assertEqual(tuple(table.loc["C_RT", ["Group", "Why"]]),
+                         ("◆ Start", "the tree starts here, when the data begins"))
+        self.assertIn("since the data began (day 1)", " ".join(m.value for m in team.markdown))
+
+    def test_an_alert_is_chosen_from_the_replays_list(self):
+        for mode, status in ((soc.MANUAL, soc.OPEN), (soc.AUTO, soc.MALICIOUS)):
+            page = self._start(self._open(at(6, 10, 0), mode), "user", "U_RT", "When the alert was raised")
+            alert = page.selectbox(key="v5_alert_user")
+            self.assertEqual((alert.options, alert.value), ([f"raised day 6 03:00, {status}"], at(6, 3, 0)))
+            self.assertEqual(self._hosts(page, "U_RT"), {"C_T1"})  # the tree as at 03:00: RT1 only
+            self.assertIn("keeps the moment the alert was raised", self._notes(page))
+
+    def test_no_alert_to_choose(self):
+        page = self._start(self._open(at(6, 10, 0)), "user", "U_X", "When the alert was raised")
+        self.assertIn("No alert on account U_X by day 6 10:00", page.info[0].value)
+        with mock.patch.object(sr, "missing_inputs", return_value=["entity_hours.parquet"]):
+            page = self._start(self._open(at(6, 10, 0)), "user", "U_RT", "When the alert was raised")
+        self.assertIn("its inputs are missing: entity_hours.parquet", page.info[0].value)
+
+
+class V5SocPartsTests(unittest.TestCase):
+    def test_blocked_logons_leave_the_events_in_order(self):
+        d2 = 86400  # the invented run: U_SYN_01 reset and C_SYN_02 isolated from day 2 02:00
+        evts = [(d2 + 100, "U_SYN_09", "C_SYN_02", "C_SYN_05", True, True),     # before: kept
+                (d2 + 7300, "U_SYN_09", "C_SYN_02", "C_SYN_05", False, True),   # from the isolated host
+                (d2 + 7400, "U_SYN_01", "C_SYN_08", "C_SYN_05", True, False),   # by the reset account
+                (d2 + 7500, "U_SYN_09", "C_SYN_08", "C_SYN_05", True, False)]   # neither: kept
+        self.assertEqual(sd.without_blocked(evts, soc.synthetic_run()), [evts[0], evts[3]])
+        self.assertIs(sd.without_blocked(evts, None), evts)
+
+    def test_red_team_targets_in_the_runs_world(self):
+        d2 = 86400  # the invented run: C_SYN_02 isolated from day 2 02:00, so its later step never happens
+        with duckdb.connect() as con:
+            con.execute('CREATE TABLE redteam (time BIGINT, "user" VARCHAR, src_comp VARCHAR, dst_comp VARCHAR)')
+            con.execute("INSERT INTO redteam VALUES (?, 'U_SYN_09', 'C_SYN_02', 'C_A'), (?, 'U_SYN_09', 'C_SYN_02', "
+                        "'C_B')", [d2 + 100, d2 + 7300])
+            self.assertEqual(sd.red_team_targets(con, "host", "C_SYN_02", 1, 2 * d2), ({"C_A", "C_B"},) * 2)
+            self.assertEqual(sd.red_team_targets(con, "host", "C_SYN_02", 1, 2 * d2, soc.synthetic_run()),
+                             ({"C_A"},) * 2)
+            self.assertEqual(sd.red_team_targets(con, "user", "U_SYN_09", d2 + 200, 2 * d2), ({"C_A", "C_B"}, {"C_B"}))
+
+    def test_isolated_and_reset_columns_appear_with_the_soc_only(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        table = check_table(order, "host", "S", 10 * 3600, isolated={"R": 2 * 86400})
+        self.assertEqual(list(table.columns[:4]), ["#", "Group", "Host", "Isolated"])
+        self.assertEqual(table.set_index("Host").loc["R", "Isolated"], "🔒 until end of day 2")
+        self.assertNotIn("Isolated", check_table(order, "host", "S", 10 * 3600).columns)
+        accounts = accounts_table(order, reset={"u3": 2 * 86400}).set_index("Account")
+        self.assertEqual((accounts.columns[-1], accounts.loc["u3", "Reset"]), ("Reset", "🔒 until end of day 2"))
+
+    def test_an_isolated_host_can_no_longer_spread(self):
+        nodes = pd.DataFrame({"host": ["A", "B", "C"], "t_reached": [10 * H] * 3})
+        # A is back when its window closes; B back before, so it can spread again then; C was not isolated
+        isolated = {"A": 10 * H + sd.WINDOW, "B": 20 * H}
+        self.assertEqual(list(sd.can_spread(nodes, 12 * H, isolated)), [False, True, True])
+        self.assertEqual(list(sd.can_spread(nodes, 12 * H)), [True] * 3)
+        order = sd.check_order(toy_nodes(), 12 * H, {"R": 12 * H + sd.WINDOW})
+        self.assertEqual(list(order.loc[order["host"].isin(["R", "L01"]), "open"]), [False, True])
+
+    def test_isolated_hosts_are_boxed_under_their_mark(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        plain = build_figure(*layout(order, "S"), order, 1, LATER)
+        fig = build_figure(*layout(order, "S"), order, 1, LATER, isolated={"R": 2 * 86400, "S": 2 * 86400})
+        names = [t.name for t in fig.data]
+        box = fig.data[names.index("isolated")]
+        self.assertEqual(len(fig.data), len(plain.data) + 1)
+        self.assertEqual((box.marker.symbol, list(box.marker.size)), ("square", [SIZE + 8, ROOT_PX + 4]))  # R, S
+        root = next(i for i, t in enumerate(fig.data) if t.marker.symbol == "diamond")
+        self.assertLess(names.index("isolated"), root)  # under the hosts, so their colour and shape show
+        r = next(t for t in fig.data if t.customdata is not None and "R" in list(t.customdata)
+                 and t.hovertext is not None)
+        self.assertIn("Isolated by the SOC until end of day 2", r.hovertext[list(r.customdata).index("R")])
+        self.assertTrue(any("isolated now" in a.text for a in fig.layout.annotations))
+
+    def test_the_start_cut_off_on_the_strip(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        cut = (20 * H, 20 * H + 86400)
+        fig = build_figure(*layout(order, "S"), order, 1, LATER, cuts=(cut,))
+        bars = [s for s in fig.layout.shapes if s.xref == "x2" and s.type == "line"]
+        self.assertEqual([(s.x0, s.x1, s.y0, s.y1) for s in bars],
+                         [(sd.to_day(cut[0]), sd.to_day(cut[1]), CUT_BAR_Y, CUT_BAR_Y)])  # as long as it held
+        line = next(t for t in fig.data if t.name == "cut")  # where it began, across the strip, with when on hover
+        heights = [y for y in line.y if y is not None]
+        self.assertEqual((set(line.x), min(heights), max(heights)), ({sd.to_day(cut[0])}, 0, 18))  # 18 toy hosts
+        self.assertEqual(line.hovertext[0], "S isolated day 1 20:00 to day 2 20:00")
+        name = next(a for a in fig.layout.annotations if a.text == "S isolated")
+        self.assertEqual(name.font.shadow, HALO)  # readable even where the count's line crosses it
+        # begun before the tree's start: no line, the bar from the start; still held at Now: the bar ends there
+        fig = build_figure(*layout(order, "S"), order, 30 * H, LATER, seed_type="user", cuts=((H, 2 * LATER),))
+        bars = [s for s in fig.layout.shapes if s.xref == "x2" and s.type == "line"]
+        self.assertEqual([(s.x0, s.x1) for s in bars], [(sd.to_day(30 * H), sd.to_day(LATER))])
+        self.assertNotIn("cut", [t.name for t in fig.data])
+        self.assertIn("S reset", [a.text for a in fig.layout.annotations])
+
+    def test_the_cut_name_keeps_clear_of_the_count(self):
+        name, now = "C17693 isolated", 100 * H  # the name covers about 22 h of this strip at its narrowest
+        half_then_all = np.array([2 * H] * 10 + [20 * H] * 10)  # half the hosts early, the rest soon after the cut
+        # the count reaches the top just right of the line: the name goes at the bottom, which it leaves free
+        self.assertEqual(_cut_name_place(half_then_all, 15 * H, 1, now, name), ("right", True))
+        # right of the line the count climbs through both: the left, flat and low, keeps the top free
+        low_then_all = np.array([H] * 2 + [45 * H] * 18)
+        self.assertEqual(_cut_name_place(low_then_all, 40 * H, 1, now, name), ("left", False))
+        # in the right half the name goes left of the line, unless another cut-off's line is there
+        self.assertEqual(_cut_name_place(half_then_all, 60 * H, 1, now, name), ("left", True))
+        self.assertEqual(_cut_name_place(half_then_all, 60 * H, 1, now, name, [50 * H]), ("right", True))
+
+    def test_the_soc_line_over_the_tree(self):
+        run = soc.synthetic_run()
+        line = re.sub("<[^>]+>", "", _soc_status(run, {"C_SYN_02", "C_X"}, {"U_SYN_01"}, {"C_SYN_02": 2 * 86400},
+                                                 {"U_SYN_01": 86400 + 3 * H}))
+        self.assertEqual(line, "SOC (the automatic team): isolated now 🔒 C_SYN_02 until end of day 2; reset now "
+                               "🔒 U_SYN_01 until day 2 03:00. The tree leaves out the logons its cut-offs blocked.")
+        many = {f"C{i}": 2 * 86400 for i in range(5)}
+        line = re.sub("<[^>]+>", "", _soc_status(run, set(many), set(), many, {}))
+        self.assertIn("C2 until end of day 2 and 2 more.", line)
+
+    def test_the_lists_lock_what_is_cut_off_and_fit_it(self):
+        order = sd.check_order(toy_nodes(), LATER)
+        table = check_table(order, "host", "S", 10 * H, isolated={"R": 2 * 86400}).set_index("Host")
+        self.assertEqual(list(table["Isolated"]), ["", "🔒 until end of day 2"] + [""] * 17)  # the start, then R
+        # an account's tree: the hosts its logons came from, isolated now, are locked where they are named
+        by_account = check_table(order, "user", "S", 10 * H, isolated={"R": 2 * 86400}).set_index("Host")
+        self.assertEqual(by_account.loc[["X", "Y", "R"], "From host"].tolist(), ["🔒 R", "🔒 R", "S"])
+        widths = _name_widths(check_table(order, "host", "S", 10 * H, isolated={}))
+        self.assertEqual(widths["Isolated"]["width"], int(NAME_CHAR_PX * len("Isolated")) + 24)  # not "until day"
+        self.assertEqual(_name_widths(table.reset_index())["Isolated"]["width"],
+                         int(NAME_CHAR_PX * len("🔒 until end of day 2")) + 24)
+
+if __name__ == "__main__":
+    unittest.main()

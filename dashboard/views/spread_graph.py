@@ -3,6 +3,7 @@ spread went on, when, and so which hosts and accounts to check first. Everything
 dashboard's clock (dashboard.clock): the tree, a timeline strip, the check list and the accounts used. An evaluation
 mode compares the tree with the red team labels known by then."""
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,7 +11,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from analysis.spread import red_team_seeds
-from dashboard import clock
+from dashboard import clock, lanl_data
+from dashboard import soc_replay as sr
+from dashboard import soc_state as soc
 from dashboard import spread_data as sd
 from dashboard.clock import moment
 from dashboard.follow_row import follow_row
@@ -31,6 +34,7 @@ GROUPS = {
 }
 GROUP_WORDS = [name.split(":")[0] for name, _ in GROUPS[PRIORITY]]  # Check first, Then, Last: the check list's Group
 ALERT_WORD = "◆ Alert"  # the alerted host's Group, with the diamond the tree draws it as
+START_WORD = "◆ Start"  # the same for a start host with no alert
 TIME_FORMAT = "[day] DDD HH:mm"  # moment.js, for _when's moments: DDD is the day of the year
 # The accounts' counts, short enough for five columns in the lists' width; their help says them in full. The order
 # names them in quotes, so "Check first" reads as a column and not as advice.
@@ -41,11 +45,18 @@ COUNT_HELP = {"Last 24 h": "Hosts this account reached in the last 24 h: they ca
               "Hosts reached": "Hosts this account reached, in the tree or in the branch the list is narrowed to."}
 ROOT_COLOR, BRACKET_COLOR, EDGE_COLOR, PATH_COLOR = "#172033", "#94a3b8", "#dfe4ea", "#a3adbb"
 MAX_TEXT = 60  # above this many hosts drawn one by one, names show on hover only
-SIZE, DOT = 10, 6  # a host drawn on its own, a host as a dot in a block
+SIZE, DOT, ROOT_PX = 10, 6, 16  # a host drawn on its own, a host as a dot in a block, the start's diamond
+CUT_BAR_Y = 0.04  # the bar of a cut-off of the start on the strip: this far up from its time axis, as a share of it
+CUT_CHAR_PX, CUT_LINE_PX = 7, 16  # a character of a cut-off's name on the strip (11 px text), at most, and its line
 LABEL_LINE_PX, LABEL_CHAR_PX = 16, 6.0  # a line of a block's label (12 px text) and a character of it, at most
 # A white halo, so a name stays readable where an edge passes under it (above a relay, its incoming edge does);
 # a few stacked shadows, as one soft shadow leaves the edge showing through the letters.
 HALO = "0 0 1px white, 0 0 2px white, 0 0 2px white, 0 0 3px white, 0 0 4px white"
+# The SOC's cut-offs: in the tree and on the strip, in the start's ink, the strongest, as intensity pops out without a
+# new hue (the tree's colours are the check order, light grey is the strip's last 24 h and a list's marked row, blue is
+# the dashboard's own for what is selected); in the lists and the line over the tree, a lock before the words, a mark
+# that pops out without filling the cell, and not the tree's box, which in a list would read as a box to tick.
+CUT_COLOR, LOCK = ROOT_COLOR, "🔒"
 OPEN_COLOR = "#111827"  # the ring around a host that can still pass the spread on (reached less than 24 h before Now)
 TOP_PX, BOTTOM_PX = 30, 34  # the column headers above; the strip's time axis below, its labels and no more
 KEY_PX = 26  # a line above the column headers for what shapes and rings mean: kept when empty, so nothing moves
@@ -168,6 +179,7 @@ def _key(color, circle):
 
 
 RING_KEY = f"<span style='color:{OPEN_COLOR}'>◯</span>"
+BOX_KEY = f"<span style='color:{CUT_COLOR}'>▢</span>"
 
 
 def _rings_drawn(pts):
@@ -201,12 +213,12 @@ def _block_labels(shapes, pts, mode, rings=None):
     return xs, ys, text
 
 
-def _key_line(pts, mode):
+def _key_line(pts, mode, boxed=False):
     """A line above the tree for what marks mean, over the hosts it is first read on: circle and square, when hosts
     are drawn on their own (a block's label, often a screen further down, is the legend of its own dots only; not in
     evaluation, where every host is a circle and only colour speaks), and the ring, whenever rings are drawn (a
-    block's label counts its own), or that rings are left off because most hosts can still spread. Empty
-    otherwise."""
+    block's label counts its own), or that rings are left off because most hosts can still spread; and the box, when
+    a host of the tree is isolated now (boxed). Empty otherwise."""
     parts, shapes = [], set(pts["circle"])
     if mode == PRIORITY and not pts["dot"].all():
         words = {True: "first logon there", False: "logged on there before"}
@@ -216,6 +228,8 @@ def _key_line(pts, mode):
         parts.append(f"{RING_KEY} can still spread (last 24 h)")
     elif pts["open"].any():  # no ring does not mean none can spread: the list marks them all
         parts.append(f"{RING_KEY} not drawn: most can still spread")
+    if boxed:
+        parts.append(f"{BOX_KEY} isolated now")
     return ("&nbsp;" * 6).join(parts)
 
 
@@ -333,14 +347,42 @@ def tree_subtitle(order, seed_targets=None, labelled=None, seed="", reached_all=
     return lead + "."
 
 
+def _cut_name_place(times, t0, start, now, name, others=()):
+    """(side, at_bottom): where the name of a cut-off that began at t0 goes beside its line on the strip. The first of
+    four places, towards the strip's middle then away from it, at the bottom (above the bar) then at the top, that
+    keeps inside the strip and that neither the count's line nor another cut-off's line (others, their times) crosses;
+    else the one crossed least. Measured on the strip at its narrowest, where the name takes the most time. times:
+    when each host was reached, sorted."""
+    span = (len(name) * CUT_CHAR_PX + 4) / STRIP_PLOT_PX * (now - start)  # the seconds the name covers
+    at, total, tall = max(t0, start), max(len(times), 1), CUT_LINE_PX / CURVE_PX
+    sides = ("left", "right") if at - start > (now - start) / 2 else ("right", "left")
+    best = (np.inf, sides[0], True)
+    for side in sides:
+        a, b = (at - span, at) if side == "left" else (at, at + span)
+        if a < start or b > now:
+            continue
+        # the count only rises, so across [a, b] its line passes every height from its count at a to that at b
+        low, high = np.searchsorted(times, [a, b], side="right") / total
+        for at_bottom in (True, False):
+            y0, y1 = (2 * CUT_BAR_Y, 2 * CUT_BAR_Y + tall) if at_bottom else (1 - tall, 1)
+            crossed = min(high, y1) - max(low, y0) + any(a < x < b for x in others)
+            if crossed < 0:
+                return side, at_bottom
+            best = min(best, (crossed, side, at_bottom))
+    return best[1:]
+
+
 def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=None, seed_type="host", picked=None,
-                 marked=()):
+                 marked=(), isolated=None, cuts=(), alerted=True):
     """The tree known at `now` and the time strip: how many hosts had been reached at each moment from the tree's start
     to `now`, one step per host, and a dot on the step of each host to check first. Built as one figure, as they
     share the hosts, and shown apart (split_figure). `picked`, a host chosen in the tree or the check list, is marked:
     a dark outline, its name in bold where names go and the path to it from the start drawn dark. `marked`, the hosts
-    an account chosen in its list reached, are marked the same way, without adding names to dots. Every host and dot
-    carries its name in customdata, for a click to send."""
+    an account chosen in its list reached, are marked the same way, without adding names to dots. `isolated`, the
+    hosts the SOC has isolated at `now` ({host: when it is back}), are boxed in, the start too: a frame of its own
+    around the node, so its colour and shape still say its group and how it was reached. `cuts`, the start's own
+    cut-offs up to `now` ((from, to): the host isolated or the account reset), are marked on the strip. Every host
+    and dot carries its name in customdata, for a click to send."""
     hops = int(shapes["hop"].max())
     usual = hops + 2 * sd.X_PAD
     # Switching Color by recolours the tree and moves nothing, and nor does the clock: a change in place is seen, a
@@ -354,15 +396,27 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     if span > usual:  # room for a block's label: a wider x range, and blocks widened to keep their dots apart
         shapes, members = _stretch(shapes, members, span / usual)
     pts = _points(shapes, members, order, mode, labelled)
+    isolated = isolated or {}
+    back = pts["host"].map(isolated)
+    if back.notna().any():
+        pts.loc[back.notna(), "hover"] += "<br>Isolated by the SOC until " + back.dropna().astype(int).map(moment)
     ref = pts if mode == PRIORITY else _points(shapes, members, order, PRIORITY, None)  # what check order would draw
     # The strip counts hosts reached up to each moment: a step of one at the second each host was reached, flat up to
-    # `now`. Nothing is binned, so the line drawn so far keeps its shape as the clock moves on.
+    # `now`. Nothing is binned, so the line drawn so far keeps its shape as the clock moves on. A point at the end of
+    # every hour on the flat parts too: a hover finds the point nearest the pointer, and a long flat part has none.
     times = np.sort(pts["t_reached"].to_numpy())
     total = len(times)
-    curve_x = sd.to_day(np.concatenate([[start], times, [now]]))
-    curve_y = np.concatenate([[0], np.arange(1, total + 1), [total]])
-    curve_hover = (["start of the tree"] + [f"{_n(k, 'host')} reached by {sd.clock(t)}" for k, t in enumerate(times, 1)]
-                   + [f"{_n(total, 'host')} reached by {moment(now)}"])
+    first_hour = -(-int(start) // clock.HOUR) * clock.HOUR  # the end of the first hour at or after the start
+    hours = np.arange(first_hour, int(now), clock.HOUR)
+    by_hour = np.searchsorted(times, hours, side="right")
+    xs = np.concatenate([[start], times, hours, [now]])
+    at = np.argsort(xs, kind="stable")
+    curve_x = sd.to_day(xs[at])
+    curve_y = np.concatenate([[0], np.arange(1, total + 1), by_hour, [total]])[at]
+    curve_hover = np.array(["start of the tree"]
+                           + [f"{_n(k, 'host')} reached by {sd.clock(t)}" for k, t in enumerate(times, 1)]
+                           + [f"{_n(k, 'host')} reached by {moment(h)}" for k, h in zip(by_hour, hours)]
+                           + [f"{_n(total, 'host')} reached by {moment(now)}"], dtype=object)[at]
     step = np.empty(total, dtype=int)  # each host's step on the line: its rank by the time it was reached
     step[np.argsort(pts["t_reached"].to_numpy(), kind="stable")] = np.arange(1, total + 1)
     first = (pts["group"].to_numpy() == 0) & (mode == PRIORITY)
@@ -392,11 +446,20 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
             px += ([None] if px else []) + x  # a gap between paths
             py += ([None] if py else []) + y
         traces.append(go.Scatter(x=px, y=py, mode="lines", line={"color": ROOT_COLOR, "width": 2}, hoverinfo="skip"))
+    boxed, start_boxed = pts[back.notna()], root[root["id"].isin(isolated)]
+    if len(boxed) or len(start_boxed):  # a box only when there is one, so no trace comes or goes otherwise
+        size = [*np.where(boxed["dot"], DOT + 4, SIZE + 8), *[ROOT_PX + 4] * len(start_boxed)]
+        traces.append(go.Scatter(name="isolated", x=[*boxed["x"], *start_boxed["hop"]],
+                                 y=[*boxed["y"], *start_boxed["y"]], mode="markers", hoverinfo="skip",
+                                 marker={"symbol": "square", "size": size, "color": "rgba(0,0,0,0)",
+                                         "line": {"color": CUT_COLOR, "width": 1.5}}))
+    seed_word = f"The {'alerted' if alerted else 'start'} {'host' if seed_type == 'host' else 'account'}"
     traces += [
-        go.Scatter(x=root["hop"], y=root["y"], mode="markers+text", text=list(root["id"]), textposition="middle left",
-                   marker={"symbol": "diamond", "size": 16, "color": ROOT_COLOR}, hoverinfo="text",
-                   hovertext=["The alerted host" if seed_type == "host" else "The alerted account"],
-                   customdata=list(root["id"])),
+        # a space after a boxed start's name, so the name clears its box
+        go.Scatter(x=root["hop"], y=root["y"], mode="markers+text", textposition="middle left",
+                   text=[f"{h}\u00a0" if h in isolated else h for h in root["id"]],
+                   marker={"symbol": "diamond", "size": ROOT_PX, "color": ROOT_COLOR}, hoverinfo="text",
+                   hovertext=[seed_word], customdata=list(root["id"])),
     ]
     for g, (name, color) in enumerate(GROUPS[mode]):
         part = pts[pts["group"] == g]
@@ -410,9 +473,10 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
                              marker={"symbol": "circle-open", "color": OPEN_COLOR,
                                      "size": np.where(rings["dot"], DOT + 4, SIZE + 6),
                                      "line": {"width": np.where(rings["dot"], 1, 2)}}))
+    name_px = np.where(named["host"].isin(isolated) & ~named["dot"], SIZE + 8, SIZE)  # a name clears its host's box
     traces.append(go.Scatter(x=named["x"], y=named["y"], textposition=named["position"],
                              text=[f"<b>{h}</b>" if h == picked or h in marked else h for h in named["host"]],
-                             mode="markers+text", hoverinfo="skip", marker={"size": SIZE, "opacity": 0},
+                             mode="markers+text", hoverinfo="skip", marker={"size": name_px, "opacity": 0},
                              textfont={"size": 12, "shadow": HALO}))
     lx, ly, ltext = _block_labels(shapes, pts, mode)
     traces.append(go.Scatter(x=lx, y=ly, text=ltext, mode="text", textposition="bottom right",
@@ -423,11 +487,14 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     # Each host to check first is a dot on its own step of the line. Dots of a burst overlap, so they are partly
     # transparent (overlaps read darker) and the count is given in words.
     dotted = pts[first]
+    reached_by = np.searchsorted(times, dotted["t_reached"].to_numpy(), side="right")  # ties included
     traces.append(go.Scatter(xaxis="x2", yaxis="y2", mode="markers", x=sd.to_day(dotted["t_reached"].to_numpy()),
                              y=step[first], cliponaxis=False,
                              marker={"size": 7, "color": GROUPS[mode][0][1], "opacity": 0.7, "line": {"width": 0},
                                      "symbol": ["circle" if c else "square" for c in dotted["circle"]]},
-                             hoverinfo="text", hovertext=dotted["hover"], customdata=dotted["host"]))
+                             hoverinfo="text", customdata=dotted["host"],
+                             hovertext=[f"{h}<br>{_n(k, 'host')} reached by then" for h, k in
+                                        zip(dotted["hover"], reached_by)]))
     if len(marks):
         traces.append(go.Scatter(
             name="marked", x=marks["x"], y=marks["y"], mode="markers", hoverinfo="text", hovertext=marks["hover"],
@@ -447,7 +514,7 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
     labels = [(y, text) for _, ys, texts in longest for y, text in zip(ys, texts)]
     tree_px = _tree_px(shapes, labels)
     area = tree_px + gap_px + CURVE_PX
-    key_line = _key_line(pts, mode)
+    key_line = _key_line(pts, mode, len(boxed) + len(start_boxed) > 0)
     top = TOP_PX + KEY_PX
     height = top + area + BOTTOM_PX
     per_hop = order.groupby("hop").size()
@@ -474,6 +541,29 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
         fig.add_annotation(x=sd.to_day(now), y=1, xref="x2", yref="y2 domain", xanchor="right", yanchor="bottom",
                            yshift=NOTE_PX, showarrow=False, font={"size": 12, "color": "#64748b"},
                            text=f"shaded: the last 24 h, {_n(int(pts['open'].sum()), 'host')}")
+    # The start's own cut-offs: a line where each began and a bar as long as it held, so the count before and after it
+    # reads at a glance; no shade, as the strip's shade is the last 24 h. Named once, beside the first line, where
+    # neither the count's line nor another cut-off's crosses the name (_cut_name_place), and with the names' halo,
+    # so it stays readable where every place is crossed. A bar shrinks as the strip spans more days, to a sliver for
+    # an hour's reset over weeks: the lines are traces, so a hover on any of them says when it began and ended.
+    name = f"{root['id'].iloc[0]} {'isolated' if seed_type == 'host' else 'reset'}"
+    lines = [(t0, t1) for t0, t1 in cuts if t0 >= start]
+    for i, (t0, t1) in enumerate(cuts):
+        x0 = sd.to_day(max(t0, start))
+        fig.add_shape(type="line", xref="x2", yref="y2 domain", x0=x0, x1=sd.to_day(min(t1, now)), y0=CUT_BAR_Y,
+                      y1=CUT_BAR_Y, line={"color": CUT_COLOR, "width": 5})
+        if i == 0:
+            side, at_bottom = _cut_name_place(times, t0, start, now, name, [s for s, _ in lines if s != t0])
+            fig.add_annotation(x=x0, y=2 * CUT_BAR_Y if at_bottom else 1, xref="x2", yref="y2 domain",
+                               showarrow=False, yanchor="bottom" if at_bottom else "top",
+                               xanchor="right" if side == "left" else "left", xshift=-4 if side == "left" else 4,
+                               font={"size": 11, "color": CUT_COLOR, "shadow": HALO}, text=name)
+    if lines:  # points all along each line, as a hover finds the point nearest the pointer; None between lines
+        heights = [*np.linspace(0, max(total, 1), 9), None]
+        fig.add_trace(go.Scatter(
+            name="cut", xaxis="x2", yaxis="y2", mode="lines", line={"color": CUT_COLOR, "width": 1.5},
+            hoverinfo="text", x=[sd.to_day(t0) for t0, _ in lines for _ in heights], y=heights * len(lines),
+            hovertext=[f"{name} {moment(t0)} to {moment(t1)}" for t0, t1 in lines for _ in heights]))
     # A line at the top count, like the zero line at the bottom, so the strip has a visible top and the count marks it.
     fig.add_shape(type="line", xref="x2 domain", yref="y2 domain", x0=0, x1=1, y0=1, y1=1,
                   line={"color": "#cbd5e1", "width": 1})
@@ -500,6 +590,7 @@ def build_figure(shapes, members, order, start, now, mode=PRIORITY, labelled=Non
 
 
 STRIP_LEFT_PX = 47  # the strip's left margin, for its scale: 5 digits, as LANL has under 18,000 computers
+STRIP_PLOT_PX = LISTS_PX - STRIP_LEFT_PX - 20  # the strip's plot at its narrowest: the lists' column less its margins
 LABEL_DROP_PX = 5  # the strip's label this much below the strip's top: its first line level with the tree's title
 LISTS_GAP_PX = 21  # between the strip and the tabs: their labels as far apart as the settings and the title (32 px)
 STATUS_PX = 24 + 8  # the line above the check list that says which hosts it holds, and the gap below it
@@ -558,39 +649,74 @@ def _events(root, seed_type, seed, start):
     return sd.events(_con(root), seed_type, seed, start)
 
 
+def _soc_key(root):
+    """The session's SOC replay (docs/soc-loop.md) as a cache key, soc_replay.session_key(); None before its inputs
+    exist."""
+    return None if sr.missing_inputs(root) else sr.session_key(st.session_state)
+
+
+def _soc_run(root, soc_key):
+    return None if soc_key is None else sr.run_for(root, soc_key)
+
+
+def _cut_offs(run, now):
+    """({host: when it is back}, {account: when it is back}) for the SOC's cut-offs in force at `now`; empty without
+    the replay."""
+    if run is None:
+        return {}, {}
+    return soc.in_force_until(run, now, soc.ISOLATE_HOST), soc.in_force_until(run, now, soc.RESET_ACCOUNT)
+
+
+def _start_cuts(run, seed_type, seed, start, now):
+    """The SOC's cut-offs of the start itself up to `now` that held after the tree's start, oldest first, as (from,
+    to): the host isolated, or the account reset."""
+    if run is None:
+        return ()
+    kind = soc.ISOLATE_HOST if seed_type == "host" else soc.RESET_ACCOUNT
+    a = soc.actions_as_of(run, now)
+    a = a[(a["kind"] == kind) & (a["target"] == seed) & (a["end_at"] > start)].sort_values("start_at")
+    return tuple(zip(a["start_at"].astype(int), a["end_at"].astype(int)))
+
+
 @st.cache_data(show_spinner=False, max_entries=64)
-def _drawn(root, seed_type, seed, start, hops, now):
-    """The hosts up to `hops` known at `now`, how many lie further out, every host reached and when the last was.
-    Cached: the chart and the lists below it use the same tree, and each step of the clock would otherwise build it
-    twice."""
-    nodes = sd.tree_at(_events(root, seed_type, seed, start), seed_type, seed, start, now)
+def _drawn(root, seed_type, seed, start, hops, now, soc_key=None):
+    """The hosts up to `hops` known at `now`, how many lie further out, every host reached, when the last was and
+    whether any can still pass the spread on, those further out too, from the logons the SOC's cut-offs did not
+    block. Cached: the chart and the lists below it use the same tree, and each step of the clock would otherwise
+    build it twice."""
+    run = _soc_run(root, soc_key)
+    nodes = sd.tree_at(sd.without_blocked(_events(root, seed_type, seed, start), run), seed_type, seed, start, now)
     drawn = nodes[nodes["hop"] <= hops].reset_index(drop=True)
     last = int(nodes["t_reached"].max()) if len(nodes) else None
-    return drawn, int((nodes["hop"] > hops).sum()), frozenset(nodes["host"]), last
+    still = bool(sd.can_spread(nodes, now, _cut_offs(run, now)[0]).any())
+    return drawn, int((nodes["hop"] > hops).sum()), frozenset(nodes["host"]), last, still
 
 
 @st.cache_data
-def _targets(root, seed_type, seed, start, now):
-    return sd.red_team_targets(_con(root), seed_type, seed, start, now)
+def _targets(root, seed_type, seed, start, now, soc_key=None):
+    """The red team's targets as known at `now` (sd.red_team_targets), in the world of the session's SOC replay."""
+    return sd.red_team_targets(_con(root), seed_type, seed, start, now, _soc_run(root, soc_key))
 
 
 @st.cache_data(show_spinner=False, max_entries=64)
-def _figure(root, seed_type, seed, start, hops, mode, now, picked=None, marked=()):
+def _figure(root, seed_type, seed, start, hops, mode, now, picked=None, marked=(), soc_key=None, alerted=True):
     """(figure, title, its forms, subtitle, other subtitles) for the tree known at `now`: the heading keeps room for the
     title as it reads while hosts can still spread and once none can, and for the other Color by modes' subtitles, so
     the tree stays put."""
-    nodes, beyond, reached_all, last = _drawn(root, seed_type, seed, start, hops, now)
-    order = sd.check_order(nodes, now)
+    nodes, beyond, reached_all, last, still = _drawn(root, seed_type, seed, start, hops, now, soc_key)
+    run = _soc_run(root, soc_key)
+    isolated = _cut_offs(run, now)[0]
+    order = sd.check_order(nodes, now, isolated)
     subtitles = {PRIORITY: tree_subtitle(order)}
     labelled = None
     if sd.has_labels(_con(root)):
-        labelled, seed_targets = _targets(root, seed_type, seed, start, now)
+        labelled, seed_targets = _targets(root, seed_type, seed, start, now, soc_key)
         subtitles[EVALUATION] = tree_subtitle(order, seed_targets, labelled, seed, reached_all)
     shapes, members = sd.layout(order, seed)
     return (build_figure(shapes, members, order, start, now, mode, labelled if mode == EVALUATION else None,
-                         seed_type, picked, marked),
-            tree_title(seed_type, seed, order, now, beyond, last),
-            [tree_title(seed_type, seed, order, now, beyond, last, still) for still in (True, False)],
+                         seed_type, picked, marked, isolated, _start_cuts(run, seed_type, seed, start, now), alerted),
+            tree_title(seed_type, seed, order, now, beyond, last, still),
+            [tree_title(seed_type, seed, order, now, beyond, last, form) for form in (True, False)],
             subtitles[mode], [other for m, other in subtitles.items() if m != mode])
 
 
@@ -614,12 +740,14 @@ def _when(seconds):
     return pd.Timestamp("2000-01-01") + pd.to_timedelta(int(seconds) - 1, unit="s")
 
 
-def check_table(order, seed_type, seed, start, labelled=None):
+def check_table(order, seed_type, seed, start, labelled=None, isolated=None, alerted=True):
     """The check list: the start host first (for a host alert), then every host in check order, with its group in the
     tree's words, so the hosts of one group read as equal and the list shows where a group ends. Where each host was
     reached from is a column for an account alert only: from a host alert, hop 1 is reached from the alerted host (the
     first row), and further out the tree's edges show it and Why names it for the hosts reached, so the column would
-    only repeat them and leave Why too narrow to read."""
+    only repeat them and leave Why too narrow to read. isolated: {host: when it is back} for the hosts the SOC has
+    isolated, once the SOC replay runs; their column then stays, so it does not come and go with the clock. alerted:
+    False for a tree with no alert, which starts when the data does."""
     rows = order.assign(reached=order["t_reached"].map(_when), group=[GROUP_WORDS[g] for g in _group(order["tier"])],
                         live=np.where(order["open"], "◯", ""))
     # what to act on first, the reason last; the ring's column, for the hosts that can still spread, is there even when
@@ -628,13 +756,20 @@ def check_table(order, seed_type, seed, start, labelled=None):
     if seed_type == "host":
         columns.remove("src_comp")
         # in the tree from its start, which is when it shows: a cell left empty would read "None"
-        first = pd.DataFrame([{"group": ALERT_WORD, "host": seed, "reached": _when(start), "live": "", "src_user": "",
-                               "why": f"the alerted host; the tree starts here, {sd.LOOK_BACK_H} h before the alert"}])
+        why = (f"the alerted host; the tree starts here, {sd.LOOK_BACK_H} h before the alert" if alerted
+               else "the tree starts here, when the data begins")
+        first = pd.DataFrame([{"group": ALERT_WORD if alerted else START_WORD, "host": seed, "reached": _when(start),
+                               "live": "", "src_user": "", "why": why}])
         rows = pd.concat([first, rows], ignore_index=True)
     rows = rows[columns]
     table = rows.rename(columns={"group": "Group", "host": "Host", "why": "Why", "reached": "Reached", "live": "◯",
                                  "src_comp": "From host", "src_user": "Account"})
     table.insert(0, "#", range(1, len(table) + 1))
+    if isolated is not None:
+        table.insert(table.columns.get_loc("Host") + 1, "Isolated",
+                     [f"{LOCK} until {moment(isolated[h])}" if h in isolated else "" for h in table["Host"]])
+        if "From host" in table:  # an account's tree: the hosts its logons came from, isolated now too
+            table["From host"] = [f"{LOCK} {h}" if h in isolated else h for h in table["From host"]]
     if labelled is not None:  # a mark, not a checkbox: nothing here can be ticked
         table.insert(table.columns.get_loc("Host") + 1, "Red team target",
                      np.where(table["Host"].isin(labelled), "✓", ""))
@@ -652,11 +787,12 @@ def reached_through(order, seed, host):
     return found
 
 
-def accounts_table(order):
+def accounts_table(order, reset=None):
     """The accounts whose logons built the tree, for deciding which credentials to reset: those that reached hosts in
     the last 24 h first, as they were used in the spread lately, then those on the paths to check first, then by how
     many hosts they reached. Each count's column stays even when all its counts are 0, so no column comes or goes as
-    the clock moves."""
+    the clock moves. reset: {account: when it is back} for the accounts the SOC has reset, as check_table's
+    isolated."""
     g = order.assign(first=order["tier"] <= 2).groupby("src_user")
     table = pd.DataFrame({"Last 24 h": g["open"].sum().astype(int), "Check first": g["first"].sum().astype(int),
                           "Hosts reached": g.size(), "First used": g["t_reached"].min().map(_when),
@@ -664,6 +800,8 @@ def accounts_table(order):
     table = table.rename_axis("Account").reset_index()
     table = table.sort_values(["Last 24 h", "Check first", "Hosts reached", "First used"],
                               ascending=[False, False, False, True]).reset_index(drop=True)
+    if reset is not None:  # last, so the counts keep their places
+        table["Reset"] = [f"{LOCK} until {moment(reset[a])}" if a in reset else "" for a in table["Account"]]
     return table
 
 
@@ -714,10 +852,12 @@ def _mark_column(label=None, **kwargs):
 
 
 def _name_widths(table):
-    """Group, host and account columns as wide as their longest value: Streamlit sizes a column from the rows it shows
-    first, so a longer value further down ("Check first" below "◆ Alert") would be cut."""
-    return {c: st.column_config.TextColumn(width=int(NAME_CHAR_PX * table[c].astype(str).str.len().max()) + 24)
-            for c in ("Group", "Host", "From host", "Account") if c in table}
+    """Group, host and account columns, and those of until when the SOC cut one off, as wide as their longest value or
+    their name: Streamlit sizes a column from the rows it shows first, so a longer value further down ("Check first"
+    below "◆ Alert") would be cut, and a column still empty would be cut to "until day" once it is not."""
+    return {c: st.column_config.TextColumn(width=int(NAME_CHAR_PX * max([len(c), *table[c].astype(str).str.len()]))
+                                           + 24)
+            for c in ("Group", "Host", "From host", "Account", "Isolated", "Reset") if c in table}
 
 
 def _table_px(tree_px):
@@ -726,6 +866,26 @@ def _table_px(tree_px):
     when the table has fewer. A longer table scrolls."""
     fit = int((tree_px - TABS_PX - 38) // 35)
     return lambda table: min(len(table), max(MIN_ROWS, min(fit, MAX_ROWS))) * 35 + 38
+
+
+def _soc_status(run, hosts, accounts, isolated, reset, most=3):
+    """The SOC's line over the tree, at the clock: who decides, which of the tree's hosts (the start and the hosts
+    logons came from included) are isolated and which of its accounts reset, until when, at most `most` of each, and
+    that the tree leaves out the logons the cut-offs blocked. Names after the lock, as in the lists. Two lines high
+    even when it needs one, so the tree below does not move as cut-offs come and go."""
+    who = "you, on duty" if run.mode == soc.MANUAL else "the automatic team"
+
+    def listed(words, held, names):
+        names = sorted(names & set(held))
+        if not names:
+            return None
+        shown = ", ".join(f"{LOCK} <b>{n}</b> until {moment(held[n])}" for n in names[:most])
+        return f"{words} {shown}" + (f" and {len(names) - most} more" if len(names) > most else "")
+
+    parts = [p for p in (listed("isolated now", isolated, hosts), listed("reset now", reset, accounts)) if p]
+    said = "; ".join(parts) if parts else "nothing in this tree is isolated or reset now"
+    return (f"<div style='min-height:2.8rem'><b>SOC ({who}):</b> {said}. The tree leaves out the logons its cut-offs "
+            "blocked.</div>")
 
 
 def _notes(order, hops, beyond, labelled, seed_targets, start=None, reached_all=None, clock_now=None):
@@ -770,12 +930,17 @@ def _flagged(t_alert, flagged):
     return f"the step at {sd.clock(t_alert)}"
 
 
-def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=None):
+def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=None, show=None):
     """The view for an alert on `seed` at `t_alert`, as known at the dashboard's clock. The alert exists once it is
-    scored (sd.raised_at); the tree starts LOOK_BACK_H before the alert; nothing after the clock is used. Its own
-    settings go in `controls`, the row that already holds how the start was chosen, if any."""
+    scored (sd.raised_at); the tree starts LOOK_BACK_H before the alert; nothing after the clock is used. With
+    t_alert None, there is no alert: the tree starts at the first second of the data and is shown live. show fixes
+    Live or When the alert was raised; None lets the user choose. Its own settings go in `controls`, the row that
+    already holds how the start was chosen, if any."""
     clock_now = clock.ensure()
-    start, raised = sd.start_of(t_alert), sd.raised_at(t_alert)
+    if t_alert is None:
+        start, raised, show = 1, 0, LIVE  # the first second of the data; no alert to wait for
+    else:
+        start, raised = sd.start_of(t_alert), sd.raised_at(t_alert)
     if clock_now < raised:
         who = seed if seed_type == "host" else f"account {seed}"
         st.info(f"No alert on {who} yet at {moment(clock_now)}. It will be raised at {moment(raised)}: it flags "
@@ -784,20 +949,25 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
         st.button("Set the clock to the alert", on_click=clock.set_to, args=(raised,), key=f"{key}_goto")
         return
     row = controls if controls is not None else st.container(horizontal=True, gap="medium")
-    show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
-                    help="Live follows the clock, as a dashboard that refreshes itself. The other keeps the moment "
-                         "the alert was raised, as a fixed time range in a log search.")
+    if show is None:
+        show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key=f"{key}_show",
+                         help="Live follows the clock, as a dashboard that refreshes itself. The other keeps the "
+                              "moment the alert was raised, as a fixed time range in a log search.")
     now = clock_now if show == LIVE else raised
     hops = row.radio("Hops", HOPS, horizontal=True, key=f"{key}_hops")
     modes = [PRIORITY, EVALUATION] if sd.has_labels(_con(root)) else [PRIORITY]
     mode = row.radio("Color by", modes, horizontal=True, key=f"{key}_color")
-    nodes, beyond, reached_all, _ = _drawn(root, seed_type, seed, start, hops, now)
+    soc_key = _soc_key(root)
+    run = _soc_run(root, soc_key)
+    isolated, reset = _cut_offs(run, now)
+    nodes, beyond, reached_all, _, _ = _drawn(root, seed_type, seed, start, hops, now, soc_key)
     if nodes.empty:
         st.info(f"No remote logons from {'host' if seed_type == 'host' else 'account'} {seed} between "
                 f"{sd.clock(start)} and {moment(now)}.")
         return
 
-    labelled, seed_targets = _targets(root, seed_type, seed, start, now) if mode == EVALUATION else (None, None)
+    labelled, seed_targets = (_targets(root, seed_type, seed, start, now, soc_key) if mode == EVALUATION
+                              else (None, None))
     # A host clicked in the tree or on the strip narrows both lists to its branch (focus) and is marked in the tree
     # (picked). A row chosen in a list is marked there by name and narrows the other list, never its own, so nothing
     # moves under the pointer: a host chosen in the check list narrows the accounts to those of its branch, and is
@@ -808,7 +978,7 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
     # again drops its own mark. A host or account the tree does not hold at this clock is let go.
     focus, picked, account, pulses, picks, trace = (f"{key}_{name}" for name in ("focus", "picked", "account",
                                                                                  "pulses", "picks", "trace"))
-    order = sd.check_order(nodes, now)
+    order = sd.check_order(nodes, now, isolated)
     for name, held in ((focus, order["host"]), (picked, order["host"]), (account, order["src_user"])):
         if st.session_state.get(name) not in set(held):
             st.session_state[name] = None
@@ -830,7 +1000,7 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
     in_branch = order if branch is None else order[order["host"].isin(branch)]
     marked = tuple(sorted(in_branch.loc[in_branch["src_user"] == st.session_state[account], "host"]))
     fig, title, forms, subtitle, also = _figure(root, seed_type, seed, start, hops, mode, now,
-                                                  st.session_state[picked], marked)
+                                                  st.session_state[picked], marked, soc_key, t_alert is not None)
     # The hosts reached since the clock's last step, faded in as the tree takes them in, so what the step added is
     # seen (a change is missed when nothing draws the eye to it). Only when the clock moved on over the same tree.
     seen, view = f"{key}_seen", (seed_type, seed, start, hops, show)
@@ -872,6 +1042,10 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
         tree, lists = st.container(key=f"{key}_tree"), st.container(key=f"{key}_lists")
     with tree:
         st.markdown(heading(title, subtitle, also, forms), unsafe_allow_html=True)
+        if run is not None:  # whenever the replay runs, so the tree does not move as cut-offs come and go
+            hosts_in = set(order["host"]) | set(order["src_comp"]) | ({seed} if seed_type == "host" else set())
+            accounts_in = set(order["src_user"]) | ({seed} if seed_type == "user" else set())
+            st.caption(_soc_status(run, hosts_in, accounts_in, isolated, reset), unsafe_allow_html=True)
         # changed in place as the clock moves, so the chart does not flash and what is below it does not jump
         live_chart(tree_fig, key=f"{key}_chart", config=CONFIG, on_click=on_click, reveal=reveal, fresh=fresh,
                    flash={"token": st.session_state.get(pulses, 0), "trace": "picked",
@@ -882,14 +1056,15 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
         live_chart(strip_fig, key=f"{key}_strip", config=CONFIG, on_click=on_click, reveal=reveal)
     hosts, accounts = lists.tabs(["Check in this order", "Accounts used"])
     rows_px = _table_px(tree_fig.layout.height - strip_fig.layout.height - STATUS_PX)
-    table = check_table(order, seed_type, seed, start, labelled)
+    table = check_table(order, seed_type, seed, start, labelled, None if run is None else isolated, t_alert is not None)
     shown = table if branch is None else table[table["Host"].isin(branch)]
     if st.session_state[account]:
         shown = shown[shown["Host"].isin(marked)]
     # the accounts to reset for the branch of the host chosen in the check list, or else of the one clicked in the tree
     head = st.session_state[picked] or st.session_state[focus]
     reach = reached_through(order, seed, head) if head else None
-    accts = accounts_table(order if reach is None else order[order["host"].isin(reach)])
+    accts = accounts_table(order if reach is None else order[order["host"].isin(reach)],
+                           None if run is None else reset)
     held, where = _one(len(marked), "host"), f" in {st.session_state[focus]}'s branch" if branch is not None else ""
 
     def narrowed(words, hosts):
@@ -987,15 +1162,16 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
                    key=f"{key}_follow_accounts", trace=traced(accts, "Account", "account"))
     # Under the tree, in its column, and with little room under the page: what is below the tree is what pushes the
     # lists' column up at the end of the page, so with nothing there the column stays in view to the end.
+    since = (f"from {sd.LOOK_BACK_H} h before the alert: the flagged step is often not the first move, and if the "
+             "alerted host was itself reached in a spread, it was reached at most one window (24 h) before"
+             if t_alert is not None else "since the data began (day 1): with no alert, nothing marks a later start")
     with tree.expander("How the tree and the order are built"):
         st.markdown(
             "- **Time:** only logons up to the dashboard's clock are used, as an analyst on shift would have them. "
             f"An alert exists once the detector has scored it, at the end of the {_period()} that holds what it "
             "flags (one step, or an hour from the alert queue). Live follows the clock; the other choice keeps the "
             "moment the alert was raised.\n"
-            f"- **Hop 1:** every remote logon from the start host, or by the start account, from {sd.LOOK_BACK_H} h "
-            "before the alert: the flagged step is often not the first move, and if the alerted host was itself "
-            "reached in a spread, it was reached at most one window (24 h) before.\n"
+            f"- **Hop 1:** every remote logon from the start host, or by the start account, {since}.\n"
             "- **Hop 2 and later:** only new edges, an account's first remote logon to that host, within 24 h after "
             "the source host was first reached. A host reached less than 24 h ago can still pass the spread on; "
             "it has a dark ring while such hosts are at most half of the tree (a mark on most hosts singles out "
@@ -1020,8 +1196,12 @@ def render_spread(root, seed_type, seed, t_alert, key, flagged="step", controls=
             "one step per host, so a steep rise is a burst and a flat line is a lull. The shaded part is the last "
             "24 h, when the hosts reached can still pass the spread on. Each host to check first is a dot on its own "
             "step of the line. Times are relative days of the LANL data, not calendar dates.\n"
+            "- **SOC:** with the SOC replay (docs/soc-loop.md), the tree leaves out the logons its cut-offs blocked. "
+            "A host isolated now is boxed and can no longer pass the spread on; the line over the tree says until "
+            "when, as does the lock in the lists. On the strip, a dark line and bar mark when the start itself "
+            "was isolated or reset, and a hover on the line says until when: the count before it stays as it was.\n"
             "- **Red team label (evaluation):** red marks hosts the red team had logged on to by then, from any of "
-            "its start hosts.")
+            "its start hosts; with the SOC replay, only by its logons the cut-offs did not block.")
 
 
 def render_from_context(ctx, key="v5_ctx"):
@@ -1029,6 +1209,29 @@ def render_from_context(ctx, key="v5_ctx"):
     root = _root_or_stop()
     if root is not None:
         render_spread(root, ctx.entity_type, ctx.entity_id, int(ctx.time_seconds), key, flagged="hour")
+
+
+def _alerts_on(root, seed_type, seed, now):
+    """{raised_at: words} for the alerts on this host or account raised by `now`, newest first: the SOC replay's, so
+    the same alerts V3 lists under the session's budget, with what is known of each then. None without the
+    replay's inputs."""
+    run = _soc_run(root, _soc_key(root))
+    if run is None:
+        return None
+    a = soc.alerts_as_of(run, now)
+    a = a[(a["kind"] == ("account" if seed_type == "user" else "host")) & (a["entity"] == seed)]
+    a = a.sort_values("raised_at", ascending=False)
+    return {int(r): f"raised {moment(int(r))}, {s}" for r, s in zip(a["raised_at"], a["status"])}
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _inventory(root, seed_type, now):
+    """Every host or account seen in a logon up to `now`, sorted, from the curated edge table; None without it. The
+    list grows as the logs show new ones, as an inventory fed from the logs does; nothing leaves it, as the data
+    records no machine or account being retired."""
+    if not (Path(root) / "curated" / "edge.parquet").is_file():
+        return None
+    return lanl_data.entities(Path(root), seed_type, int(now))
 
 
 def _root_or_stop():
@@ -1062,20 +1265,41 @@ def render():
             examples[label] = ("host", s.seed, int(s.t0))
     # One row for every setting, wrapping when the page is narrow, so the tree starts as high as it can.
     row = st.container(horizontal=True, gap="medium", key="v5_controls")
-    choice = row.selectbox("Start from", [*examples, "Custom"], key="v5_start", width=START_PX,
-                           help="A red team example starts as if an alert had been raised on its host at its first "
-                                "labelled step. Custom: any host or account, at any hour.")
+    choice = row.selectbox("Start from", ["Custom", *examples], key="v5_start", width=START_PX,
+                           help="Custom: any host or account seen so far. A red team example starts as if an alert "
+                                "had been raised on its host at its first labelled step (evaluation).")
     if choice == "Custom":
         seed_type = row.selectbox("Start type", ["host", "user"], key="v5_type", width=130,
                                   format_func={"host": "Host", "user": "Account"}.get)
-        seed = row.text_input("Host or account", value="C17693", key="v5_seed", width=200).strip()
-        day = row.number_input("Alert day", 1, sd.LAST_DAY, value=2, key="v5_day", width=130)
-        hour = row.number_input("Alert hour", 0, 23, value=17, key="v5_hour", width=130)
+        word = "host" if seed_type == "host" else "account"
+        now = clock.ensure()
+        names = _inventory(root, seed_type, now)
+        if names is None:  # no curated edge table: type the name
+            seed = row.text_input(word.capitalize(), key=f"v5_seed_{seed_type}", width=200).strip()
+        else:
+            seed = row.selectbox(word.capitalize(), names, index=None, key=f"v5_seed_{seed_type}", width=200,
+                                 placeholder=f"Search {len(names):,} {word}s",
+                                 help=f"Every {word} seen in a logon up to the clock. Type part of its name.")
+        show = row.radio("Show", [LIVE, AT_ALERT], horizontal=True, key="v5_custom_show",
+                         help=f"Live: the {word}'s tree from day 1 up to the clock. The other: its tree as it stood "
+                              f"when one of its alerts was raised, from {sd.LOOK_BACK_H} h before the alert.")
         if not seed:
-            st.info("Enter a host or account.")
+            st.info(f"Choose the {word} to start from.")
             return
-        t_alert = (int(day) - 1) * sd.DAY + int(hour) * 3600 + 1
-    else:
-        seed_type, seed, t_alert = examples[choice]
-    render_spread(root, seed_type, seed, t_alert, key="v5_manual", flagged="hour" if choice == "Custom" else "step",
-                  controls=row)
+        if show == LIVE:
+            render_spread(root, seed_type, seed, None, key="v5_manual", controls=row)
+            return
+        raised = _alerts_on(root, seed_type, seed, now)
+        if raised is None:
+            st.info("The alerts come from the SOC replay, and its inputs are missing: "
+                    f"{', '.join(sr.missing_inputs(root))}. See docs/soc-loop.md.")
+            return
+        if not raised:
+            st.info(f"No alert on {word} {seed} by {moment(now)}.")
+            return
+        picked = row.selectbox("Alert", list(raised), key=f"v5_alert_{seed_type}", width=280, format_func=raised.get)
+        render_spread(root, seed_type, seed, picked - sd.ALERT_EVERY + 1, key="v5_manual", flagged="hour",
+                      controls=row, show=AT_ALERT)
+        return
+    seed_type, seed, t_alert = examples[choice]
+    render_spread(root, seed_type, seed, t_alert, key="v5_manual", controls=row)
