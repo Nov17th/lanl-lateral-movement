@@ -20,7 +20,7 @@ BAND_METHOD = ("Previous 4 weeks at the same relative hour, 7-day cycle position
                "first comparison from day 8; Limited history for 1-2 previous matching weeks")
 
 
-def add_band(data, metric, regime):
+def add_band(data, metric, regime, minimum_fraction=0.30):
     """Compare the same hour of the 7-day cycle across up to four previous weeks."""
     result = data.copy()
     for name in ("median", "lower", "upper", "history"):
@@ -32,7 +32,7 @@ def add_band(data, metric, regime):
         if history.empty or pd.isna(row[metric]):
             continue
         median = float(history.median())
-        spread = max(3 * 1.4826 * float((history - median).abs().median()), 0.30 * median)
+        spread = max(3 * 1.4826 * float((history - median).abs().median()), minimum_fraction * median)
         result.loc[i, [metric + "_median", metric + "_lower", metric + "_upper", metric + "_history"]] = [median, max(0, median - spread), median + spread, len(history)]
     return result
 
