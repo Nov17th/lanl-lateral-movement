@@ -175,7 +175,7 @@ def scorecard_html(card: pd.DataFrame) -> str:
                    for row in card.itertuples(index=False))
     style = ("<style>.q8 {border-collapse:collapse;font-size:0.85rem;width:100%}"
              ".q8 th,.q8 td{padding:4px 10px;vertical-align:top;text-align:left;border:none}"
-             ".q8 th{border-top:2px solid #e6edf7;border-bottom:1px solid #e6edf7;font-weight:600}"
+             ".q8 th{border-top:2px solid currentColor;border-bottom:1px solid currentColor;font-weight:600}"
              ".q8 tbody tr:last-child td{border-bottom:2px solid #e6edf7}"
              ".q8 .num{text-align:right;white-space:nowrap}</style>")
     return f'{style}<table class="q8"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'

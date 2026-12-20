@@ -1,7 +1,22 @@
 [theme]
-base = "dark"
-primaryColor = "#5eead4"
+font = "sans serif"
+
+[theme.light]
+primaryColor = "#087f72"
+backgroundColor = "#f4f7fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#17263d"
+borderColor = "#cbd5e1"
+dataframeHeaderBackgroundColor = "#e8eff7"
+dataframeHeaderTextColor = "#17263d"
+chartCategoricalColors = ["#1769b3", "#087f72", "#986000", "#7551b8", "#bd3352"]
+
+[theme.dark]
+primaryColor = "#087f72"
 backgroundColor = "#080f1c"
 secondaryBackgroundColor = "#101b2d"
 textColor = "#e6edf7"
-font = "sans serif"
+borderColor = "#23334b"
+dataframeHeaderBackgroundColor = "#142237"
+dataframeHeaderTextColor = "#e6edf7"
+chartCategoricalColors = ["#59adff", "#2dd4bf", "#fbbf60", "#b79aff", "#fb7185"]

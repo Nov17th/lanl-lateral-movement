@@ -1,6 +1,7 @@
-"""Shared dark visual language for every analytical workspace."""
+"""Shared visual language following the current browser's appearance."""
 
 import plotly.graph_objects as go
+from dashboard.appearance import mode, palette, themed_figure
 
 BLUE = "#59adff"
 TEAL = "#2dd4bf"
@@ -14,17 +15,22 @@ HEATMAP = [[0, "#14243b"], [0.3, "#1c5278"], [0.65, "#258eac"], [1, "#5eead4"]]
 
 
 def style_figure(figure: go.Figure) -> go.Figure:
-    """Apply dark chart surfaces while retaining each view's semantics."""
+    """Apply theme-aware chart surfaces while retaining each view's semantics."""
+    colors = palette()
     figure.update_layout(
-        template="plotly_dark", paper_bgcolor=PANEL, plot_bgcolor=PANEL,
-        font={"family": "Inter, Segoe UI, sans-serif", "size": 13, "color": INK},
-        colorway=[BLUE, TEAL, AMBER, PURPLE, "#fb7185"],
+        template="plotly_dark" if mode() == "dark" else "plotly_white",
+        paper_bgcolor=colors["panel"], plot_bgcolor=colors["panel"],
+        font={"family": "Inter, Segoe UI, sans-serif", "size": 13, "color": colors["text"]},
+        colorway=[colors[key] for key in ("blue", "teal", "amber", "purple")],
         margin={"l": 20, "r": 20, "t": 55, "b": 20},
         hovermode="closest",
-        hoverlabel={"bgcolor": "#1a2b43", "font_color": INK, "bordercolor": "#3c5876"},
-        legend={"orientation": "h", "y": -0.2, "font_color": MUTED},
-        title={"font": {"size": 17, "color": INK}},
+        hoverlabel={"bgcolor": colors["hover"], "font_color": colors["text"], "bordercolor": colors["border"]},
+        legend={"orientation": "h", "y": -0.2, "font_color": colors["muted"]},
+        title={"font": {"size": 17, "color": colors["text"]}},
     )
-    figure.update_xaxes(gridcolor=GRID, zerolinecolor=GRID, tickfont_color=MUTED)
-    figure.update_yaxes(gridcolor=GRID, zerolinecolor=GRID, tickfont_color=MUTED)
+    figure.update_xaxes(gridcolor=colors["grid"], zerolinecolor=colors["grid"], tickfont_color=colors["muted"])
+    figure.update_yaxes(gridcolor=colors["grid"], zerolinecolor=colors["grid"], tickfont_color=colors["muted"])
+    if mode() == "light":
+        adapted = themed_figure(figure)
+        figure.update(adapted.to_plotly_json(), overwrite=True)
     return figure

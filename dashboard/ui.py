@@ -3,6 +3,7 @@ from html import escape
 from pathlib import Path
 
 import streamlit as st
+from dashboard.appearance import themed_text
 
 WORKSPACES = {
     "V1": ("Network rhythm", "MONITOR", "Track the pulse of the network.", "Compare hourly activity with its history and isolate periods worth reviewing.", "graphic_eq"),
@@ -18,7 +19,7 @@ WORKSPACES = {
 
 
 def inject_theme():
-    st.html("<style>" + Path(__file__).with_name("theme.css").read_text(encoding="utf-8") + "</style>")
+    st.html("<style>" + themed_text(Path(__file__).with_name("theme.css").read_text(encoding="utf-8")) + "</style>")
 
 
 def navigate(target):

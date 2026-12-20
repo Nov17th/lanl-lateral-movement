@@ -3,6 +3,7 @@
 *.parquet
 data/
 out/
+.tex/
 .duckdb_tmp/
 # Local Spark runtime outputs
 artifacts/

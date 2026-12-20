@@ -4,6 +4,7 @@ import streamlit as st
 from html import escape
 
 from dashboard import clock
+from dashboard.appearance import sync_appearance
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.views import (
@@ -76,6 +77,7 @@ NAV = {
 
 def main() -> None:
     st.set_page_config(page_title="LANL investigation dashboard", layout="wide", initial_sidebar_state="collapsed")
+    sync_appearance()
     title, controls = st.columns([1.3, 1], vertical_alignment="center")
     title.title("LANL investigation dashboard")
     with controls:

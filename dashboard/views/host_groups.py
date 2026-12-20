@@ -23,8 +23,10 @@ from dashboard.clock import moment
 from dashboard.group_data import SERVERS, UNGROUPED, GroupStore, Spread, clock, evidence, missing_inputs
 from dashboard.page_text import MUTED, heading, mark, n_of
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
-from dashboard.spread_data import LAST_DAY, data_root, raised_at, start_of
-from dashboard.style import AMBER, PANEL, style_figure
+from dashboard.spread_data import LAST_DAY, raised_at, start_of
+from dashboard.lanl_data import data_root
+from dashboard.style import AMBER, style_figure
+from dashboard.appearance import palette, themed_text
 
 # Hosts reached per cell, in 4 ordered bins. Ordinal ramps (dataviz reference palette, validated with --ordinal; the
 # lightest step clears 2:1 on white): blue for machine groups, gray for shared servers and ungrouped hosts, which are
@@ -189,7 +191,7 @@ def build_figure(sp: Spread, group_sizes: dict, max_accounts: int = MAX_ACCOUNTS
     style_figure(fig)
     fig.update_layout(
         width=int(max(460, LABEL_W + cell_w * span)), height=int(84 + CELL_H * max(n, 1)), showlegend=False,
-        margin={"l": 10, "r": 10, "t": 70, "b": 10}, plot_bgcolor=PANEL)
+        margin={"l": 10, "r": 10, "t": 70, "b": 10}, plot_bgcolor=palette()["panel"])
     fig.update_xaxes(side="top", tickvals=ticks, ticktext=labels, tickangle=0, showgrid=False, zeroline=False,
                      range=[-0.5, (max(ticks) if ticks else 0) + 0.5], fixedrange=True, ticks="")
     fig.update_yaxes(tickvals=list(range(n)), ticktext=accounts, autorange="reversed", showgrid=False,
@@ -209,7 +211,7 @@ def legend_html(has_context: bool, has_new: bool) -> str:
         parts.append(chip(GRAY_RAMP[1], "gray: shared servers and ungrouped hosts, not one unit to isolate"))
     if has_new:
         parts.append(f"{mark(AMBER)} a new process started within {WINDOW_S // 60} min after the logon")
-    return (f"<div style='font-size:0.85rem;color:{MUTED};line-height:1.8;margin-bottom:1.2rem'>"
+    return themed_text(f"<div style='font-size:0.85rem;color:{MUTED};line-height:1.8;margin-bottom:1.2rem'>"
             f"{' · '.join(parts)}</div>")
 
 

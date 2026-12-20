@@ -85,6 +85,10 @@ feature contributions (V7), coverage and cleaning impact (V8), and engine and co
 The shared styling is in `dashboard/theme.css`, `dashboard/ui.py` and `dashboard/style.py`; fonts use
 local Inter, Segoe UI and monospace fallbacks without downloading external assets.
 
+Switch between light and dark mode with **⋮ → Light / Dark** in the top-right corner.
+Streamlit remembers the preference in your browser. Charts, tables, hover panels, and shared
+headings follow the selected mode. The two palettes are configured in `.streamlit/config.toml`.
+
 ## Adding a dashboard view
 
 1. Create a module under `dashboard/views/` with a `render()` function that draws the view; draw nothing at import

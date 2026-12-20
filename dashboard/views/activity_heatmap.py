@@ -7,6 +7,7 @@ from dashboard.ui import view_header
 from dashboard import clock
 from dashboard.lanl_data import available_days, data_root, entities, hourly_counts
 from dashboard.style import HEATMAP, style_figure
+from dashboard.appearance import themed_text
 from dashboard.ui import navigate
 
 
@@ -76,7 +77,7 @@ def render() -> None:
         title=f"Successful LogOn events · relative days {days[0]}–{days[1]}",
         xaxis={"title": "Hour within relative day (0–23)", "dtick": 1},
         yaxis={"title": kind, "autorange": "reversed"},
-        plot_bgcolor="#26364a", height=max(320, 140 + len(selected) * 45),
+        plot_bgcolor=themed_text("#26364a"), height=max(320, 140 + len(selected) * 45),
     )
     with chart_tab:
         st.plotly_chart(figure, use_container_width=True, theme=None)

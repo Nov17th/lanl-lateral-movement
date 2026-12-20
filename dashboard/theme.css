@@ -1,8 +1,7 @@
 :root { --lanl-bar-height: 76px; --lanl-bar-side: clamp(1rem, 3.5vw, 4rem); --cyan: #5eead4; --line: #23334b; }
 [data-testid="stAppViewContainer"] { background: radial-gradient(ellipse at 85% 0%, #132c3c 0, transparent 40%), #080f1c; }
 html, body, [data-testid="stApp"] { font-family: Inter, "Segoe UI", sans-serif; color: #e6edf7; }
-[data-testid="stMainBlockContainer"] { padding: 1.5rem var(--lanl-bar-side) 3rem; max-width: 1800px; }
-[data-testid="stHeader"] { display: none; }
+[data-testid="stMainBlockContainer"] { padding-left: var(--lanl-bar-side); padding-right: var(--lanl-bar-side); max-width: 1800px; }
 [data-testid="stSidebar"] { background: #0d1727; border-right: 1px solid var(--line); }
 h1, h2, h3 { letter-spacing: -.035em; font-weight: 650 !important; }
 h1 { font-size: clamp(1.8rem, 3vw, 2.7rem) !important; }

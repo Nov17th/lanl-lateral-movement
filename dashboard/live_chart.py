@@ -18,6 +18,7 @@ import plotly.graph_objects as go
 import streamlit as st
 import streamlit.components.v1 as components_v1
 from streamlit.components.v2 import component
+from dashboard.appearance import palette, themed_figure
 
 # plotly.js is loaded once per page, then window.Plotly is put back, so Streamlit's own charts keep their Plotly.
 _JS = """
@@ -174,9 +175,10 @@ def as_streamlit_draws_it(figure):
     """A copy of `figure` with the defaults st.plotly_chart's "streamlit" theme puts in every figure's template, so
     the chart looks the same as there: the 8 px between the plot and its tick labels, the hover label, and the theme's
     text colour and font for any text the figure does not style itself. Values the figure sets still win."""
-    text, background = st.get_option("theme.textColor"), st.get_option("theme.backgroundColor") or "#ffffff"
+    colors = palette()
+    text, background = colors["text"], colors["panel"]
     font = {"family": '"Source Sans", sans-serif', "size": 12, "color": _rgba(text, 0.7)}
-    figure = go.Figure(figure)
+    figure = themed_figure(figure)
     figure.layout.template.layout.update(
         font=font, margin={"pad": 8}, paper_bgcolor=background, plot_bgcolor=background,
         hoverlabel={"bgcolor": background, "bordercolor": _rgba(text, 0.2), "align": "left", "font": font})

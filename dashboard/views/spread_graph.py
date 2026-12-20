@@ -20,6 +20,7 @@ from dashboard.clock import moment
 from dashboard.follow_row import follow_row
 from dashboard.live_chart import live_chart
 from dashboard.style import AMBER, style_figure
+from dashboard.appearance import themed_text
 
 PRIORITY, EVALUATION = "Check order", "Red team label (evaluation)"
 LIVE, AT_ALERT = "Live", "When the alert was raised"
@@ -742,7 +743,7 @@ def heading(title, subtitle, also=(), forms=()):
         return f"<div style='grid-area:1/1'>{shown}</div>" + "".join(
             f"<div style='grid-area:1/1;visibility:hidden' aria-hidden='true'>{s}</div>" for s in unseen)
     # text-wrap: pretty keeps a wrapped line from leaving one word alone on its last line
-    return (f"<div style='display:grid;font-size:1.1rem;font-weight:700;color:#e6edf7;line-height:1.4;"
+    return themed_text(f"<div style='display:grid;font-size:1.1rem;font-weight:700;color:#e6edf7;line-height:1.4;"
             f"text-wrap:pretty'>{stack(title, forms)}</div>"
             f"<div style='display:grid;font-size:0.9rem;color:#a4b5cc;line-height:1.5;margin-top:0.15rem;"
             f"text-wrap:pretty'>{stack(subtitle, also)}</div>")
@@ -830,7 +831,7 @@ def _marked(styler, column, value):
     account wherever the list sorts it as the clock moves; Streamlit's own chosen cell keeps a row number instead."""
     if value is None:
         return styler
-    return styler.apply(lambda row: [MARK_STYLE if row[column] == value else "" for _ in row], axis=1)
+    return styler.apply(lambda row: [themed_text(MARK_STYLE) if row[column] == value else "" for _ in row], axis=1)
 
 
 def _count_bars(table):
