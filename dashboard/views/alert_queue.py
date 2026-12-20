@@ -3,9 +3,15 @@
 The analyst sets a budget (alerts/day). Each day's threshold X_d comes from the 7 previous days only
 (analysis/alerting.py). An entity enters the queue at the END of its first hour with score >= X_d, and only
 once the dashboard clock has reached that moment. The row shows that hour's score and reason.
-The host tab is the same alerts grouped by the host the account logged on from in its alert hour
-(primary_src_comp): every alerted account's host is listed, and no host is listed without an alerted account.
+The host tab lists a host in the first hour that an account logging on from it (primary_src_comp) crosses X_d, as the
+SOC replay's host queue does (dashboard/soc_replay.py): any hour of the account, not only its own first alert, so
+no host is listed without an alerted account.
 Hands off to V4/V5 with InvestigationContext(entity_type, entity_id, time_seconds = first second of that hour).
+
+With the SOC replay (docs/soc-loop.md), the budget is the session's: a change applies to alerts raised after the
+clock, and each row follows the budget in force when it was raised. On Full scoring each row shows what the SOC
+knows of it, and on duty the analyst decides it here: the verdict, and the accounts to reset and hosts to isolate,
+the replay's suggestions or any other name seen in a logon.
 
 Standalone run:
     streamlit run dashboard/views/alert_queue.py
@@ -25,9 +31,13 @@ if str(REPO_ROOT) not in sys.path:
 
 from analysis.alerting import causal_thresholds, first_alert_hour, hour_end_second, hour_first_second  # noqa: E402
 from dashboard import clock  # noqa: E402
+from dashboard import soc_replay as sr  # noqa: E402
+from dashboard import soc_state as soc  # noqa: E402
 from dashboard.investigation import InvestigationContext  # noqa: E402
 
-
+BUDGET_KEY = "v3_budget"
+WARMUP = "warm-up: the SOC starts on day 4"
+NOT_RAISED = "not raised: the SOC blocked its logons"
 
 def _resolve_tv4_dir() -> Path | None:
     env_out = os.environ.get("LANL_OUT")
@@ -72,6 +82,47 @@ def queue(tv4_dir_str: str, score_col: str, budget: int) -> pd.DataFrame:
     q = q.join(so_far.rename("n_new_so_far"), on=[key, "day"])
     roles = dict(zip(days["top_dst_comp"], days.get("dst_role", pd.Series("unknown", index=days.index))))
     q["dst_role"] = q["top_dst_comp"].map(roles).fillna("unknown")
+    return q
+
+
+@st.cache_data(show_spinner=False)
+def crossings(tv4_dir_str: str, score_col: str, budget: int) -> pd.DataFrame:
+    """Every account-hour at or above its day's threshold, with its source host: what the host tab groups."""
+    tv4_dir = Path(tv4_dir_str)
+    days = _read(tv4_dir, "alerts_user_day", post_review=True)
+    hours = _read(tv4_dir, "alerts_user_hour", post_review=True)
+    if days.empty or hours.empty:
+        return pd.DataFrame()
+    x = causal_thresholds(days[["day", score_col]], score_col, [budget])[budget]
+    c = hours.loc[hours[score_col].to_numpy() >= hours["day"].map(x).to_numpy(),
+                  ["user_id", "primary_src_comp", "day", "hour_of_day", "top_dst_comp", score_col]]
+    c["threshold"] = c["day"].map(x)
+    c["raised_at"] = hour_end_second(c["day"], c["hour_of_day"])
+    c["time_seconds"] = hour_first_second(c["day"], c["hour_of_day"])
+    if "is_redteam" in days.columns:
+        c = c.merge(days[["user_id", "day", "is_redteam"]], on=["user_id", "day"], how="left")
+    return c.reset_index(drop=True)
+
+
+def on_schedule(build, sched) -> pd.DataFrame:
+    """The rows of build(budget) for each budget of the session's schedule, each kept where its alert was raised
+    under that budget: an alert raised at t follows the last change made before t, as in the SOC replay."""
+    parts = []
+    for b in sorted({b for _, b in sched}):
+        q = build(b)
+        if not q.empty:
+            parts.append(q[sr.budget_at(sched, q["raised_at"].to_numpy()) == b])
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def with_soc_status(q: pd.DataFrame, kind: str, entity_col: str, raised: pd.DataFrame,
+                    first_day: int = sr.Policy().first_day) -> pd.DataFrame:
+    """q with soc_status, what the SOC knows of each row's alert by now, and soc_hour, the hour the replay raised it.
+    One alert per entity-day: after a cut-off the replay may raise a later hour of the day, or none."""
+    a = raised.loc[raised["kind"] == kind, ["entity", "day", "hour", "status"]]
+    a = a.rename(columns={"entity": entity_col, "hour": "soc_hour", "status": "soc_status"})
+    q = q.drop(columns=["soc_hour", "soc_status"], errors="ignore").merge(a, on=[entity_col, "day"], how="left")
+    q["soc_status"] = q["soc_status"].fillna(NOT_RAISED).where(q["day"] >= first_day, WARMUP)
     return q
 
 
@@ -135,6 +186,72 @@ def _handoff(entity_type: str, entity_id: str, sel: pd.Series, key: str) -> None
                    "Switch to V4 or V5 in the sidebar.")
 
 
+def known_names(typed, names) -> tuple[list[str], list[str]]:
+    """The typed names as the inventory spells them (case aside), and those it does not hold. Without an inventory
+    (None) every name is taken as typed. No partial match: a cut-off must name exactly one account or host."""
+    if names is None:
+        return list(typed), []
+    by_lower = {n.lower(): n for n in names}
+    found = [by_lower.get(t.strip().lower()) for t in typed]
+    return [f for f in found if f], [t for t, f in zip(typed, found) if not f]
+
+
+def _budget_changed() -> None:
+    """The analyst moved the budget: alerts raised after the clock follow it. Only on a move, since set_budget drops
+    the budget changes and decisions made after the clock, and the clock may have been moved back since."""
+    sr.set_budget(st.session_state, clock.now(), st.session_state[BUDGET_KEY])
+
+
+def _decision(root: Path, sel: pd.Series, kind: str, entity: str, now: int, key: str) -> None:
+    """What the SOC knows of the selected alert; on duty, the analyst decides it here."""
+    status = sel.get("soc_status")
+    if status == WARMUP:
+        st.info("Warm-up (days 1–3): the SOC replay starts on day 4, so a decision on this alert would change nothing.")
+        return
+    if status == NOT_RAISED:
+        st.info("The SOC replay has not raised this alert by now: the cut-offs in force blocked every logon of its "
+                "hour. A later hour of the same day can still raise it.")
+        return
+    if status != soc.OPEN:
+        st.caption(f"SOC: {status}.")
+        return
+    alert = {"kind": kind, "entity": entity, "day": int(sel["day"]), "hour": int(sel["soc_hour"])}
+    if alert["hour"] != int(sel["hour_of_day"]):
+        st.caption(f"The SOC replay raised this alert at the end of hour {alert['hour']}: the cut-offs blocked every "
+                   "logon of the earlier hours.")
+    suggested = sr.suggested_targets(root, alert)
+    accounts = [t for k, t in suggested if k == soc.RESET_ACCOUNT]
+    hosts = [t for k, t in suggested if k == soc.ISOLATE_HOST]
+    form = f"{key}_{kind}_{entity}_{alert['day']}"
+    with st.form(form):
+        st.markdown(f"**Decide the alert on {kind} {entity}** (day {alert['day']}, hour {alert['hour']})")
+        verdict = st.radio("Verdict", [soc.MALICIOUS, soc.BENIGN], horizontal=True, key=f"{form}_verdict")
+        reset = st.multiselect("Accounts to reset", accounts, default=accounts, accept_new_options=True,
+                               key=f"{form}_reset", help="Suggested: every account in the alert hour's logons. Type "
+                                                         "any other account to add it.")
+        isolate = st.multiselect("Hosts to isolate", hosts, default=hosts, accept_new_options=True,
+                                 key=f"{form}_isolate", help="Suggested: every host the alert hour's logons came from. "
+                                                             "Type any other host to add it, such as an attacker's "
+                                                             "start host seen on an earlier day.")
+        if not st.form_submit_button("Submit decision"):
+            return
+    targets = []
+    if verdict == soc.MALICIOUS:
+        from dashboard.views.spread_graph import _inventory  # the hosts and accounts seen in a logon by now, as V5
+        for target_kind, typed, of in ((soc.RESET_ACCOUNT, reset, "user"), (soc.ISOLATE_HOST, isolate, "host")):
+            names, unknown = known_names(typed, _inventory(str(root), of, now))
+            if unknown:
+                st.error(f"Not seen in any logon by {clock.moment(now)}: {', '.join(unknown)}. Check the names.")
+                return
+            targets += [(target_kind, n) for n in names]
+    try:
+        sr.decide(st.session_state, now, alert, verdict, targets)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    st.rerun()
+
+
 def render() -> None:
     st.header("V3 · Alert queue")
     now = clock.ensure()
@@ -158,9 +275,12 @@ def render() -> None:
         score_mode = st.radio("Scoring mode", ["Full (all features)", "No-NTLM (bias control)"],
                               horizontal=True, key="v3_score_mode")
     with c3:
-        budget = st.select_slider("Alert budget / day", [5, 10, 15, 20, 25, 50, 100], 20, key="v3_budget",
-                                  help="Sets each day's threshold X_d: the (budget x n)-th highest daily score "
-                                       "over the n previous days (see V7).")
+        # The session's budget at the clock: a move applies to alerts raised after it (soc_replay.set_budget).
+        st.session_state[BUDGET_KEY] = sr.budget_now(st.session_state, now)
+        st.select_slider("Alert budget / day", list(sr.BUDGETS), key=BUDGET_KEY, on_change=_budget_changed,
+                         help="Sets each day's threshold X_d: the (budget x n)-th highest daily score over the n "
+                              "previous days (see V7). A change applies to alerts raised after the clock; earlier "
+                              "ones keep the budget they were raised under, as in the SOC replay.")
     with c4:
         search = st.text_input("Filter user or host ID", "", key="v3_search").strip().lower()
     show_rt = st.checkbox("Show red team ground-truth column (evaluation only — hidden in SOC operations)",
@@ -178,11 +298,24 @@ def render() -> None:
             q = q[pd.concat([q[c].fillna("").astype(str).str.lower().str.contains(search) for c in cols], axis=1).any(axis=1)]
         return q.sort_values("raised_at", ascending=False).reset_index(drop=True)
 
+    sched = sr.schedule(st.session_state)
+    alerts = on_schedule(lambda b: queue(str(tv4_dir), u_col, b), sched)
+    root = tv4_dir.parent
+    raised = None  # the SOC's alerts by now; None without the replay, or on No-NTLM, which the SOC does not use
+    if use_no_ntlm:
+        st.caption("SOC status and decisions are on Full scoring only: the SOC replay raises its alerts on it.")
+    elif sr.missing_inputs(root):
+        st.caption(f"SOC status off: the SOC replay needs {', '.join(sr.missing_inputs(root))} (docs/soc-loop.md).")
+    else:
+        raised = soc.alerts_as_of(sr.current_run(root, st.session_state), now)
+    soc_col = {"SOC status": "soc_status"} if raised is not None else {}
+
     tab_user, tab_host = st.tabs(["Account alerts (Q2 + Q5)", "Source host alerts"])
-    alerts = queue(str(tv4_dir), u_col, budget)
 
     with tab_user:
         q = visible(alerts, ("user_id", "primary_src_comp", "top_dst_comp"))
+        if raised is not None and not q.empty:
+            q = with_soc_status(q, "account", "user_id", raised)
         if q.empty:
             st.info("No account alert raised by now in the chosen days.")
         else:
@@ -200,16 +333,22 @@ def render() -> None:
                 "New hosts so far today": lambda d: d["n_new_so_far"].astype(int),
                 "Reason (alert hour)": "reason_text",
                 "Review rule (down-weighted)": lambda d: d.get("review_rule", pd.Series("", index=d.index)),
+                **soc_col,
             }, "v3_user_table", show_rt, "is_redteam")
             if sel is not None:
+                if raised is not None:
+                    _decision(root, sel, "account", sel["user_id"], now, "v3_decide_user")
                 _handoff("user", sel["user_id"], sel, "v3_investigate_user_btn")
         st.caption("SMB/RPC fan-out (Q5): distinct hosts the source host reached on port 135/139/445 from 00:00 to "
                    "the end of the alert hour, and its rank among all hosts at that hour. Router flows see only part "
                    "of the network: days 1–15 complete, 16–23 about 1/6 of the flows, none after day 23.")
 
     with tab_host:
-        q = visible(alerts, ())  # search below, on the grouped rows
+        # Every crossing hour, cut at the clock before grouping, so a row lists only accounts alerted by now
+        q = visible(on_schedule(lambda b: crossings(str(tv4_dir), u_col, b), sched), ())  # search below
         hosts = by_source_host(q, u_col) if not q.empty else q
+        if raised is not None and not hosts.empty:
+            hosts = with_soc_status(hosts, "host", "primary_src_comp", raised)
         if search and not hosts.empty:
             hosts = hosts[(hosts["primary_src_comp"] + " " + hosts["accounts"]).str.lower().str.contains(search)]
         if hosts.empty:
@@ -226,11 +365,14 @@ def render() -> None:
                 "Top score": lambda d: d["score"].round(2),
                 "X (day)": lambda d: d["threshold"].round(2),
                 "Targets": "targets",
+                **soc_col,
             }, "v3_host_table", show_rt, "is_redteam")
             if sel is not None:
+                if raised is not None:
+                    _decision(root, sel, "host", sel["primary_src_comp"], now, "v3_decide_host")
                 _handoff("host", sel["primary_src_comp"], sel, "v3_investigate_host_btn")
-        st.caption("One row per host and day: the accounts alerted in the other tab, grouped by the host each "
-                   "logged on from in its alert hour. The row opens at the first of those alerts.")
+        st.caption("One row per host and day: every account whose score crossed X_d in an hour it logged on from "
+                   "the host, as the SOC replay's host queue. The row opens at the first of those hours.")
 
     if "investigation_context" in st.session_state:
         ctx = st.session_state["investigation_context"]
