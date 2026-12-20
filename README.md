@@ -55,9 +55,9 @@ The **SOC** switch under the clock sets who decides the alerts in this session: 
 simulated team that is always right. See [Closed-loop SOC replay](docs/soc-loop.md).
 V4 marks first observed remote visits using the curated edge table; local logons are shown separately.
 
-### Sentinel dashboard
+### Overview and Monitor
 
-The dashboard opens on **Overview**, a supervisor command center in a shared dark theme.
+The dashboard opens on **Overview**, a supervisor command center.
 The **Monitor** places V1's observed hourly logons and weekly historical range beside both V3
 queues: account alerts and target host alerts. The 24, 72 or 168 hour window follows the replay
 clock and includes completed hours only. Compact panels keep the chart and both queues visible

@@ -85,6 +85,10 @@ def queue(tv4_dir_str: str, score_col: str, budget: int) -> pd.DataFrame:
     q = q.join(so_far.rename("n_new_so_far"), on=[key, "day"])
     roles = dict(zip(days["top_dst_comp"], days.get("dst_role", pd.Series("unknown", index=days.index))))
     q["dst_role"] = q["top_dst_comp"].map(roles).fillna("unknown")
+    # Older hour exports lack reasons. A day-level reason may describe a later peak hour, so it cannot stand in for
+    # the reason at this alert's hour.
+    if "reason_text" not in q.columns:
+        q["reason_text"] = "Unavailable in this hourly export"
     return q
 
 
@@ -190,11 +194,13 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str)
 
 def _handoff(entity_type: str, entity_id: str, sel: pd.Series, key: str) -> None:
     t = int(sel["time_seconds"])
-    if st.button(f"Investigate {entity_type} {entity_id} (day {int(sel['day'])}, hour {int(sel['hour_of_day'])}) "
-                 "in V4 / V5", key=key):
-        _set_context(entity_type, entity_id, t)
-        st.success(f"InvestigationContext set: {entity_type}={entity_id}, first second of the alert hour={t}. "
-                   "Switch to V4 or V5 in the sidebar.")
+    st.caption(f"Investigate {entity_type} {entity_id} · day {int(sel['day'])}, hour {int(sel['hour_of_day'])}")
+    with st.container(horizontal=True):
+        for target, label in (("V4", "Open profile"), ("V5", "Trace spread"), ("V6", "Explore groups")):
+            st.button(label, key=f"{key}_{target.lower()}", on_click=_open_investigation,
+                      args=(entity_type, entity_id, t, target))
+    if not st.session_state.get(clock.SHELL_KEY):
+        st.caption("Open the dashboard shell to navigate between investigation views.")
 
 
 def known_names(typed, names) -> tuple[list[str], list[str]]:

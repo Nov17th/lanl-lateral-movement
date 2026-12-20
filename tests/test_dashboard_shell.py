@@ -39,7 +39,7 @@ class DashboardShellTests(unittest.TestCase):
         self.assertEqual(app.radio(key="soc_mode_switch").value, soc.MANUAL)  # on duty by default
         app.radio(key="soc_mode_switch").set_value(soc.AUTO).run()
         self.assertEqual(app.session_state[sr.MODE_KEY], soc.AUTO)
-        app.radio(key="dashboard_view").set_value("V5").run()
+        app.get("segmented_control")[0].set_value("V5").run()
         self.assertFalse(app.exception)
         self.assertEqual(app.radio(key="soc_mode_switch").value, soc.AUTO)  # kept across views
 

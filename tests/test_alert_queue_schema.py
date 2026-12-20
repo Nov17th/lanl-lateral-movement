@@ -27,7 +27,7 @@ class AlertQueueSchemaTests(unittest.TestCase):
         })
         alert_queue.queue.clear()
         with patch.object(alert_queue, "_read", side_effect=[days, hours]):
-            result = alert_queue.queue("unused-tv4-schema-fixture", "user", "score_full", 1)
+            result = alert_queue.queue("unused-tv4-schema-fixture", "score_full", 1)
         self.assertEqual(len(result), 1)
         self.assertEqual(result.iloc[0]["reason_text"], "Unavailable in this hourly export")
 

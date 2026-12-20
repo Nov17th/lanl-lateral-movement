@@ -50,51 +50,71 @@ VIEWS = {
     "Example view": example.render,
     "Integration rehearsal (synthetic)": integration_rehearsal.render,
     "V1 · Network rhythm": network_rhythm.render,
-    "V2 · Activity heatmap": activity_heatmap.render,
+    "V2 · Hourly activity": activity_heatmap.render,
     "V3 · Alert queue": alert_queue.render,
     "V4 · Entity profile": entity_profile.render,
-    "V5 · Spread graph": spread_graph.render,
-    "V6 · Host clusters (optional)": host_groups.render,
-    "V7 · Threshold selection": threshold_selection_with_ml,
+    "V5 · Spread tree": spread_graph.render,
+    "V6 · Machine groups": host_groups.render,
+    "V7 · Alert budget": threshold_selection_with_ml,
     "V8 · Data quality": data_quality.render,
-    "V9 · Scaling": scaling.render,
+    "V9 · Engine scaling": scaling.render,
 }
 
 
+# Navigation code: (short label, view). Short labels keep the row on one line; full names are the report's.
 NAV = {
     "Master": ("Overview", "Master dashboard"),
     "V3": ("Alerts", "V3 · Alert queue"),
-    "V5": ("Spread", "V5 · Spread graph"),
+    "V5": ("Spread", "V5 · Spread tree"),
     "V4": ("Profile", "V4 · Entity profile"),
-    "V2": ("Activity", "V2 · Activity heatmap"),
+    "V2": ("Activity", "V2 · Hourly activity"),
     "V1": ("Rhythm", "V1 · Network rhythm"),
-    "V6": ("Clusters", "V6 · Host clusters (optional)"),
-    "V7": ("Thresholds", "V7 · Threshold selection"),
+    "V6": ("Groups", "V6 · Machine groups"),
+    "V7": ("Budget", "V7 · Alert budget"),
     "V8": ("Quality", "V8 · Data quality"),
-    "V9": ("Scaling", "V9 · Scaling"),
+    "V9": ("Scaling", "V9 · Engine scaling"),
     "Example": ("Example", "Example view"),
     "Rehearsal": ("Rehearsal", "Integration rehearsal (synthetic)"),
 }
+# Where "next" leads from each investigation view.
+ONWARD = {"V1": "V2", "V2": "V4", "V3": "V4", "V4": "V5", "V5": "V6", "V6": "V3", "V7": "V3", "V8": "V1", "V9": "V8"}
 
 
 def main() -> None:
     st.set_page_config(page_title="LANL investigation dashboard", layout="wide", initial_sidebar_state="collapsed")
     sync_appearance()
+    inject_theme()
     title, controls = st.columns([1.3, 1], vertical_alignment="center")
     title.title("LANL investigation dashboard")
     with controls:
         clock.header()
         soc_mode_switch()
-    labels = {"Example": "Example view", "Rehearsal": "Integration rehearsal (synthetic)"}
-    labels.update({name.split(" · ")[0]: name for name in VIEWS if " · " in name})
-    tab = st.radio("Dashboard view", list(labels), horizontal=True, key="dashboard_view", label_visibility="collapsed")
-    selected = labels[tab]
-    render = VIEWS[selected]
-    if render is None:
-        st.header(selected)
-        st.info("This view has not been integrated yet.")
-    else:
-        render()
+    with st.container(key="workspace_nav"):
+        selected = st.segmented_control(
+            "Dashboard view", list(NAV), default="Master", required=True,
+            format_func=lambda code: NAV[code][0] if not code.startswith("V") else f"{code} {NAV[code][0]}",
+            key="dashboard_view", label_visibility="collapsed", width="stretch",
+        )
+    selected = selected or "Master"
+    ctx = st.session_state.get("investigation_context")
+    if ctx is not None and selected != "Master":
+        st.html(f'<div class="context-strip">Selected alert: {escape(ctx.entity_type)} <b>{escape(ctx.entity_id)}</b>'
+                f' · flagged hour starts at {escape(clock.moment(ctx.time_seconds))}</div>')
+    view_name = NAV[selected][1]
+    render = VIEWS[view_name]
+    with st.container(key="dashboard_page"):
+        if render is None:
+            st.header(view_name)
+            st.info("This view has not been integrated yet.")
+        else:
+            render()
+    if selected in ONWARD:
+        st.divider()
+        back, onward = st.columns(2)
+        with back:
+            open_view("Master", "← Overview", "workspace_overview")
+        with onward:
+            open_view(ONWARD[selected], key="workspace_next")
 
 
 if __name__ == "__main__":

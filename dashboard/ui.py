@@ -7,14 +7,14 @@ from dashboard.appearance import themed_text
 
 WORKSPACES = {
     "V1": ("Network rhythm", "MONITOR", "Track the pulse of the network.", "Compare hourly activity with its history and isolate periods worth reviewing.", "graphic_eq"),
-    "V2": ("Activity explorer", "EXPLORE", "Find patterns in the noise.", "Compare accounts and hosts across hours, then pivot into an entity profile.", "grid_view"),
-    "V3": ("Alert triage", "PRIORITIZE", "Turn signals into investigations.", "Review causal alerts, inspect the evidence, and follow an account or host.", "radar"),
-    "V4": ("Entity intelligence", "INVESTIGATE", "Every entity has a story.", "Connect authentication history, first remote visits, and process activity.", "fingerprint"),
-    "V5": ("Lateral movement", "TRACE", "Follow the path. Find the next host.", "Explore the spread tree and prioritize hosts on paths that continued further.", "hub"),
-    "V6": ("Host communities", "SCOPE", "See the reach across communities.", "Map the investigation to machine groups and examine the accounts bridging them.", "workspaces"),
-    "V7": ("Detection strategy", "CALIBRATE", "Balance coverage with analyst capacity.", "Explore alert budgets, measured recall, and detection latency in retrospective evaluation.", "tune"),
-    "V8": ("Data confidence", "VALIDATE", "Know where the evidence is strong.", "Inspect collection coverage, gaps, and cleaning across the full dataset report.", "verified_user"),
-    "V9": ("Compute performance", "OPTIMIZE", "Match infrastructure to the workload.", "Compare measured runtimes, concurrent demand, and capacity limits.", "memory"),
+    "V2": ("Hourly activity", "EXPLORE", "Find patterns in the noise.", "Compare accounts and hosts across hours, then pivot into an entity profile.", "grid_view"),
+    "V3": ("Alert queue", "PRIORITIZE", "Turn signals into investigations.", "Review causal alerts, inspect the evidence, and follow an account or host.", "radar"),
+    "V4": ("Entity profile", "INVESTIGATE", "Every entity has a story.", "Connect authentication history, first remote visits, and process activity.", "fingerprint"),
+    "V5": ("Spread tree", "TRACE", "Follow the path. Find the next host.", "Explore the spread tree and prioritize hosts on paths that continued further.", "hub"),
+    "V6": ("Machine groups", "SCOPE", "See the reach across communities.", "Map the investigation to machine groups and examine the accounts bridging them.", "workspaces"),
+    "V7": ("Alert budget", "CALIBRATE", "Balance coverage with analyst capacity.", "Explore alert budgets, measured recall, and detection latency in retrospective evaluation.", "tune"),
+    "V8": ("Data quality", "VALIDATE", "Know where the evidence is strong.", "Inspect collection coverage, gaps, and cleaning across the full dataset report.", "verified_user"),
+    "V9": ("Engine scaling", "OPTIMIZE", "Match infrastructure to the workload.", "Compare measured runtimes, concurrent demand, and capacity limits.", "memory"),
 }
 
 
@@ -32,9 +32,9 @@ def open_view(target, label=None, key=None):
 
 
 def view_header(code):
-    name, category, title, description, _ = WORKSPACES[code]
-    st.html(f'<div class="workspace-heading"><div class="eyebrow">{code} / {category} / {name}</div>'
-            f'<h1>{title}</h1><p>{description}</p></div>')
+    name, category, _, description, _ = WORKSPACES[code]
+    st.html(f'<div class="workspace-heading"><div class="eyebrow">{code} / {category}</div>'
+            f'<h1>{name}</h1><p>{description}</p></div>')
 
 
 def metric(label, value, detail, tone="cyan"):
