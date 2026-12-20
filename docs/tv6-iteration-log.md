@@ -817,3 +817,64 @@ Change ledger
   hosts; the red team example works. With the automatic team at day 9 12:00, the line reads "nothing in this spread is
   cut off now; earlier, C17693 isolated from day 4 10:00 to day 5 10:00, U620@DOM1 reset from day 7 12:00 to day 7
   13:00, ... and 3 more". The process tab for U748@DOM1 is as above.
+
+## 20. The process tab on the demo path: order, zoom, speed (20/12)
+
+The leader raised three points after #14, since V4 is on the C17693 demo path.
+
+1. **Order:** the timeline listed its rows by time. A host's first days of process data are all warm-up, so the
+   gray rows from day 1 filled the first screen, cut in half at the left edge. Now the rare new processes (category
+   local) come first, then the widespread and warm-up ones, each group by time. Over the whole period the marks are
+   no longer clipped at the axis ends (`cliponaxis` off: every mark lies in the period, so none is drawn outside it).
+   The axis still stops at the clock.
+2. **Zoom:** `focus_range` started at the first new process of any kind, warm-up included, so the zoom covered
+   nearly the whole period. The function then returned None and "Around the new processes" never showed. Now it zooms
+   on the rare ones only, and the choice is renamed "Around the rare new processes". In the zoom, only the processes
+   that started in it get a row. The others are all widespread or warm-up, since the zoom holds every rare one; the
+   note counts them ("100 more widespread or warm-up processes are not drawn in this range; the table lists all").
+   The table is unchanged and still lists every process by time.
+3. **Speed:** with the automatic SOC team, each "+1 h" took ~4.9 s on V4 for U748@DOM1 at day 9, with the
+   "Process activity" expander closed or open (measured in the app with headless Chrome). Two causes:
+   - The SOC filter (`_kept`) put `soc_state.blocked_sql` on every logon. That is four `EXISTS` tests with time
+     ranges joined by `OR`, so DuckDB tests each logon against every cut-off. Since #14, `user_destinations` also
+     counts every account's logons into the account's hosts, and on the shared servers that is hundreds of
+     thousands of logons: 3.4-3.8 s per call.
+     Now `_kept` runs `blocked_sql` once, on the few logons it can mark: those by a reset account, from or to an
+     isolated host, or in the second of an eradicated logon. These are found by equality. It keeps the blocked ones
+     in a table of the cursor's own (`soc_blocked`), and the condition looks a logon up there. The definition of
+     "blocked" is still the leader's `blocked_sql`, run unchanged.
+   - Streamlit runs an expander's contents even when it is closed. V4's call (`dashboard/views/entity_profile.py`,
+     the line the leader wired in #8) is now a lazy expander: `st.expander(..., on_change="rerun")` and its `.open`
+     (Streamlit 1.68). The tab runs only while it is open. It still closes when V4 has no entity in a run (after a
+     change of profile type), as before.
+
+Measured on the real data:
+
+| | before | after |
+|---|---|---|
+| `user_destinations`, automatic team, 5 accounts | 3.38-3.80 s | 0.10-0.28 s |
+| `host_activity`, 5 hosts (C528 the busiest) | 0.06-0.67 s | 0.09-0.34 s |
+| V4 "+1 h", U748@DOM1, day 9, expander closed | 4.85-4.99 s | 0.45-0.65 s |
+| V4 "+1 h", same, expander open | 4.81-5.00 s | 0.67-0.75 s |
+
+Every result is identical to the old filter's: `user_destinations` for U748@DOM1, U8946@DOM1, U620@DOM1 and
+U1723@DOM1, and `host_activity` for C17693, C528, C721, C2519 and C1065, all with the automatic team's run (9 actions,
+664 eradicated logons). Note for the demo: C17693 itself has no process data in days 1-9 ("unknown, not quiet").
+The tab shows something on the hosts the spread reached, such as C9945.
+
+Change ledger
+- `dashboard/process_data.py`: `_kept(cur, run, alias, d_lo, d_hi)` as above; `host_activity` and
+  `user_destinations` pass their days.
+- `dashboard/views/process_tab.py`: `build_figure` changes the row order, sets `cliponaxis` and keeps only the rows
+  in the zoom; `focus_range` uses the rare rows only; `AROUND` becomes "Around the rare new processes"; the notes
+  under the chart.
+- `dashboard/views/entity_profile.py` (V4, not TV6's file): the "Process activity" expander is lazy. That one call
+  site only.
+- Tests: `tests/test_process_tab.py`: rare rows come first even when warm-up comes first in time; marks are not
+  clipped over the whole period and are clipped in a zoom; a zoom keeps only its rows; the zoom covers the rare ones,
+  a late widespread one leaves it as it was, a late rare one stops it, and nothing rare gives no zoom.
+  `tests/test_process_tab_soc.py`: on every fixture logon, `_kept` agrees with `blocked_sql` (a reset, a host
+  isolated as source and as target, an eradicated logon: 5 of 6 blocked).
+- Not changed: every table in `curated/tv6/`, every number in `reports/tv6/`, `soc_state.py`.
+- Verified by running: 313 tests OK. On the real data, the comparison and timings above, and the app in headless
+  Chrome (U748@DOM1 in the zoom and over the whole period, C17693), no exception.

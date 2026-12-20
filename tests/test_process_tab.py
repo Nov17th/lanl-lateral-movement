@@ -56,7 +56,22 @@ class ProcessTabFigureTests(unittest.TestCase):
         fig, hidden = build_figure(_activity(n_local=3, n_other=10), max_rows=5)
         assert hidden == 8
         drawn = list(fig.layout.yaxis.categoryarray)[1:]
-        assert {"P_0", "P_1", "P_2"} <= set(drawn) and len(drawn) == 5
+        assert drawn[:3] == ["P_0", "P_1", "P_2"] and len(drawn) == 5
+
+
+    def test_rare_rows_on_top_though_warm_up_came_first(self):
+        a = _activity(n_local=2, n_other=3)
+        ns = a.new_starts
+        other = ns["category"] != "local"
+        ns.loc[other, "time"] = [D2 + 10, D2 + 20, D2 + 30]                 # warm-up at the start of the period
+        ns.loc[other, "category"] = "warmup"
+        fig, _ = build_figure(a)
+        assert list(fig.layout.yaxis.categoryarray) == [LANE, "P_0", "P_1", "P_2", "P_3", "P_4"]
+        marks = [t for t in fig.data if t.name != "Last logon before a new process"]
+        assert all(t.cliponaxis is False for t in marks)                    # a mark at the axis end is drawn whole
+        fig, hidden = build_figure(a, x_range=(89000, 91000))
+        assert all(t.cliponaxis is True for t in fig.data if t.name != "Last logon before a new process")
+        assert list(fig.layout.yaxis.categoryarray) == [LANE, "P_0", "P_1"] and hidden == 3   # warm-up: not in it
 
 
     def test_focus_time_only_inside_the_period(self):
@@ -97,15 +112,18 @@ class ProcessTabFigureTests(unittest.TestCase):
 
 
     def test_zoom_to_the_new_processes_and_band_or_note_for_the_flagged_hour(self):
-        a = _activity()                                                       # new processes at 90000..90240, one day
+        a = _activity()                                     # rare at 90000 and 90060, widespread at 90120..90240
         lo, hi = focus_range(a)
-        assert lo == 90000 - 30 - 120 and hi == 90240 + 120                    # from the logon before, with room
+        assert lo == 90000 - 30 - 120 and hi == 90060 + 120                    # the rare ones, from the logon before
         fig, _ = build_figure(a, focus_time=89000, x_range=(lo, hi))
         assert len(fig.layout.shapes) == 0                                    # the hour covers the whole zoom: no band
         assert "All in the flagged hour" in fig.layout.annotations[0].text
         assert fig.layout.xaxis.tickformat == "%H:%M" and "day 2" in fig.layout.xaxis.title.text
-        a.new_starts.loc[a.new_starts.index[-1], "time"] = 170000             # spread over the day: no zoom
+        a.new_starts.loc[a.new_starts.index[-1], "time"] = 170000             # a widespread one late: same zoom
+        assert focus_range(a) == (lo, hi)
+        a.new_starts.loc[a.new_starts.index[1], "time"] = 170000              # a rare one late: spread, no zoom
         assert focus_range(a) is None
+        assert focus_range(_activity(n_local=0)) is None                      # nothing rare: nothing to zoom to
 
 
 def _v4_tab():

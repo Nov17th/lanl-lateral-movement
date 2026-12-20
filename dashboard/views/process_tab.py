@@ -39,7 +39,7 @@ LANE = "Last logon before ▸"
 MAX_ROWS = 40               # process rows drawn; the table always lists everything
 X_BASE = pd.Timestamp("2000-01-01")   # day-of-year of base + (t - 1) s = LANL relative day
 LIVE, AT_ALERT = "Live", "When the alert was raised"   # the same choice as V5 and V6
-AROUND, WHOLE = "Around the new processes", "Whole period"
+AROUND, WHOLE = "Around the rare new processes", "Whole period"
 
 
 @st.cache_resource(show_spinner=False)
@@ -116,9 +116,11 @@ def finding(a: HostActivity) -> tuple[str, str]:
 
 
 def focus_range(a: HostActivity, min_pad: int = 120, share: float = 0.6) -> tuple[int, int] | None:
-    """Where to zoom: from the first new process (or the logon before it) to the last, with some room. None when
-    there is nothing new or the new processes already span most of the period."""
-    ns = a.new_starts
+    """Where to zoom: from the first rare new process (category local, or the logon before it) to the last, with
+    some room. Warm-up and widespread rows do not count: a host's warm-up fills its first days of process data, so
+    they would stretch the zoom over the whole period. None when there is no rare new process or they already span
+    most of the period."""
+    ns = a.new_starts[a.new_starts["category"] == "local"]
     if ns.empty:
         return None
     times = pd.concat([ns["time"], ns["logon_time"].dropna()]).astype("int64")
@@ -130,15 +132,21 @@ def focus_range(a: HostActivity, min_pad: int = 120, share: float = 0.6) -> tupl
 
 def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int = MAX_ROWS,
                  x_range: tuple[int, int] | None = None, cuts: pd.DataFrame | None = None):
-    """Timeline of processes new to the host, with the last logon before each and the flagged hour as a band. The
-    keys are in the subtitle (finding), so the chart has no legend. cuts: the SOC's cut-offs of the host or account
-    in the period (process_data.cut_offs), each a bar along the top while it held, named where it begins, with a
-    dotted line there, in the ink V5 draws its cut-offs in. Returns (figure, rows hidden)."""
+    """Timeline of processes new to the host, with the last logon before each and the flagged hour as a band: the
+    rare new processes (category local) on top, each group in order of time, then the widespread and warm-up ones,
+    which a host's first days of process data fill. The keys are in the subtitle (finding), so the chart has no
+    legend. x_range: a zoom (focus_range); only the processes that started in it get a row, the others are counted
+    as hidden. cuts: the SOC's cut-offs of the host or account in the period (process_data.cut_offs), each a bar along
+    the top while it held, named where it begins, with a dotted line there, in the ink V5 draws its cut-offs in.
+    Returns (figure, rows hidden)."""
     ns = a.new_starts
     first = ns.sort_values(["time", "proc"]).drop_duplicates("proc")
+    n_procs = len(first)
+    if x_range:   # a row with no mark in the zoom would stay empty
+        first = first[first["time"].between(*x_range)]
     local, other = first[first["category"] == "local"], first[first["category"] != "local"]
-    keep = pd.concat([local.head(max_rows), other.head(max(0, max_rows - len(local)))]).sort_values(["time", "proc"])
-    hidden = len(first) - len(keep)
+    keep = pd.concat([local.head(max_rows), other.head(max(0, max_rows - len(local)))])   # local first, each by time
+    hidden = n_procs - len(keep)
     shown = ns[ns["proc"].isin(keep["proc"])]
     has_logons = shown["logon_time"].notna().any()
     rows = ([LANE] if has_logons else []) + keep["proc"].tolist()
@@ -170,6 +178,7 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
                                           else f"{int(v)} s after a logon")
         fig.add_trace(go.Scatter(
             x=_x(d["time"]), y=d["proc"], mode="markers", name=name, marker=marker,
+            cliponaxis=x_range is not None,   # whole period: every mark is in it, so one at an end is drawn whole
             customdata=list(zip(d["day"], d["clock"], d["accounts"], d["n_hosts_new_24h"], d["hosts_by_now"],
                                 why, after)),
             hovertemplate="<b>%{y}</b> · %{customdata[5]}<br>Day %{customdata[0]}, %{customdata[1]} · "
@@ -362,17 +371,18 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
         choice = WHOLE
         if zoom:
             choice = controls.radio("Time range", [AROUND, WHOLE], horizontal=True, key=f"{key}_range",
-                                    help="Around the new processes zooms to where they started; the whole period "
+                                    help="Around the rare new processes zooms to where they started; the whole period "
                                          "runs from the start of the tab's time to the clock.")
         fig, hidden = build_figure(a, focus_time, x_range=zoom if choice == AROUND else None, cuts=cuts)
         st.plotly_chart(fig, width="stretch", key=f"{key}_chart", config={"displayModeBar": False})
         notes = []
         if choice == AROUND:
             end = at(zoom[1]) if day_of(zoom[1]) != day_of(zoom[0]) else at(zoom[1])[-5:]
-            notes.append(f"Zoomed to {at(zoom[0])}–{end}, where the new processes started; the period runs from "
+            notes.append(f"Zoomed to {at(zoom[0])}–{end}, where the rare new processes started; the period runs from "
                          f"{at(t_lo)} to {moment(t_hi)}.")
         if hidden:
-            notes.append(f"{hidden} more widespread or warm-up processes are not drawn; the table lists all.")
+            where = " in this range" if choice == AROUND else ""   # the zoom holds every rare one
+            notes.append(f"{hidden} more widespread or warm-up processes are not drawn{where}; the table lists all.")
         busy = a.new_starts["n_logons_before"].median()
         if busy > BUSY_LOGONS:
             notes.append(f"This host receives many logons (median {busy:,.0f} in the 10 min before a new process), "

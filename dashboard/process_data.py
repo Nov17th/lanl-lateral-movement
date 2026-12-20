@@ -159,7 +159,7 @@ class ProcessStore:
         period = [host, d_lo, d_hi, t_lo, t_hi]
         in_period = "comp = ? AND day BETWEEN ? AND ? AND time BETWEEN ? AND ?"
         cur = self._cur()
-        kept = _kept(cur, run, "lp")
+        kept = _kept(cur, run, "lp", d_lo - 1, d_hi)   # l_raw below reaches back to the day before
         per_day = cur.execute(
             f"SELECT day, count(*) FROM proc_clean WHERE {in_period} GROUP BY day ORDER BY day", period).fetchall()
         n_procs = cur.execute(f"SELECT count(DISTINCT proc) FROM proc_clean WHERE {in_period}", period).fetchall()[0][0]
@@ -247,7 +247,7 @@ class ProcessStore:
         if t_hi > now:
             raise ValueError("the period ends after now: nothing after the clock is known")
         cur = self._cur()
-        kept = _kept(cur, run, "lp")
+        kept = _kept(cur, run, "lp", day_of(t_lo), day_of(t_hi))
         windows = (t_hi - t_lo + 1) / WINDOW_S
         period = [day_of(t_lo), day_of(t_hi), t_lo, t_hi]
         return cur.execute(f"""
@@ -304,13 +304,27 @@ def cut_offs(run: soc.SocRun | None, now: int, t_lo: int, t_hi: int, host: str |
     return a.sort_values(["start_at", "kind", "target"])[cols].reset_index(drop=True)
 
 
-def _kept(cur, run: soc.SocRun | None, alias: str) -> str:
-    """SQL condition, true for a logon of `alias` (a logon_proc table) that the run's cut-offs did not block; the
-    run's tables are registered on `cur` (soc_state.register). Always true without the replay or a cut-off."""
+def _kept(cur, run: soc.SocRun | None, alias: str, d_lo: int, d_hi: int) -> str:
+    """SQL condition, true for a logon of `alias` (a logon_proc table) on days d_lo..d_hi that the run's cut-offs did
+    not block. Which logons are blocked is soc_state.blocked_sql's, run once on the few logons it can mark (by a reset
+    account, from or to an isolated host, or in the second of an eradicated logon) and kept in a table of the
+    cursor's own, soc_blocked; the condition looks a logon up there. blocked_sql on every logon tests each against
+    every cut-off, which takes seconds on a shared server's hundreds of thousands. The run's tables are registered on
+    `cur` (soc_state.register). Always true without the replay or a cut-off."""
     if run is None or (run.actions.empty and run.eradicated.empty):
         return "TRUE"
     soc.register(cur, run)
-    return f"NOT ({soc.blocked_sql(alias)})"
+    targets = "SELECT target FROM soc_actions WHERE kind = '{}'"
+    cur.execute(f"""
+        CREATE OR REPLACE TEMP TABLE soc_maybe AS
+        SELECT time, src_user, src_comp, dst_comp FROM logon_proc
+        WHERE day BETWEEN {int(d_lo)} AND {int(d_hi)}
+          AND (src_user IN ({targets.format(soc.RESET_ACCOUNT)}) OR src_comp IN ({targets.format(soc.ISOLATE_HOST)})
+               OR dst_comp IN ({targets.format(soc.ISOLATE_HOST)}) OR time IN (SELECT time FROM soc_eradicated))""")
+    cur.execute(f"CREATE OR REPLACE TEMP TABLE soc_blocked AS "
+                f"SELECT DISTINCT * FROM soc_maybe m WHERE {soc.blocked_sql('m')}")
+    return (f"NOT EXISTS (SELECT 1 FROM soc_blocked b WHERE b.time = {alias}.time AND b.src_user = {alias}.src_user "
+            f"AND b.src_comp = {alias}.src_comp AND b.dst_comp = {alias}.dst_comp)")
 
 
 def _sql_path(path: Path) -> str:
