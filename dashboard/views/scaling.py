@@ -6,6 +6,7 @@ import streamlit as st
 
 from dashboard.style import AMBER, BLUE, style_figure
 from dashboard import tv2_data
+from dashboard import clock
 
 
 def comparison(data, column="wall_seconds"):
@@ -181,8 +182,8 @@ def load_chart(data, windows=None, tuned=None, cluster=None):
 
 
 def render():
-    st.header("V9 · Choose the engine for hourly log refreshes")
-    st.caption("For data and SIEM engineers · Decide whether one host still meets the refresh need or a physical Spark cluster is warranted.")
+    if not clock.in_shell():
+        st.header("V9 · Choose the engine for hourly log refreshes")
     try:
         data = tv2_data.load("scaling_results.parquet")
         meta = tv2_data.metadata("scaling_metadata.json")

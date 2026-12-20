@@ -12,6 +12,7 @@ from dashboard.quality_data import (LINEAGE_LAYER_LABELS, QualityDataMissing, bu
                                     lineage_layout, lineage_unverified_summary, load_conclusions, load_fault_matrix,
                                     load_lineage, load_quality, redteam_days, scorecard_html, spellings)
 from dashboard.style import BLUE, TEAL, AMBER, style_figure
+from dashboard import clock
 
 GRAY = "#94a3b8"        # "before" and "no data"
 DARK_GRAY = "#475569"
@@ -328,9 +329,8 @@ def fault_matrix_figure(df) -> go.Figure:
 
 
 def render() -> None:
-    st.header("V8 · Data quality")
-    st.markdown("**User:** data engineer · **Question:** Which sources can be trusted, and on which days? · "
-                "**Decision:** Which sources to use for Q1–Q6, and which limits to state.")
+    if not clock.in_shell():
+        st.header("V8 · Data quality")
     try:
         tables = load_quality()
         card = build_scorecard(tables, load_conclusions())

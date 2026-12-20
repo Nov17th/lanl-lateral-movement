@@ -265,15 +265,11 @@ def _decision(root: Path, sel: pd.Series, kind: str, entity: str, now: int, key:
 
 
 def render() -> None:
-    st.header("V3 · Alert queue")
+    if not clock.in_shell():
+        st.header("V3 · Alert queue")
     now = clock.ensure()
     st.caption(f"As of {clock.moment(now)} · alerts raised up to now · "
                "threshold per day from the 7 previous days (no future data)")
-    st.markdown(
-        "**User:** SOC analyst  ·  **Question:** Which account (Q2), or the host it logged on from, should be triaged first, "
-        "and is its source host scanning over SMB/RPC (Q5)?  ·  "
-        "**Decision:** Prioritize an alert for V4/V5 investigation or dismiss."
-    )
 
     tv4_dir = _resolve_tv4_dir()
     if tv4_dir is None:

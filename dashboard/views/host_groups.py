@@ -439,7 +439,8 @@ def _roots_or_stop() -> tuple[str, str] | None:
 
 
 def render() -> None:
-    st.header("V6 · Machine groups reached")
+    if not sim_clock.in_shell():
+        st.header("V6 · Machine groups reached")
     roots = _roots_or_stop()
     if roots is None:
         return

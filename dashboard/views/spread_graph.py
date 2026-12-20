@@ -1353,7 +1353,8 @@ def choose_start(root, key):
 
 
 def render():
-    st.header("Spread graph")
+    if not clock.in_shell():
+        st.header("V5 · Spread tree")
     root = _root_or_stop()
     if root is None:
         return

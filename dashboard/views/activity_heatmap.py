@@ -59,7 +59,8 @@ def _figure(history: pd.DataFrame | None, recent: pd.DataFrame, normalized: bool
 
 
 def render() -> None:
-    st.header("V2 · Activity by entity and hour")
+    if not clock.in_shell():
+        st.header("V2 · Hourly activity")
     now = clock.ensure()
     st.caption(f"As of {clock.moment(now)}; events after this time are excluded.")
     if now <= 0:
@@ -71,7 +72,6 @@ def render() -> None:
         st.error("No clean/auth/day=N Parquet partitions found. Set LANL_OUT or place data in data/.")
         return
     st.caption("Compare each entity's earlier days with activity since Start day. Counts describe logons, not an anomaly score.")
-    st.warning("Authentication files may contain raw events. The project human-account and success filter is applied at query time; duplicate removal is not performed. Confirm the clean build with TV3.")
     filters, settings = st.columns([2, 1], gap="large")
     kind = filters.radio("Entity type", ["User", "Destination host"], horizontal=True, key="v2_kind")
     entity_type = "user" if kind == "User" else "host"

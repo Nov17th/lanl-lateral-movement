@@ -150,6 +150,11 @@ def header(owner="shell", compact=False, note="", extra=None):
     return now()
 
 
+def in_shell():
+    """True inside the dashboard, where the bar's tab names the open view: a view then draws no title of its own."""
+    return bool(st.session_state.get(SHELL_KEY))
+
+
 def ensure():
     """The clock value; draws the controls in the current container if the shell does not."""
     if not st.session_state.get(SHELL_KEY):

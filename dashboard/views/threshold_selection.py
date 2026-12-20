@@ -22,6 +22,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from dashboard import clock  # noqa: E402
+
 # Use TV5's shared style.py when merged, with identical fallback for standalone hung-dev runs
 try:
     from dashboard.style import AMBER, BLUE, TEAL, style_figure  # type: ignore
@@ -275,13 +277,8 @@ def load_eval_data(tv4_dir_str: str) -> tuple[pd.DataFrame, dict[str, dict]]:
 
 
 def render(extra_curves: dict[str, pd.DataFrame] | None = None) -> None:
-    st.header("V7 · Threshold selection")
-    st.markdown(
-        "**User:** SOC lead  ·  **Question:** At alert budget B (which fixes each day's threshold X_d from the "
-        "7 previous days), how many alerts/day are raised, "
-        "what % of red team activity is caught, and with what latency? (Q6)  ·  "
-        "**Decision:** Set the operational alert threshold and analyst staffing level."
-    )
+    if not clock.in_shell():
+        st.header("V7 · Alert budget")
 
     tv4_dir = _resolve_tv4_dir()
     if tv4_dir is None:

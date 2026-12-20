@@ -11,7 +11,8 @@ from dashboard.views.process_tab import render_for_entity
 
 
 def render() -> None:
-    st.header("V4 · Entity profile")
+    if not clock.in_shell():
+        st.header("V4 · Entity profile")
     now = clock.ensure()
     st.caption(f"As of {clock.moment(now)}; events after this time are excluded.")
     ctx = st.session_state.get("investigation_context")
@@ -36,7 +37,6 @@ def render() -> None:
         st.error("No clean/auth/day=N Parquet partitions found. Set LANL_OUT or place data in data/.")
         return
     st.caption("First remote visit means this user's earliest observed remote login to the destination, from any source host. It is not proof of suspicious activity; confirm the edge history covers the required period.")
-    st.warning("Authentication files may contain raw events. The project human-account and success filter is applied at query time; duplicate removal is not performed. Confirm the clean build with TV3.")
     kind = ctx.entity_type.title() if use_context else st.radio(
         "Profile type", ["User", "Host"], horizontal=True, key="v4_kind")
     try:
