@@ -878,3 +878,71 @@ Change ledger
 - Not changed: every table in `curated/tv6/`, every number in `reports/tv6/`, `soc_state.py`.
 - Verified by running: 313 tests OK. On the real data, the comparison and timings above, and the app in headless
   Chrome (U748@DOM1 in the zoom and over the whole period, C17693), no exception.
+
+## 21. The process tab: an account new here (20/12)
+
+The leader asked for a second signal in the process tab, for the demo at day 4 09:00: a human account
+(`acct_kind = 'user'`) runs its first program on a host within 10 min after that same account logged on remotely to the
+host. The tab showed only processes new to a host. This signal shows the step right after an attacker gets in: an
+account starts using a host it had not used before. Rules from the leader: use only data up to the clock and leave out
+the logons the SOC blocked, as the rest of the tab does; keep `WARMUP_DAYS = 3` with no new parameter and show warm-up
+ones in gray; precompute a small table of times only (no counts) and read the rows with `first_time <= now`.
+
+**Table.** `curated/tv6/account_first_run.parquet` (`pipeline/run_account_first_run.py`,
+`pipeline/curated/proc_03_account_first_run.sql`): one row per (host, human account), `comp, user, first_time`,
+34,786 rows, 249 KB, built from `clean/proc` in about 2 s. The tab ties each first run to the account's own logon at
+the clock, so nothing that depends on the clock or the SOC replay is stored. Checks F1-F5 PASS (a recount, no
+duplicates, a Start at each first time and none before it, human accounts only). The leader's counts come out the
+same (F6, F7): 34,786 first runs, 465 of them within 600 s after the account's own remote logon into the host (8.0 a
+day over the network). Of those 465, 100 fall in the host's warm-up (F8). F10 reads the labels only after the table is
+written: 9 of the 465 follow a red team logon of the same account into the host, 2 of them in warm-up.
+
+**In the tab** (`ProcessStore.account_firsts`, the same query for a host and for an account):
+- The timeline has a lane "Account new here ▸" under "Last logon before ▸". Each account is a diamond with its name
+  next to it, and the logon it followed is in the logon lane ("Followed by: first program of U… here"). After the
+  host's warm-up the diamond is teal (`#0d9488`), a hue the tab did not use yet. It passes the dataviz skill's palette
+  check next to the blue and amber already on the chart, also for colour-blind readers. The team's `style.TEAL` fails
+  the check's chroma floor (it reads as gray). In the warm-up the diamond is open and gray, like the warm-up processes.
+- Title: an account new here after warm-up is named, "U34@DOM1 ran its first program on C1183 within 4 min after it
+  logged on from C606 (day 4 09:04)". It comes first unless a logon was followed by rare new processes. When it
+  followed the same logon as the title's processes, the title adds "and U8946@DOM1 had never run a program on C9945
+  before". Accounts in warm-up stay out of the title, as warm-up processes do. The subtitle gives the keys with counts.
+- The zoom ("Around the rare new processes and accounts") also covers accounts new here after warm-up.
+- A tab "Table: accounts new here" appears when there is one. Opened for an account (V4 user profile, V3 user alert),
+  the caption names the hosts the account was new to, the latest first.
+- Without the table the tab still works and says how to build it.
+
+**Checked on the real data.**
+- All 465 signals come out the same as a direct computation: once without the replay, and once with the automatic
+  team, where the logons are marked by `soc_state.blocked_sql` itself.
+- With the automatic team, 7 of the 465 drop out: their logons were blocked. All 7 are red team logons from C17693 on
+  days 9-16 (C9945 and C10577 by U8946@DOM1, C2091, C2519 twice, C636, C685).
+- Cost: 0.01-0.04 s per host or account, 0.04-0.07 s with the automatic team, and C528 is still 0.3 s.
+- The demo at day 4 09:00: the V3 alert on U1723@DOM1 (hour 8, from C148, top destination C17600). U1723@DOM1 ran its
+  first programs on C17600 at 08:30:20, 92 s after it logged on from C148 (a host the red team reached on day 3). On
+  day 4, C17600 is on its 3rd day of process data (host age 2), so the mark is gray. From V4's user profile the caption
+  reads "Account new here: U1723@DOM1 ran its first program on 11 hosts within 10 min after logging on to that host,
+  all in their first 3 days of process data (warm-up); the latest on C17600 (day 4 08:30)". The tab still opens on
+  C1003 first (the order of the account's hosts is unchanged); C17600 is in the host picker.
+- The first one after warm-up comes soon after: U34@DOM1 on C1183 at day 4 09:07, 3.5 min after its logon from C606;
+  it is not labelled red team.
+
+Change ledger
+- New: `pipeline/curated/proc_03_account_first_run.sql`, `pipeline/run_account_first_run.py`,
+  `reports/tv6/account_first_run/` (report.md, checks.json, manifest.json, by_day.csv: counts only, no host names).
+- `dashboard/process_data.py`: `OPTIONAL` (`account_first_run`), `ACCOUNT_LABELS`, `ACCOUNT_COLUMNS`,
+  `HostActivity.account_firsts` (None without the table), `ProcessStore.account_firsts` and `_account_firsts`
+  (reuses `_kept`, the same SOC filter as the rest of the tab).
+- `dashboard/views/process_tab.py`: the lane, the marks and the logons they followed in `build_figure`; `finding`;
+  `focus_range`; `AROUND` renamed; the accounts table; `account_note` in the captions for an account; the line in "How
+  to read this tab"; the note when the table is missing.
+- Tests: `tests/test_process_data.py` builds the table in the fixture with the pipeline's SQL. New tests: the inclusive
+  600 s window, the clock, a logon by another account or outside the window, two sources in one second, warm-up,
+  the missing table. `tests/test_process_tab_soc.py`: a blocked logon removes the account. `tests/test_process_tab.py`:
+  the lane and marks, the title in each case, the zoom, the caption for an account, the tab in V4 with and without
+  the table.
+- Docs: `docs/tv6.md` (run table, dependency, dashboard row), `docs/tv6-data-dictionary.md` (b2 section 6).
+- Not changed: every other table in `curated/tv6/`, every other number in `reports/tv6/`, `soc_state.py`, the
+  order of the account's hosts.
+- Verified by running: 323 tests OK. Real data in AppTest (C17600, C1183, C9945 with and without the automatic team,
+  C528, U1723@DOM1, U8946@DOM1), no exception, and screenshots in headless Chrome.

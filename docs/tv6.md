@@ -41,6 +41,7 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
 |---|---|---|---|---|
 | b1 | `python -I pipeline/run_clean_proc.py --raw "$LANL_OUT/proc" --ref "$LANL_OUT" --out "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~45 s | `clean/proc/`, `curated/tv6/{host_proc,proc_rarity}` | `reports/tv6/clean_proc/` |
 | b2 | `python -I pipeline/run_logon_proc.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~40 min with duckdb 2.0.0 (~2.5 min with 2.0.1) | `curated/tv6/{proc_new_flags,logon_proc,host_hour_proc,user_hour_proc}`, `curated/tv6/c17693_hosts.csv` (names hosts, so it stays in the data folder and is not committed) | `reports/tv6/logon_proc/` |
+| account first runs | `python -I pipeline/run_account_first_run.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~2 s | `curated/tv6/account_first_run.parquet` (the process tab's "account new here") | `reports/tv6/account_first_run/` |
 | b3 | `python -I analysis/isolation_forest.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 min | `curated/tv6/b3/` | `reports/tv6/isolation_forest/` |
 | b4 | `python -I analysis/machine_groups.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~20 s | `curated/tv6/b4/` | `reports/tv6/machine_groups/` |
 | b4 from past days only | `python -I analysis/machine_groups_rolling.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}" --overwrite` | ~5 min | `curated/tv6/b4_rolling/` (names hosts, so it stays in the data folder) | `reports/tv6/machine_groups_rolling/` |
@@ -48,7 +49,8 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
 | b3 without confirmed logons | `python -I analysis/isolation_forest_feedback.py --lanl-out "$LANL_OUT" --data "${LANL_DATA:-$LANL_OUT}"` | ~1.5 min | `curated/tv6/b3_feedback/eval_if_feedback.parquet` | `reports/tv6/isolation_forest_feedback/` |
 | b1 hand-off to TV2 | `python -I pipeline/make_proc_handoff.py --data "${LANL_DATA:-$LANL_OUT}"` | ~30 s | | `reports/tv6/handoff/` |
 
-- Dependencies: b2 needs b1; b3 needs b2 and TV4's outputs; b6 needs b3 and TV4's evaluation outputs; b4 needs only
+- Dependencies: b2 needs b1; account first runs need b2 (the table comes from b1's clean proc alone, its report reads
+  b2's tables), and b1 deletes them with the rest of `curated/tv6`, so rerun them after b1; b3 needs b2 and TV4's outputs; b6 needs b3 and TV4's evaluation outputs; b4 needs only
   TV3's curated layer; b4 from past days only (the maps V6 reads) needs b4 (its parameters, its maps and
   `reports/tv6/machine_groups/eval.csv`);
   b3 without confirmed logons needs b3, b6 and the SOC replay's inputs
@@ -65,7 +67,7 @@ in `alerting.causal_thresholds` and `evaluate_q6.budget_curves`; the z-score kee
 
 | File | Role |
 |---|---|
-| `dashboard/process_data.py`, `dashboard/views/process_tab.py` | The process tab in V4; shows only what is known at the "now" of the shared clock `dashboard/clock.py` (on main); opened for an account, its hosts with the most logons followed by a new process first and busy shared servers (more than 20 logons per 10 min from all accounts) last; with the SOC replay, without the logons its cut-offs blocked, and with the host's or account's cut-offs in the period |
+| `dashboard/process_data.py`, `dashboard/views/process_tab.py` | The process tab in V4; shows only what is known at the "now" of the shared clock `dashboard/clock.py` (on main); opened for an account, its hosts with the most logons followed by a new process first and busy shared servers (more than 20 logons per 10 min from all accounts) last; accounts new here (a human account's first program on the host within 10 min after its own remote logon into it; gray in the host's warm-up; from `curated/tv6/account_first_run.parquet`, without which the tab says so and shows the rest); with the SOC replay, without the logons its cut-offs blocked, and with the host's or account's cut-offs in the period |
 | `dashboard/group_data.py`, `dashboard/views/host_groups.py` | V6: account × machine group matrix; the shared spread tree `analysis/spread.py` (as in V5), cut at the shared clock `dashboard/clock.py`; both are on main; without an alert from the queue, V5's start (`spread_graph.choose_start`: a red team example, or any host or account seen so far, live from day 1 or at one of its alerts); the machine groups of the clock's day, from the 14 days before it (`curated/tv6/b4_rolling/`); with the SOC replay, without the logons its cut-offs blocked, with V5's SOC line (`spread_data.soc_words`: the cut-offs in force and the lifted ones) and the hosts it keeps isolated marked |
 | `dashboard/page_text.py` | Chart titles (the finding) and subtitles, in V5's style, and the SOC line over a view; used by V6 and the process tab |
 | `dashboard/ml_overlay.py` | The Isolation Forest lines added to TV4's V7 (`render(extra_curves=load_ml_curves())`) |

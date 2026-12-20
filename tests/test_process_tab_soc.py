@@ -56,6 +56,14 @@ class ProcessDataWithTheSocTests(unittest.TestCase):
         assert (a.n_logons_in, a.n_logons_blocked) == (2, 1)
         assert pd.isna(a.new_starts.set_index("proc").loc["P_D", "logon_time"])   # its logon was the eradicated one
 
+    def test_an_account_is_not_new_here_after_a_blocked_logon(self):
+        """U_SYN_1's first program on X followed its logon at D2 + 400; the reset blocked that logon, so in the replay's
+        world it ran a program on X with no logon before it: not an account new here."""
+        assert len(self.store.host_activity("C_SYN_X", D2 + 1, END2).account_firsts) == 1
+        assert self.store.host_activity("C_SYN_X", D2 + 1, END2, run=make_run([RESET_U1])).account_firsts.empty
+        assert self.store.account_firsts("U_SYN_1@D", 1, END2, run=make_run([RESET_U1])).empty
+        assert len(self.store.account_firsts("U_SYN_1@D", 1, END2, run=make_run([ISOLATE_X]))) == 0
+
     def test_an_accounts_hosts_and_its_alert(self):
         d = self.store.user_destinations("U_SYN_1@D", D2 + 1, D2 + 3600, run=make_run([RESET_U1]))
         assert list(d["dst_comp"]) == ["C_SYN_Y"]                       # its only logon into X was blocked

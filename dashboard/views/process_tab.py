@@ -12,6 +12,9 @@ Standalone:  render(), a preview with V4's choices. Data: the team's data folder
 With the closed-loop SOC replay (docs/soc-loop.md, read from LANL_OUT as V5 reads it), the logons its cut-offs blocked
 are left out, as in V5 and V6, and a line under the title names the host's or account's cut-offs in the period, which
 a bar along the top of the timeline also marks.
+Besides new processes, the tab shows accounts new here: a human account that ran its first program on the host within
+10 min after its own remote logon into it (process_data.ProcessStore.account_firsts), the step right after an attacker
+gets in. Opened for an account, the caption names the hosts the account was new to.
 """
 from __future__ import annotations
 
@@ -27,19 +30,24 @@ from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.clock import moment
 from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, mark, n_of, soc_line
-from dashboard.process_data import (BUSY_LOGONS, CATEGORY_LABELS, DAY, SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity,
-                                    ProcessStore, at, cut_offs, day_of, missing_inputs, relative_clock,
-                                    resolve_context, tv6_root)
+from dashboard.process_data import (ACCOUNT_COLUMNS, ACCOUNT_LABELS, BUSY_LOGONS, CATEGORY_LABELS, DAY, OPTIONAL,
+                                    SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity, ProcessStore, at, cut_offs, day_of,
+                                    missing_inputs, relative_clock, resolve_context, tv6_root)
 from dashboard.spread_data import data_root, raised_at, start_of
 from dashboard.style import AMBER, BLUE, style_figure
 
 GRAY = "#64748b"            # de-emphasis gray (slate-500); context marks, not a series hue
 BAND = "#eef1f5"            # the flagged hour, behind the marks (V5's band colour)
 LANE = "Last logon before ▸"
+ACCOUNT_LANE = "Account new here ▸"
+# Accounts new here: teal-600, a hue the tab's blue (logons) and amber (rare processes) do not use. It passes the
+# dataviz skill's palette check (scripts/validate_palette.js) next to both, also for colour-blind readers (worst ΔE
+# 13.6, amber, deutan); style.TEAL (#0f766e) fails its chroma floor (reads gray, like the warm-up marks).
+ACCOUNT_COLOR = "#0d9488"
 MAX_ROWS = 40               # process rows drawn; the table always lists everything
 X_BASE = pd.Timestamp("2000-01-01")   # day-of-year of base + (t - 1) s = LANL relative day
 LIVE, AT_ALERT = "Live", "When the alert was raised"   # the same choice as V5 and V6
-AROUND, WHOLE = "Around the rare new processes", "Whole period"
+AROUND, WHOLE = "Around the rare new processes and accounts", "Whole period"
 
 
 @st.cache_resource(show_spinner=False)
@@ -71,6 +79,22 @@ def _account_hosts(root: str, user: str, t_lo: int, t_hi: int, out: str | None =
     return _store(root).user_destinations(user, t_lo, t_hi, run=_run(out, soc_key))
 
 
+@st.cache_data(show_spinner=False, max_entries=64)
+def _account_firsts_of(root: str, user: str, t_lo: int, t_hi: int, out: str | None = None,
+                       soc_key=None) -> pd.DataFrame | None:
+    return _store(root).account_firsts(user, t_lo, t_hi, run=_run(out, soc_key))
+
+
+def _accounts(a: HostActivity) -> pd.DataFrame:
+    """The accounts new to the host in the period, oldest first; empty when account_first_run is not built."""
+    return pd.DataFrame(columns=ACCOUNT_COLUMNS) if a.account_firsts is None else a.account_firsts
+
+
+def _and(items: list[str]) -> str:
+    """'A', 'A and B', 'A, B and C'."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
 def _x(seconds: pd.Series) -> pd.Series:
     return X_BASE + pd.to_timedelta(seconds.astype("int64") - 1, unit="s")
 
@@ -79,11 +103,13 @@ def finding(a: HostActivity) -> tuple[str, str]:
     """The title (the logon followed by the most processes new to the host and not widespread, or what else was
     found) and the subtitle (the keys of the marks, written into the words, and how many logons were followed by a
     new process)."""
-    ns, host = a.new_starts, a.host
+    ns, host, acc = a.new_starts, a.host, _accounts(a)
     span = f"from {at(a.t_lo)} to {moment(a.t_hi)}"
+    live = acc[acc["category"] == "account"]
     local = ns[ns["category"] == "local"]
     linked = local.dropna(subset=["logon_time"])
     other = len(ns) - len(local)
+    same = live.iloc[:0]   # accounts new here after the logon the title names
     if ns.empty:
         title = f"Nothing new started on {host} {span}"
     elif len(linked):
@@ -94,6 +120,9 @@ def finding(a: HostActivity) -> tuple[str, str]:
         title = (f"{n_of(int(g['n']), 'process', 'processes')} never run on {host} before started within "
                  f"{minutes} min after {g['logon_users']} logged on from {g['logon_sources']} "
                  f"({at(int(g['logon_time']))})")
+        same = live[live["logon_time"] == int(g["logon_time"])]
+        if len(same):
+            title += f", and {_and(same['account'].tolist())} had never run a program on {host} before"
         if len(local) > g["n"]:
             title += f"; {len(local) - int(g['n'])} more at other times"
     elif len(local):
@@ -102,12 +131,31 @@ def finding(a: HostActivity) -> tuple[str, str]:
     else:
         title = (f"No rare new process on {host} {span}: {n_of(other, 'process', 'processes')} new here, all "
                  "widespread or in the host's first days of process data")
+    live = live.drop(same.index)
+    if len(live):   # an account new here after warm-up: said first, unless a logon was followed by rare processes
+        r = live.iloc[0]
+        said = (f"{r['account']} ran its first program on {host} within "
+                f"{max(1, math.ceil(int(r['secs_after_logon']) / 60))} min after it logged on from "
+                f"{r['logon_sources']} ({at(int(r['logon_time']))})")
+        if len(live) > 1:
+            said += f", and {n_of(len(live) - 1, 'more account')} the same way"
+        if len(linked):
+            title = f"{title}; {said}"
+        else:
+            rest = f"no process new to {host} started {span}" if ns.empty else title[0].lower() + title[1:]
+            title = f"{said}; {rest}"
     keys = []
     if len(ns):
         keys.append(f"{mark(AMBER)} new here and rare: {len(local)}")
         keys.append(f"{mark(GRAY, '○')} new here but widespread or in warm-up: {other}")
-        if ns["logon_time"].notna().any():
-            keys.append(f"{mark(BLUE, '▼')} the last remote logon before each")
+    if len(acc):
+        n_live = int((acc["category"] == "account").sum())
+        keys.append(f"{mark(ACCOUNT_COLOR, '◆')} account new here (its first program, within {WINDOW_S // 60} min "
+                    f"after its own logon): {n_live}")
+        if len(acc) > n_live:
+            keys.append(f"{mark(GRAY, '◇')} the same during host warm-up: {len(acc) - n_live}")
+    if ns["logon_time"].notna().any() or len(acc):
+        keys.append(f"{mark(BLUE, '▼')} the last remote logon before each")
     done = (f"{len(a.logons_new):,} of the {n_of(a.n_logons_done, 'remote logon')} into {host} "
             f"{'was' if len(a.logons_new) == 1 else 'were'} followed by a new process within {WINDOW_S // 60} min")
     if ns.empty:
@@ -116,14 +164,17 @@ def finding(a: HostActivity) -> tuple[str, str]:
 
 
 def focus_range(a: HostActivity, min_pad: int = 120, share: float = 0.6) -> tuple[int, int] | None:
-    """Where to zoom: from the first rare new process (category local, or the logon before it) to the last, with
-    some room. Warm-up and widespread rows do not count: a host's warm-up fills its first days of process data, so
-    they would stretch the zoom over the whole period. None when there is no rare new process or they already span
-    most of the period."""
+    """Where to zoom: from the first rare new process (category local) or account new here after warm-up, or the
+    logon before it, to the last, with some room. Warm-up and widespread rows do not count: a host's warm-up fills its
+    first days of process data, so they would stretch the zoom over the whole period. None when there is nothing rare
+    or it already spans most of the period."""
     ns = a.new_starts[a.new_starts["category"] == "local"]
-    if ns.empty:
+    acc = _accounts(a)
+    acc = acc[acc["category"] == "account"]
+    if ns.empty and acc.empty:
         return None
-    times = pd.concat([ns["time"], ns["logon_time"].dropna()]).astype("int64")
+    times = pd.concat([s for s in (ns["time"], ns["logon_time"].dropna(), acc["time"], acc["logon_time"])
+                       if len(s)]).astype("int64")
     lo, hi = int(times.min()), int(times.max())
     pad = max(min_pad, (hi - lo) // 10)
     lo, hi = max(a.t_lo, lo - pad), min(a.t_hi, hi + pad)
@@ -133,12 +184,12 @@ def focus_range(a: HostActivity, min_pad: int = 120, share: float = 0.6) -> tupl
 def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int = MAX_ROWS,
                  x_range: tuple[int, int] | None = None, cuts: pd.DataFrame | None = None):
     """Timeline of processes new to the host, with the last logon before each and the flagged hour as a band: the
-    rare new processes (category local) on top, each group in order of time, then the widespread and warm-up ones,
-    which a host's first days of process data fill. The keys are in the subtitle (finding), so the chart has no
-    legend. x_range: a zoom (focus_range); only the processes that started in it get a row, the others are counted
-    as hidden. cuts: the SOC's cut-offs of the host or account in the period (process_data.cut_offs), each a bar along
-    the top while it held, named where it begins, with a dotted line there, in the ink V5 draws its cut-offs in.
-    Returns (figure, rows hidden)."""
+    accounts new here in a lane under the logons, each named, then the rare new processes (category local), each
+    group in order of time, then the widespread and warm-up ones, which a host's first days of process data fill. The
+    keys are in the subtitle (finding), so the chart has no legend. x_range: a zoom (focus_range); only the processes
+    and accounts in it get a row or a mark, the processes left out are counted as hidden. cuts: the SOC's cut-offs of
+    the host or account in the period (process_data.cut_offs), each a bar along the top while it held, named where it
+    begins, with a dotted line there, in the ink V5 draws its cut-offs in. Returns (figure, process rows hidden)."""
     ns = a.new_starts
     first = ns.sort_values(["time", "proc"]).drop_duplicates("proc")
     n_procs = len(first)
@@ -148,14 +199,20 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
     keep = pd.concat([local.head(max_rows), other.head(max(0, max_rows - len(local)))])   # local first, each by time
     hidden = n_procs - len(keep)
     shown = ns[ns["proc"].isin(keep["proc"])]
-    has_logons = shown["logon_time"].notna().any()
-    rows = ([LANE] if has_logons else []) + keep["proc"].tolist()
+    acc = _accounts(a)
+    if x_range:
+        acc = acc[acc["time"].between(*x_range)]
+    has_logons = shown["logon_time"].notna().any() or len(acc)
+    rows = ([LANE] if has_logons else []) + ([ACCOUNT_LANE] if len(acc) else []) + keep["proc"].tolist()
     lo, hi = x_range if x_range else (a.t_lo, a.t_hi)
 
     fig = go.Figure()
-    lg = shown.dropna(subset=["logon_time"]).groupby("logon_time", as_index=False).agg(
-        users=("logon_users", "first"), sources=("logon_sources", "first"),
-        procs=("proc", lambda s: ", ".join(s)))
+    cols = ["logon_time", "logon_users", "logon_sources", "what"]   # each logon and what followed it
+    followed = [shown.dropna(subset=["logon_time"]).assign(what=lambda d: d["proc"])[cols],
+                acc.assign(logon_users=acc["account"], what="first program of " + acc["account"] + " here")[cols]]
+    lg = pd.concat([f for f in followed if len(f)]) if any(len(f) for f in followed) else pd.DataFrame(columns=cols)
+    lg = lg.groupby("logon_time", as_index=False).agg(   # several accounts in one second: the processes' row has all
+        users=("logon_users", "first"), sources=("logon_sources", "first"), procs=("what", lambda s: ", ".join(s)))
     if len(lg):
         clock = relative_clock(lg["logon_time"])
         fig.add_trace(go.Scatter(
@@ -164,6 +221,24 @@ def build_figure(a: HostActivity, focus_time: int | None = None, max_rows: int =
             customdata=list(zip(lg["users"], lg["sources"], clock["day"], clock["clock"], lg["procs"])),
             hovertemplate="<b>%{customdata[0]}</b> from %{customdata[1]}<br>"
                           "Day %{customdata[2]}, %{customdata[3]}<br>Followed by: %{customdata[4]}<extra></extra>"))
+    right = lo + 0.8 * (hi - lo)   # a name near the right end goes to the left of its mark
+    for cat, marker in [
+        ("account", {"symbol": "diamond", "size": 14, "color": ACCOUNT_COLOR, "line": {"color": "white", "width": 2}}),
+        ("warmup", {"symbol": "diamond-open", "size": 12, "color": GRAY, "line": {"color": GRAY, "width": 2}}),
+    ]:
+        d = acc[acc["category"] == cat]
+        if d.empty:
+            continue
+        fig.add_trace(go.Scatter(
+            x=_x(d["time"]), y=[ACCOUNT_LANE] * len(d), mode="markers+text", name=ACCOUNT_LABELS[cat], marker=marker,
+            text=d["account"], textfont={"size": 11, "color": MUTED},
+            textposition=["middle left" if t > right else "middle right" for t in d["time"]],
+            cliponaxis=x_range is not None,
+            customdata=list(zip(d["day"], d["clock"], d["secs_after_logon"], d["logon_sources"],
+                                d["procs"].fillna("not recorded"), [ACCOUNT_LABELS[cat]] * len(d))),
+            hovertemplate="<b>%{text}</b> · %{customdata[5]}<br>Day %{customdata[0]}, %{customdata[1]} · its first "
+                          "program here, %{customdata[2]} s after it logged on from %{customdata[3]}<br>"
+                          "Program: %{customdata[4]}<extra></extra>"))
     for cat, name, marker in [
         ("local", CATEGORY_LABELS["local"],
          {"symbol": "circle", "size": 13, "color": AMBER, "line": {"color": "white", "width": 2}}),
@@ -241,6 +316,34 @@ def _table(a: HostActivity) -> pd.DataFrame:
     })
 
 
+def _account_table(acc: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame({
+        "Day": acc["day"], "Time": acc["clock"], "Account": acc["account"], "Type": acc["category"].map(ACCOUNT_LABELS),
+        "Program(s) it started then": acc["procs"], "Logged on from": acc["logon_sources"],
+        "Seconds after that logon": acc["secs_after_logon"],
+    })
+
+
+def account_note(account: str, firsts: pd.DataFrame | None) -> str:
+    """For a tab opened for an account: the hosts it was new to in the period (ProcessStore.account_firsts), the
+    latest first, or "" when there are none."""
+    if firsts is None or firsts.empty:
+        return ""
+    live, warm = firsts[firsts["category"] == "account"], firsts[firsts["category"] == "warmup"]
+    within = f"within {WINDOW_S // 60} min after logging on to that host"
+    warmup = f"first {WARMUP_DAYS} days of process data (warm-up)"
+    if live.empty:
+        r = warm.iloc[-1]
+        return (f"Account new here: {account} ran its first program on {n_of(len(warm), 'host')} {within}, all in "
+                f"their {warmup}; the latest on {r['comp']} ({at(int(r['time']))}).")
+    named = [f"{r['comp']} ({at(int(r['time']))})" for _, r in live.iloc[::-1].head(3).iterrows()]
+    more = n_of(len(live) - 3, "more host") if len(live) > 3 else ""
+    note = f"Account new here: {account} ran its first program on {_and(named + ([more] if more else []))} {within}."
+    if len(warm):
+        note += f" Also on {n_of(len(warm), 'host')} in their {warmup}."
+    return note
+
+
 def soc_status(run: soc.SocRun, a: HostActivity, cuts: pd.DataFrame, account: str | None = None) -> str:
     """The SOC's line under the title, in V5's words: the host's (and the account's) cut-offs in the period, from
     when to when, and the logons into the host its cut-offs blocked, which the tab leaves out."""
@@ -263,13 +366,19 @@ def _how_to_read(now: int, soc_on: bool = False) -> str:
                 "isolated or an account reset in the period is named under the title, and a bar along the top of the "
                 "timeline shows how long it held." if soc_on else "")
     return (f"- **Known:** only what is known at {moment(now)}; the count of hosts that ran a process stops there "
-            f"too, and a logon counts as followed by a new process once its {WINDOW_S // 60} min are over.\n"
+            f"too, a logon counts as followed by a new process once its {WINDOW_S // 60} min are over, and an "
+            "account is new here from its first program on.\n"
             "- **New here:** the first start ever of that process on this host. During a host's first "
             f"{WARMUP_DAYS} days of process data almost everything is new, so those count as warm-up.\n"
             f"- **Rare / widespread:** widespread = new on {SPREAD_K}+ hosts in the 24 h before, usually a software "
             "rollout. The attacker's own tools can spread too, so this cut-off is a display default, not a verdict.\n"
             f"- **Logon:** a remote logon by a human account (clean auth layer); a new process is tied to the last one "
             f"in the {WINDOW_S // 60} min before it.\n"
+            f"- **Account new here:** a human account runs its first program on this host within {WINDOW_S // 60} min "
+            "after it logged on remotely to this same host: someone starts using a host they had not used before, the "
+            "step right after getting in. It is rare: 465 times in the 58 days over the whole network (about 8 a day), "
+            "of 34,786 first programs of an account on a host (reports/tv6/account_first_run, without the SOC "
+            "replay). During the host's warm-up every account is new there, so those are gray.\n"
             "- Process names are anonymised (P + number), so judge them by how new and how widespread they are. "
             "Times are relative to the start of the data, not wall-clock time. No process data on a day means "
             "unknown, not quiet: process logs cover 11,959 hosts and not every day." + soc_text)
@@ -328,9 +437,10 @@ def render_process_tab(host: str | None, start_day: int, end_day: int, focus_tim
         busy = (f" {n_of(n_busy, 'host')} that took more than {BUSY_LOGONS} logons per {WINDOW_S // 60} min from all "
                 f"accounts {'comes' if n_busy == 1 else 'come'} last: shared servers, where a new process cannot be "
                 "tied to one logon." if n_busy else "")
+        new_to = account_note(account, _account_firsts_of(root, account, t_lo, t_hi, *_soc()))
         st.caption(f"Account {account} logged on remotely to {n_of(len(host_options), 'host')} from {at(t_lo)} to "
                    f"{moment(t_hi)}; the host where most of its logons were followed by a new process is listed "
-                   f"first.{busy}")
+                   f"first.{busy}" + (f" {new_to}" if new_to else ""))
     _render_period(root, host, t_lo, t_hi, clock_now, focus_time, host_options, key, None, scope, account)
 
 
@@ -361,40 +471,55 @@ def _render_period(root: str, host: str | None, t_lo: int, t_hi: int, now: int, 
         return
     title, subtitle = finding(a)
     st.markdown(heading(title, subtitle), unsafe_allow_html=True)
+    acc = _accounts(a)
     if run is not None:
         st.markdown(soc_status(run, a, cuts, account), unsafe_allow_html=True)
     gaps = sorted(set(range(day_of(t_lo), day_of(t_hi) + 1)) - set(a.days_with_proc))
     if gaps:
         st.caption(f"No process data on day(s) {', '.join(map(str, gaps))} in this period: unknown, not quiet.")
-    if not a.new_starts.empty:
+    if not a.new_starts.empty or len(acc):
         zoom = focus_range(a)
         choice = WHOLE
         if zoom:
             choice = controls.radio("Time range", [AROUND, WHOLE], horizontal=True, key=f"{key}_range",
-                                    help="Around the rare new processes zooms to where they started; the whole period "
-                                         "runs from the start of the tab's time to the clock.")
+                                    help="Around the rare new processes and accounts zooms to where they are (warm-up "
+                                         "and widespread ones aside); the whole period runs from the start of the "
+                                         "tab's time to the clock.")
         fig, hidden = build_figure(a, focus_time, x_range=zoom if choice == AROUND else None, cuts=cuts)
         st.plotly_chart(fig, width="stretch", key=f"{key}_chart", config={"displayModeBar": False})
         notes = []
         if choice == AROUND:
             end = at(zoom[1]) if day_of(zoom[1]) != day_of(zoom[0]) else at(zoom[1])[-5:]
-            notes.append(f"Zoomed to {at(zoom[0])}–{end}, where the rare new processes started; the period runs from "
-                         f"{at(t_lo)} to {moment(t_hi)}.")
-        if hidden:
+            notes.append(f"Zoomed to {at(zoom[0])}–{end}, where the rare new processes and accounts are; the period "
+                         f"runs from {at(t_lo)} to {moment(t_hi)}.")
+        # accounts outside the zoom: all in warm-up, since the zoom holds every other one
+        acc_out = int((~acc["time"].between(*zoom)).sum()) if choice == AROUND else 0
+        if hidden or acc_out:
             where = " in this range" if choice == AROUND else ""   # the zoom holds every rare one
-            notes.append(f"{hidden} more widespread or warm-up processes are not drawn{where}; the table lists all.")
+            what = " and ".join(x for x in (
+                f"{hidden} more widespread or warm-up {'process' if hidden == 1 else 'processes'}" if hidden else "",
+                f"{n_of(acc_out, 'account')} new here during warm-up" if acc_out else "") if x)
+            notes.append(f"{what} {'is' if hidden + acc_out == 1 else 'are'} not drawn{where}; the "
+                         f"{'tables list' if len(acc) else 'table lists'} all.")
         busy = a.new_starts["n_logons_before"].median()
         if busy > BUSY_LOGONS:
             notes.append(f"This host receives many logons (median {busy:,.0f} in the 10 min before a new process), "
                          "so a new process cannot be tied to one logon.")
         if notes:
             st.caption(" ".join(notes))
-    table, notes_tab = st.tabs(["Table: every new process", "How to read this tab"])
+    if a.account_firsts is None:
+        st.caption(f"Accounts new here are not shown: {OPTIONAL['account_first_run']} is not built. Build it with "
+                   "pipeline/run_account_first_run.py (docs/tv6.md), about 2 s.")
+    names = ["Table: every new process"] + (["Table: accounts new here"] if len(acc) else []) + ["How to read this tab"]
+    table, *acc_tab, notes_tab = st.tabs(names)
     with table:
         if a.new_starts.empty:
             st.caption("No process started here for the first time in this period.")
         else:
             st.dataframe(_table(a), hide_index=True, width="stretch")
+    for tab in acc_tab:
+        with tab:
+            st.dataframe(_account_table(acc), hide_index=True, width="stretch")
     with notes_tab:
         st.markdown(_how_to_read(now, run is not None))
 
@@ -435,8 +560,10 @@ def render_from_context(ctx, key: str = "v4proc_ctx") -> None:
             f"{n_of(len(options), 'host')} that hour, listed with the one where most logons were followed by a new "
             f"process first and shared servers (more than {BUSY_LOGONS} logons per {WINDOW_S // 60} min from all "
             "accounts) last. " if ctx.entity_type == "user" else "")
+    new_to = account_note(ctx.entity_id, _account_firsts_of(root, ctx.entity_id, t_lo, now, *_soc())) \
+        if ctx.entity_type == "user" else ""
     st.caption(f"{lead}From {at(t_lo)} ({LOOK_BACK_H:g} h before the alert, where the spread in V5 and V6 starts) "
-               f"to {moment(now)}.")
+               f"to {moment(now)}." + (f" {new_to}" if new_to else ""))
     _render_period(root, host if len(options) == 1 else None, t_lo, now, now, t_alert, options, key, c2,
                    scope=f"{ctx.entity_type}_{ctx.entity_id}_{t_alert}",
                    account=ctx.entity_id if ctx.entity_type == "user" else None)

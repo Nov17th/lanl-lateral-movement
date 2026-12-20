@@ -8,15 +8,21 @@ With the closed-loop SOC replay (docs/soc-loop.md), pass its run: the logons its
 in V5 and V6 (in the replay's world they never happened), and cut_offs() lists the host's or account's cut-offs in
 the period. Process Starts are kept: the replay removes logons only.
 
+An account new here: a human account runs its first program on the host within WINDOW_S after its own remote logon
+into the host (account_firsts). The first runs are read up to now (first_time <= now); the logon must be one the
+replay kept.
+
 Reads from the team's data folder, as V2 and V4 do (tv6_root: LANL_OUT, or data/ when unset; LANL_DATA overrides it):
   <root>/clean/proc/day=N/data_0.parquet          one row per process Start
   <root>/curated/tv6/proc_new_flags.parquet       first start, host age, 24 h spread per (host, process)
   <root>/curated/tv6/logon_proc/day=N/...         logons with what started after them
+  <root>/curated/tv6/account_first_run.parquet    when each human account first started a process on each host
+                                                  (pipeline/run_account_first_run.py); without it, no account signal
 """
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
@@ -48,11 +54,24 @@ CATEGORY_LABELS = {
     "warmup": "New here during host warm-up",
 }
 
+# An account new here (account_firsts): its first program on the host, within WINDOW_S after its own logon into it.
+# In the host's warm-up every account is new, so those are told apart, as warm-up processes are.
+ACCOUNT_LABELS = {
+    "account": "Account new here, right after its own logon",
+    "warmup": "Account new here during host warm-up",
+}
+
 REQUIRED = {
     "proc_clean": Path("clean/proc"),
     "proc_new_flags": Path("curated/tv6/proc_new_flags.parquet"),
     "logon_proc": Path("curated/tv6/logon_proc"),
 }
+# Built after the others (pipeline/run_account_first_run.py); the tab works without it, with no account signal.
+OPTIONAL = {
+    "account_first_run": Path("curated/tv6/account_first_run.parquet"),
+}
+ACCOUNT_COLUMNS = ["time", "comp", "account", "procs", "logon_time", "logon_sources", "secs_after_logon",
+                   "host_age_days", "category", "day", "clock"]
 
 
 def tv6_root() -> Path:
@@ -103,6 +122,8 @@ class HostActivity:
     logons_new: pd.DataFrame    # logons followed within WINDOW_S by a process new to this host (window ended by now)
     n_logons_blocked: int = 0   # remote logons into the host in the period that the SOC replay's cut-offs blocked:
                                 # left out of every count and table above
+    # accounts new here (ProcessStore.account_firsts); None when account_first_run.parquet is not built
+    account_firsts: pd.DataFrame | None = field(default_factory=lambda: pd.DataFrame(columns=ACCOUNT_COLUMNS))
 
     @property
     def start_day(self) -> int:
@@ -122,7 +143,9 @@ class ProcessStore:
         if missing:
             raise FileNotFoundError(f"missing under {self.root}: {', '.join(missing)}")
         self.con = duckdb.connect()
-        for name, rel in REQUIRED.items():
+        present = {k: v for k, v in OPTIONAL.items() if (self.root / v).exists()}
+        self.has_account_firsts = "account_first_run" in present
+        for name, rel in {**REQUIRED, **present}.items():
             path = self.root / rel
             if path.is_dir():
                 src = f"read_parquet('{_sql_path(path / 'day=*' / 'data_0.parquet')}', hive_partitioning=true)"
@@ -226,12 +249,78 @@ class ProcessStore:
         logons = pd.concat([logons, relative_clock(logons["time"])], axis=1) if len(logons) else \
             logons.assign(day=pd.Series(dtype="int64"), clock=pd.Series(dtype="object"))
 
+        firsts = self._account_firsts(cur, kept, t_lo, t_hi, "comp", host, window_s, warmup_days) \
+            if self.has_account_firsts else None
+
         return HostActivity(
             host=host, t_lo=t_lo, t_hi=t_hi, now=now,
             days_with_proc=[int(d) for d, _ in per_day],
             n_starts=int(sum(n for _, n in per_day)), n_procs=int(n_procs),
             n_logons_in=int(n_logons_in), n_logons_done=int(n_logons_done),
-            new_starts=new, logons_new=logons, n_logons_blocked=int(n_logons_blocked))
+            new_starts=new, logons_new=logons, n_logons_blocked=int(n_logons_blocked), account_firsts=firsts)
+
+    def account_firsts(self, user: str, t_lo: int, t_hi: int, now: int | None = None, window_s: int = WINDOW_S,
+                       warmup_days: int = WARMUP_DAYS, run: soc.SocRun | None = None) -> pd.DataFrame | None:
+        """The hosts this account was new to from t_lo to t_hi (LANL seconds, both included), as known at now (default
+        t_hi): its first program there started within window_s after its own remote logon into the host. Columns as
+        HostActivity.account_firsts; None when account_first_run.parquet is not built. run: the SOC replay's run;
+        a logon its cut-offs blocked does not count."""
+        t_lo, t_hi = int(t_lo), int(t_hi)
+        now = t_hi if now is None else int(now)
+        if t_hi > now:
+            raise ValueError("the period ends after now: nothing after the clock is known")
+        if not self.has_account_firsts:
+            return None
+        cur = self._cur()
+        kept = _kept(cur, run, "lp", day_of(max(1, t_lo - window_s)), day_of(t_hi))
+        return self._account_firsts(cur, kept, t_lo, t_hi, '"user"', user, window_s, warmup_days)
+
+    def _account_firsts(self, cur, kept: str, t_lo: int, t_hi: int, column: str, value: str, window_s: int,
+                        warmup_days: int) -> pd.DataFrame:
+        """First runs by a human account on a host in t_lo..t_hi (t_hi <= now: nothing later is read) for one host
+        (column 'comp') or one account (column '"user"'), each with the account's last remote logon into the host in
+        the window_s before it (kept: _kept's condition on alias lp; a first run with no such logon is left out),
+        the programs it started at that second and the host's age in days of process data (warm-up: below
+        warmup_days)."""
+        d_lo, d_hi = day_of(max(1, t_lo - window_s)), day_of(t_hi)
+        df = cur.execute(f"""
+            WITH f AS (
+                SELECT comp, "user", first_time FROM account_first_run
+                WHERE {column} = ? AND first_time BETWEEN ? AND ?),
+            lg AS (
+                SELECT f.comp, f."user", f.first_time, lp.time, lp.src_comp
+                FROM f JOIN logon_proc lp
+                  ON lp.dst_comp = f.comp AND lp.src_user = f."user"
+                 AND lp.time BETWEEN f.first_time - {int(window_s)} AND f.first_time
+                WHERE lp.day BETWEEN {d_lo} AND {d_hi} AND {kept}),
+            last AS (
+                SELECT comp, "user", first_time, max(time) AS logon_time FROM lg GROUP BY ALL),
+            src AS (
+                SELECT l.comp, l."user", l.first_time, l.logon_time,
+                       string_agg(DISTINCT lg.src_comp, ', ' ORDER BY lg.src_comp) AS logon_sources
+                FROM last l JOIN lg ON lg.comp = l.comp AND lg."user" = l."user" AND lg.first_time = l.first_time
+                                   AND lg.time = l.logon_time
+                GROUP BY ALL),
+            procs AS (
+                SELECT p.comp, p."user", p.time, string_agg(DISTINCT p.proc, ', ' ORDER BY p.proc) AS procs
+                FROM proc_clean p JOIN src s ON p.comp = s.comp AND p."user" = s."user" AND p.time = s.first_time
+                WHERE p.day BETWEEN {day_of(t_lo)} AND {d_hi} AND p.{column} = ?
+                GROUP BY ALL),
+            age AS (
+                SELECT comp, min(host_first_day) AS host_first_day FROM proc_new_flags
+                WHERE comp IN (SELECT comp FROM src) GROUP BY comp)
+            SELECT s.first_time AS time, s.comp, s."user" AS account, pr.procs, s.logon_time, s.logon_sources,
+                   s.first_time - s.logon_time AS secs_after_logon,
+                   (s.first_time - 1) // {DAY} + 1 - a.host_first_day AS host_age_days,
+                   CASE WHEN (s.first_time - 1) // {DAY} + 1 - a.host_first_day < {int(warmup_days)} THEN 'warmup'
+                        ELSE 'account' END AS category
+            FROM src s
+            JOIN age a ON a.comp = s.comp
+            LEFT JOIN procs pr ON pr.comp = s.comp AND pr."user" = s."user" AND pr.time = s.first_time
+            ORDER BY s.first_time, s."user", s.comp""", [value, t_lo, t_hi, value]).df()
+        if df.empty:
+            return pd.DataFrame(columns=ACCOUNT_COLUMNS)
+        return pd.concat([df, relative_clock(df["time"])], axis=1)[ACCOUNT_COLUMNS]
 
     def user_destinations(self, user: str, t_lo: int, t_hi: int, now: int | None = None,
                           run: soc.SocRun | None = None) -> pd.DataFrame:
