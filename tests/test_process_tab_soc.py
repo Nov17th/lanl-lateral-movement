@@ -15,7 +15,7 @@ from streamlit.testing.v1 import AppTest
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.page_text import LOCK
-from dashboard.process_data import cut_offs, resolve_context
+from dashboard.process_data import _kept, cut_offs, resolve_context
 from dashboard.views.process_tab import build_figure, soc_status
 from tests.test_host_groups_soc import make_run
 from tests.test_process_data import D1, D2, END2, make_store
@@ -61,6 +61,24 @@ class ProcessDataWithTheSocTests(unittest.TestCase):
         assert list(d["dst_comp"]) == ["C_SYN_Y"]                       # its only logon into X was blocked
         assert resolve_context(self.store, "user", "U_SYN_1@D", D2 + 1, run=make_run([RESET_U1])) == \
             ("C_SYN_Y", ["C_SYN_Y"], 2)
+
+    def test_the_lookup_marks_what_blocked_sql_marks(self):
+        """_kept runs soc_state.blocked_sql only on the logons it can mark, then looks each logon up: on every logon of
+        the fixture it agrees with blocked_sql run on all of them."""
+        isolate_s1 = ("S", "A1", soc.ISOLATE_HOST, "C_SYN_S1", D2 + 450, D2 + 3600)   # as the source of a logon
+        run = make_run([RESET_U1, ISOLATE_X, isolate_s1], [(D1 + 86350, "U_SYN_3@D", "C_SYN_S3", "C_SYN_X", "A1-1")])
+        cur = self.store.con.cursor()
+        try:
+            kept = _kept(cur, run, "lp", 1, 2)
+            fast = cur.execute(f"SELECT time, src_user, src_comp, dst_comp, {kept} AS kept FROM logon_proc lp "
+                               "ORDER BY ALL").df()
+            slow = cur.execute(f"SELECT time, src_user, src_comp, dst_comp, NOT ({soc.blocked_sql('lp')}) AS kept "
+                               "FROM logon_proc lp ORDER BY ALL").df()
+        finally:
+            cur.close()
+        pd.testing.assert_frame_equal(fast, slow)
+        # blocked: the eradicated one, both into X while isolated (one also by U_SYN_1 reset), both from S1 isolated
+        assert fast["kept"].tolist().count(False) == 5
 
     def test_no_cut_off_changes_nothing(self):
         a = self.store.host_activity("C_SYN_X", D2 + 1, D2 + 2000)

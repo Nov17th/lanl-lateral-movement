@@ -80,5 +80,8 @@ def render() -> None:
         st.info("No first-observed remote visits in the displayed events.")
     else:
         st.dataframe(first, hide_index=True, use_container_width=True)
-    with st.expander("Process activity"):
-        render_for_entity(kind.lower(), entity, start_day, end_day)
+    # Lazy: the process tab's queries run only while the expander is open, not at every step of the clock
+    process = st.expander("Process activity", on_change="rerun")
+    if process.open:
+        with process:
+            render_for_entity(kind.lower(), entity, start_day, end_day)
