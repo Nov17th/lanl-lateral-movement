@@ -67,7 +67,7 @@ the missing 2×, 4× and 8× levels, then combine all rows with
 
 The complete experiment recorded 54 correct runs, three at each load for each
 configuration. The missing two-worker levels were measured on 18 Dec 2026
-using Mac `192.168.0.107` and Windows `192.168.0.108`. All nine new runs
+using Mac `<mac-ip>` and Windows `<windows-ip>`. All nine new runs
 matched the expected V1 output hash and executed successful tasks on both
 workers with zero failed tasks. Windows used Java 21.0.13.1 and Spark 4.3.0.
 
@@ -92,9 +92,9 @@ The dashboard reads `three_config_results.parquet` (54 rows) and
 `spark_cluster_results.parquet` (18 rows) from `curated/tv2/`. Their matching
 metadata records the worker budgets and measurement sessions. The
 `v9-three-config-trend.html` figure is a standalone interactive plot.
-The [complete result package](https://drive.google.com/file/d/1UDz1TYmd9ApnxMgLvClB8Dzp_H-fBqah/view?usp=drivesdk)
+The complete result package (group Drive)
 contains the plot, combined tables, source run records, per-run logs and the
-new two-worker event logs. The [shared TV2 data folder](https://drive.google.com/drive/folders/1XeEV7K1GEAWDooSE0RoUiPcZoJsWwsub)
+new two-worker event logs. The shared TV2 data folder (group Drive)
 contains the updated dashboard Parquet and metadata files.
 
 ## Reading the result
