@@ -1,4 +1,4 @@
-"""Local dashboard shell; individual project views will be added by their owners."""
+"""Dashboard shell: one bar at the top with the views, the shared clock and the SOC switch."""
 
 import streamlit as st
 
@@ -10,9 +10,7 @@ from dashboard.views import (
     alert_queue,
     data_quality,
     entity_profile,
-    example,
     host_groups,
-    integration_rehearsal,
     network_rhythm,
     scaling,
     spread_graph,
@@ -42,37 +40,70 @@ def soc_mode_switch() -> None:
 
 
 VIEWS = {
-    "Example view": example.render,
-    "Integration rehearsal (synthetic)": integration_rehearsal.render,
     "V1 · Network rhythm": network_rhythm.render,
-    "V2 · Activity heatmap": activity_heatmap.render,
+    "V2 · Hourly activity": activity_heatmap.render,
     "V3 · Alert queue": alert_queue.render,
     "V4 · Entity profile": entity_profile.render,
-    "V5 · Spread graph": spread_graph.render,
-    "V6 · Host clusters (optional)": host_groups.render,
-    "V7 · Threshold selection": threshold_selection_with_ml,
+    "V5 · Spread tree": spread_graph.render,
+    "V6 · Machine groups": host_groups.render,
+    "V7 · Alert budget": threshold_selection_with_ml,
     "V8 · Data quality": data_quality.render,
-    "V9 · Scaling": scaling.render,
+    "V9 · Engine scaling": scaling.render,
 }
+# The synthetic example and the integration rehearsal stay runnable on their own
+# (streamlit run dashboard/views/example.py), not in the menu.
+TABS = {name.split(" · ")[0]: name for name in VIEWS}   # V1 ... V9
+SHORT = {"V1": "Rhythm", "V2": "Activity", "V3": "Alerts", "V4": "Profile", "V5": "Spread", "V6": "Groups",
+         "V7": "Budget", "V8": "Quality", "V9": "Scaling"}
+FIRST_VIEW = "V3"   # the analyst's shift starts at the alert queue
+
+INK, MUTED, LINE = "#172033", "#64748b", "#e2e8f0"
+BAR_PX, SIDE = 56, "2.5rem"   # the bar's height; the page's side padding, which the bar lines up with
+# One bar in place of Streamlit's own header (Deploy and its menu): the name on the left, the views as text tabs, the
+# clock and the SOC switch on the right. It stays at the top as the page scrolls; on a narrow window it wraps and
+# scrolls with the page. The CSS uses Streamlit's internal names (data-testid, st-key-*): check it after a Streamlit upgrade.
+BAR_CSS = f"""<style>
+[data-testid=stHeader] {{display: none}}
+[data-testid=stMainBlockContainer] {{padding: calc({BAR_PX}px + 1rem) {SIDE} 3rem}}
+.st-key-topbar {{position: fixed; top: 0; left: 0; right: 0; z-index: 999; height: {BAR_PX}px; padding: 0 {SIDE};
+  background: #ffffff; border-bottom: 1px solid {LINE}; flex-wrap: nowrap}}
+/* below about 1200 px the bar would not fit on one line: it scrolls with the page and wraps instead */
+@media (max-width: 1199px) {{
+  [data-testid=stMainBlockContainer] {{padding-top: 0.75rem}}
+  .st-key-topbar {{position: static; height: auto; padding: 0.35rem 0; flex-wrap: wrap; row-gap: 0.25rem}}
+}}
+.st-key-topbar p {{margin: 0}}
+.st-key-topbar [data-testid=stMarkdownContainer] {{margin-bottom: 0}}
+.st-key-bar_name p {{font-size: 0.9375rem; font-weight: 600; color: {INK}; white-space: nowrap}}
+.st-key-bar_time p {{font-size: 1.25rem; font-weight: 700; color: {INK}; white-space: nowrap}}
+.st-key-bar_nav {{flex: 1 1 auto; justify-content: center}}
+.st-key-bar_nav [data-testid=stButtonGroup] > div {{gap: 0.1rem; flex-wrap: wrap; justify-content: center}}
+.st-key-bar_nav button {{background: transparent !important; border: none !important; border-radius: 0 !important;
+  padding: 0.35rem 0.4rem; color: {MUTED}; box-shadow: none}}
+.st-key-bar_nav button p {{font-size: 0.875rem}}
+.st-key-bar_nav button:hover {{color: {INK}}}
+.st-key-bar_nav button[aria-checked=true] {{color: {INK}; box-shadow: inset 0 -2px 0 {INK}}}
+.st-key-bar_nav button[aria-checked=true] p {{font-weight: 600; color: {INK}}}
+.st-key-bar_play button, .st-key-bar_clock button {{min-height: 34px; height: 34px; padding: 0 0.7rem}}
+.st-key-bar_clock [data-testid=stPopoverButton] {{width: 34px; padding: 0; justify-content: center}}
+.st-key-bar_clock [data-testid=stPopoverButton] > div > div:last-child:not(:first-child) {{display: none}}
+.st-key-bar_time .bar-note {{font-size: 0.8125rem; font-weight: 500; color: {MUTED}; margin-left: 0.4rem}}
+</style>"""
 
 
 def main() -> None:
     st.set_page_config(page_title="LANL investigation dashboard", layout="wide", initial_sidebar_state="collapsed")
-    title, controls = st.columns([1.3, 1], vertical_alignment="center")
-    title.title("LANL investigation dashboard")
-    with controls:
-        clock.header()
-        soc_mode_switch()
-    labels = {"Example": "Example view", "Rehearsal": "Integration rehearsal (synthetic)"}
-    labels.update({name.split(" · ")[0]: name for name in VIEWS if " · " in name})
-    tab = st.radio("Dashboard view", list(labels), horizontal=True, key="dashboard_view", label_visibility="collapsed")
-    selected = labels[tab]
-    render = VIEWS[selected]
-    if render is None:
-        st.header(selected)
-        st.info("This view has not been integrated yet.")
-    else:
-        render()
+    st.html(BAR_CSS)
+    with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="medium"):
+        st.container(key="bar_name", width="content").markdown("LANL investigation dashboard")
+        with st.container(key="bar_nav", horizontal=True, vertical_alignment="center"):
+            tab = st.segmented_control("View", list(TABS), default=FIRST_VIEW, required=True,
+                                       format_func=lambda code: f"{code} {SHORT[code]}", key="dashboard_view",
+                                       label_visibility="collapsed")
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", width="content"):
+            # The SOC switch sits with the clock's settings; the bar names the mode after the moment.
+            clock.header(compact=True, note=SOC_MODES[sr.mode(st.session_state)], extra=soc_mode_switch)
+    VIEWS[TABS[tab or FIRST_VIEW]]()
 
 
 if __name__ == "__main__":

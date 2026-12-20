@@ -99,8 +99,10 @@ def now():
     return st.session_state.get(VALUE_KEY)
 
 
-def header(owner="shell"):
-    """Draw the clock and controls in the current container, starting at day 1 00:00."""
+def header(owner="shell", compact=False, note="", extra=None):
+    """Draw the clock and controls in the current container, starting at day 1 00:00. compact: for the dashboard's
+    top bar, the moment (with a short note after it), Play and an icon that opens the settings, on one line; extra,
+    if given, draws more settings at the end of the popover."""
     if owner == "shell":
         st.session_state[SHELL_KEY] = True
     st.session_state.setdefault(VALUE_KEY, value(1, 0))
@@ -113,11 +115,23 @@ def header(owner="shell"):
     st.session_state.setdefault(PLAY_KEY, False)
     st.session_state.setdefault(SPEED_KEY, "1 h")
     playing = st.session_state[PLAY_KEY]
-    time_col, play_col, settings_col = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
     day, hour = day_hour(now())
-    time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
-    play_col.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle, key="clock_toggle")
-    with settings_col.popover("⚙ Time settings"):
+    if compact:
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", width="content"):
+            st.container(key="bar_time", width="content").markdown(
+                f"Day {day} {hour:02d}:00" + (f" <span class='bar-note'>{note}</span>" if note else ""),
+                unsafe_allow_html=True)
+            st.container(key="bar_play", width="content").button(
+                "Pause" if playing else "Play", icon=":material/pause:" if playing else ":material/play_arrow:",
+                on_click=_toggle, key="clock_toggle")
+            settings = st.container(key="bar_clock", width="content").popover(
+                "", icon=":material/schedule:", help="Set the day, hour and step")
+    else:
+        time_col, play_col, settings_col = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
+        time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
+        play_col.button("⏸ Pause" if playing else "▶ Play", on_click=_toggle, key="clock_toggle")
+        settings = settings_col.popover("⚙ Time settings")
+    with settings:
         st.caption("LANL uses relative days; there is no calendar date.")
         st.selectbox("Day", range(1, LAST_DAY + 1), index=start[0] - 1, key=day_key, disabled=playing,
                      format_func=lambda d: f"Day {d}", on_change=_from_inputs)
@@ -129,6 +143,9 @@ def header(owner="shell"):
         b1.button("+1 h", on_click=_step, args=(HOUR,), disabled=playing)
         b2.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)
         st.caption(f"Known: every logon up to {moment(now())}.")
+        if extra is not None:
+            st.divider()
+            extra()
     st.fragment(run_every=TICK_S if playing else None)(_tick)()
     return now()
 
