@@ -35,6 +35,22 @@ class RhythmChecks(unittest.TestCase):
         result = add_band(frame, "value", "coverage")
         self.assertEqual(above_reference(result, "value").tolist(), [False, False, False, True])
 
+    def test_selected_minimum_width_updates_band_and_review(self):
+        frame = pd.DataFrame({"hour_bin": [0, 168, 336], "hour": [0] * 3,
+                              "day": [1, 8, 15], "value": [100., 100., 125.],
+                              "coverage": ["full"] * 3})
+        for percent in (10, 20, 30):
+            with self.subTest(percent=percent):
+                result = add_band(frame, "value", "coverage", minimum_fraction=percent / 100)
+                self.assertEqual(result.loc[2, "value_median"], 100.)
+                self.assertAlmostEqual(result.loc[2, "value_lower"], 100. - percent)
+                self.assertAlmostEqual(result.loc[2, "value_upper"], 100. + percent)
+                self.assertEqual(review_hours(result, "value").hour_bin.tolist(),
+                                 [336] if percent < 30 else [])
+        frame["value"] = [80., 120., 125.]
+        result = add_band(frame, "value", "coverage", minimum_fraction=0.10)
+        self.assertAlmostEqual(result.loc[2, "value_upper"], 100. + 3 * 1.4826 * 20)
+
     def test_live_hours_appear_only_after_hour_end(self):
         frame = pd.DataFrame({"hour_bin": [0, 1, 23, 24, 1391]})
         for now, expected in [(0, []), (3599, []), (3600, [0]),

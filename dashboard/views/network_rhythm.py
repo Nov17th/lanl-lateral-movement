@@ -22,10 +22,10 @@ FLOW_PERIODS = {
 
 
 @st.cache_data(show_spinner=False)
-def weekly_reference_data(data, metric):
+def weekly_reference_data(data, metric, minimum_fraction=0.30):
     """Recalculate the weekly reference when loading each data package."""
     regime = "auth_coverage" if metric == "auth_logons" else "flow_coverage"
-    return add_band(data, metric, regime)
+    return add_band(data, metric, regime, minimum_fraction=minimum_fraction)
 
 
 def history_status(data, metric):
@@ -133,7 +133,11 @@ def render():
     controls = st.container(horizontal=True, gap="medium", key="v1_controls")
     choice = controls.selectbox("Metric", list(METRICS), key="v1_metric", width=280)
     metric, label = METRICS[choice]
-    known = completed_hours(weekly_reference_data(data, metric), now)
+    band_percent = controls.selectbox(
+        "Past variation · minimum width", [10, 20, 30], index=2,
+        format_func=lambda value: f"±{value}%", key="v1_band_percent", width=240,
+        help="Minimum half-width as a percentage of the past median. The range expands when historical MAD is larger.")
+    known = completed_hours(weekly_reference_data(data, metric, band_percent / 100), now)
     if known.empty:
         st.info("The first hourly total appears at day 1 01:00. Advance the shared clock to begin.")
         return
@@ -175,7 +179,7 @@ def render():
     limited = history_status(selected, metric).eq("Limited history").sum()
     if limited:
         st.info(f"Limited history · {limited} visible hours use only 1–2 previous matching weeks. "
-                "The reference range has a minimum half-width of 30% of its median.")
+                f"The reference range has a minimum half-width of {band_percent}% of its median.")
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
@@ -232,7 +236,7 @@ def render():
                   "As of": clock.moment(now)})
         st.write("The reference uses the same relative hour and position in the 7-day cycle "
                  "across up to four previous weeks with matching collection coverage. "
-                 "Its half-width is the larger of 3 × 1.4826 × MAD and 30% of the median. "
+                 f"Its half-width is the larger of 3 × 1.4826 × MAD and {band_percent}% of the median. "
                  "The lower bound is clipped at zero. The first comparison is available from day 8. "
                  "Review markers and the Top 5 table begin on day 15 after a two-week warm-up. "
                  "Limited history marks comparisons with 1–2 previous matching weeks.")
