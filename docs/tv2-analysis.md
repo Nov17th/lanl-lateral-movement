@@ -95,11 +95,14 @@ V1 follows the shared simulated clock. An hourly total becomes visible when
 `(hour_bin + 1) * 3600 <= clock_value`. At day 2 10:00 the latest visible
 total covers day 2 09:00–10:00. The initial day 1 00:00 state shows an empty
 message. Rewinding the clock removes later observations from every chart and
-the review table. The sidebar selects a metric and start day, with the end
+the review table. Controls above the charts select a metric and start day, with the end
 following the clock. Flow count and bytes retain separate collection periods
 for days 1–15 and 16–23.
 
-Small dots mark every completed hour above its reference upper bound. Large
+Review markers and rankings start on day 15 after a two-week warm-up.
+Observed values and available reference bands remain visible during the
+warm-up, with an explicit status message on the dashboard.
+From day 15, small dots mark every completed hour above its reference upper bound. Large
 rings identify the top five table entries, ranked by the amount above that
 bound and limited to one hour per day. These elevated periods guide a review
 of source hosts, destinations and logon paths. The hour-of-day profile takes medians over
@@ -114,7 +117,7 @@ days 1–15 and partial days 16–23, preventing the collection change from bein
 treated as one stationary series. Lags stop at min(168, number of hours/2);
 the short partial segment cannot support the displayed 7-day lag. ACF is
 stored for the full named segment. The live view recomputes the completed
-prefix as the clock advances, independently of the sidebar's start day.
+prefix as the clock advances, independently of the Start day control.
 
 Sources: [Statsmodels ACF](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.acf.html),
 the project plan's Q1/V1 and the existing flow-coverage SQL.
@@ -213,10 +216,14 @@ The optional new view products are `capacity_results.parquet`,
 `capacity_metadata.json`, `scale_results.parquet`, `scale_metadata.json`,
 `tuned_scale_results.parquet`, `tuned_scale_metadata.json`,
 `windows_scale_summary.parquet`, `windows_scale_metadata.json`,
-`spark_cluster_results.parquet`, and `spark_cluster_metadata.json`.
+`spark_cluster_results.parquet`, `spark_cluster_metadata.json`,
+`three_config_results.parquet`, and `three_config_metadata.json`.
 A physical Spark cluster with one Mac and one Windows worker was measured at
-1×/16×/32×; all nine runs matched the expected hash and used both workers.
-No crossover was observed through 32×. The [cluster runbook](tv2-spark-cluster-benchmark.md)
+1×/2×/4×/8×/16×/32×. All 18 runs matched the expected hash and used both workers.
+The [three-configuration results](tv2-v9-three-config.md) compare all six
+levels with four-thread DuckDB and four-core Spark on one Mac, with 54 correct
+runs in total. One Mac running DuckDB was faster at every measured level.
+The [cluster runbook](tv2-spark-cluster-benchmark.md)
 records the mirrored-input setup and reproducible command. The Windows host
 was also tested separately with DuckDB at 1×/8×/16×/32×; the Mac 4/8-thread
 tuning results are in the V9 capacity report. The

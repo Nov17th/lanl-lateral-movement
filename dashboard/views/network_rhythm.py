@@ -13,6 +13,8 @@ METRICS = {"Successful human logons": ("auth_logons", "Logons per hour"),
            "Flow count": ("flow_count", "Flows per hour"),
            "Total flow bytes": ("flow_bytes", "Flow bytes per hour")}
 
+REVIEW_START_DAY = 15
+
 FLOW_PERIODS = {
     "Higher coverage · days 1–15": (1, 15, "full_days_1_15"),
     "Partial coverage · days 16–23": (16, 23, "partial_days_16_23"),
@@ -20,10 +22,10 @@ FLOW_PERIODS = {
 
 
 @st.cache_data(show_spinner=False)
-def weekly_reference_data(data, metric):
+def weekly_reference_data(data, metric, minimum_fraction=0.30):
     """Recalculate the weekly reference when loading each data package."""
     regime = "auth_coverage" if metric == "auth_logons" else "flow_coverage"
-    return add_band(data, metric, regime)
+    return add_band(data, metric, regime, minimum_fraction=minimum_fraction)
 
 
 def history_status(data, metric):
@@ -48,10 +50,16 @@ def above_reference(data, metric):
 
 def review_hours(data, metric, limit=5):
     """Rank the largest upper-bound exceedances, keeping one hour per day."""
-    rows = data.loc[above_reference(data, metric)].copy()
+    rows = elevated_hours(data, metric).copy()
     rows["gap"] = rows[metric] - rows[metric + "_upper"]
     rows["direction"] = "Above"
     return rows.sort_values(["gap", "hour_bin"], ascending=[False, True]).drop_duplicates("day").head(limit)
+
+
+def elevated_hours(data, metric):
+    """Select upper-bound exceedances after the two-week review warm-up."""
+    eligible = data.hour_bin >= (REVIEW_START_DAY - 1) * 24
+    return data.loc[above_reference(data, metric) & eligible]
 
 
 def timeline(data, metric, label, highlights=None):
@@ -69,7 +77,7 @@ def timeline(data, metric, label, highlights=None):
     figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash", "width": 2}, name="Past median"))
     figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#2563eb", "width": 2.5}, name="Observed",
                                customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
-    elevated = data.loc[above_reference(data, metric)]
+    elevated = elevated_hours(data, metric)
     if not elevated.empty:
         details = elevated[["day", "hour"]].assign(history=history_status(elevated, metric))
         figure.add_trace(go.Scatter(
@@ -122,10 +130,14 @@ def render():
         return
     st.caption("For SOC leads · Find elevated activity and prioritize periods for lateral-movement review.")
     st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
-    st.sidebar.subheader("V1 controls")
-    choice = st.sidebar.selectbox("Metric", list(METRICS))
+    controls = st.container(horizontal=True, gap="medium", key="v1_controls")
+    choice = controls.selectbox("Metric", list(METRICS), key="v1_metric", width=280)
     metric, label = METRICS[choice]
-    known = completed_hours(weekly_reference_data(data, metric), now)
+    band_percent = controls.selectbox(
+        "Past variation · minimum width", [10, 20, 30], index=2,
+        format_func=lambda value: f"±{value}%", key="v1_band_percent", width=240,
+        help="Minimum half-width as a percentage of the past median. The range expands when historical MAD is larger.")
+    known = completed_hours(weekly_reference_data(data, metric, band_percent / 100), now)
     if known.empty:
         st.info("The first hourly total appears at day 1 01:00. Advance the shared clock to begin.")
         return
@@ -136,8 +148,8 @@ def render():
         regime = "auth_days_1_58"
         start_key = "v1_auth_start_day"
     else:
-        period = st.sidebar.radio("Flow collection coverage", list(FLOW_PERIODS),
-                                  key="v1_flow_period")
+        period = controls.radio("Flow collection coverage", list(FLOW_PERIODS),
+                                key="v1_flow_period", horizontal=True, width=400)
         first, last, regime = FLOW_PERIODS[period]
         st.subheader("Flow activity through the shared clock")
         last = min(last, end_day)
@@ -149,13 +161,17 @@ def render():
             return
     start = min(max(int(st.session_state.get(start_key, first)), first), last)
     st.session_state[start_key] = start
-    start = st.sidebar.number_input("Start day", min_value=first, max_value=last, key=start_key)
+    start = controls.number_input("Start day", min_value=first, max_value=last, key=start_key, width=140)
     days = (int(start), last)
     selected = known[known.day.between(*days)]
     st.caption(f"Showing completed hours in days {days[0]}–{days[1]}. "
                "The shared clock controls the latest visible hour.")
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
-               "Small dots mark every hour above the upper bound. Large rings mark the hours in the table.")
+               "From day 15, small dots mark hours above the upper bound. Large rings mark the hours in the table.")
+    review_started = selected.hour_bin.ge((REVIEW_START_DAY - 1) * 24).any()
+    if not review_started:
+        st.info("Warm-up · Activity is being observed during the first two weeks. "
+                "Review markers and the Top 5 table begin with completed hours on day 15.")
     st.caption("Reference · Same relative hour and position in the 7-day cycle across up to four previous weeks.")
     if selected[metric + "_upper"].isna().all():
         st.info("Collecting weekly history · Comparisons begin once a matching hour from a previous week "
@@ -163,11 +179,12 @@ def render():
     limited = history_status(selected, metric).eq("Limited history").sum()
     if limited:
         st.info(f"Limited history · {limited} visible hours use only 1–2 previous matching weeks. "
-                "The reference range has a minimum half-width of 30% of its median.")
+                f"The reference range has a minimum half-width of {band_percent}% of its median.")
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
-        st.info("No hour with an available reference exceeds the upper bound in this selection.")
+        if review_started:
+            st.info("No eligible hour from day 15 onward exceeds the upper bound in this selection.")
     else:
         st.markdown("**Top 5 elevated hours for review** · Ranked by amount above the upper bound, "
                     "with at most one hour per day.")
@@ -199,7 +216,8 @@ def render():
     else:
         st.info("Hourly observations are unavailable for this selection.")
 
-    with st.expander("Evidence for repetition (autocorrelation)"):
+    with st.container():
+        st.subheader("Evidence for repetition (autocorrelation)")
         segment = known[known.day.between(first, last)]
         ac = pd.DataFrame(acf_rows(segment[metric].to_numpy(), metric, regime))
         if ac.empty:
@@ -218,7 +236,8 @@ def render():
                   "As of": clock.moment(now)})
         st.write("The reference uses the same relative hour and position in the 7-day cycle "
                  "across up to four previous weeks with matching collection coverage. "
-                 "Its half-width is the larger of 3 × 1.4826 × MAD and 30% of the median. "
+                 f"Its half-width is the larger of 3 × 1.4826 × MAD and {band_percent}% of the median. "
                  "The lower bound is clipped at zero. The first comparison is available from day 8. "
+                 "Review markers and the Top 5 table begin on day 15 after a two-week warm-up. "
                  "Limited history marks comparisons with 1–2 previous matching weeks.")
         st.write("Flow coverage labels compare recorded daily counts with those from days 1–15.")

@@ -30,11 +30,22 @@ class LiveChartTests(unittest.TestCase):
             lc.live_chart(figure(), key="v5_chart", config={"displaylogo": False})
         kwargs = chart.call_args.kwargs
         self.assertEqual(kwargs["key"], "v5_chart")  # the key keeps one element across reruns
+        self.assertEqual(kwargs["height"], 320)
         data = kwargs["data"]
         self.assertEqual(data["figure"]["layout"]["height"], 320)
         self.assertEqual(data["figure"]["data"][0]["hovertext"], ["a", "b", "c"])
         self.assertEqual(data["config"], {"displaylogo": False, "responsive": True})
         self.assertEqual(data["src"], "component/dashboard.live_chart.live_chart_files/plotly.min.js")
+
+    def test_default_height_reserves_space_for_plotly_and_following_content(self):
+        fig = figure()
+        fig.update_layout(height=None)
+        with mock.patch.object(lc, "_CHART") as chart:
+            lc.live_chart(fig, key="v1_hour_profile")
+        kwargs = chart.call_args.kwargs
+        self.assertEqual(kwargs["height"], 450)
+        self.assertEqual(kwargs["data"]["figure"]["layout"]["height"], 450)
+        self.assertIsNone(fig.layout.height)
 
     def test_a_click_reaches_python_and_a_new_token_makes_a_trace_pulse(self):
         chart, files, clicked = mock.Mock(), mock.Mock(), mock.Mock()

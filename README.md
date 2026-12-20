@@ -45,7 +45,7 @@ from the repository root. V2 and V4 read Parquet from `LANL_OUT`, or `data/` if 
 shows a placeholder.
 
 V1 and V9 read the TV2 aggregates from `<LANL_OUT>/curated/tv2/` or `<LANL_CURATED>/tv2/`.
-See [TV2 analysis and data preparation](docs/tv2-analysis.md). Open the sidebar in V1 to select a metric
+See [TV2 analysis and data preparation](docs/tv2-analysis.md). Use the controls above the V1 charts to select a metric
 and start day. V1 follows the shared clock and reveals hourly totals as each hour ends.
 V9 shows the stored benchmark results across input sizes.
 
