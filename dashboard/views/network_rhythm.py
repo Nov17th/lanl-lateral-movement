@@ -204,7 +204,8 @@ def render():
     st.caption(f"Total observed {total_label} in days {days[0]}–{days[1]}: {selected[metric].sum():,.0f}. "
                "The current day includes completed hours through the shared clock.")
 
-    with profile_tab:
+    with st.container():
+        st.subheader("Hourly profile")
         profile = selected.groupby("hour")[metric].median().reindex(range(24)).rename_axis("hour").reset_index()
         if profile[metric].notna().any():
             peak = int(profile.loc[profile[metric].idxmax(), "hour"])

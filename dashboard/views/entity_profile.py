@@ -5,7 +5,7 @@ import streamlit as st
 from dashboard.ui import view_header
 
 from dashboard import clock
-from dashboard.lanl_data import available_days, data_root, entities, profile
+from dashboard.lanl_data import available_days, data_root, entities, host_remote_context, profile
 from dashboard.style import AMBER, BLUE, style_figure
 from dashboard.spread_data import raised_at, start_of
 from dashboard.views.process_tab import render_for_entity
@@ -77,6 +77,37 @@ def render() -> None:
     except Exception as exc:
         st.error(f"Could not query authentication and curated edge data: {exc}")
         return
+    if kind.lower() == "host":
+        try:
+            remote, accounts, missing_context = host_remote_context(root, entity, now)
+        except Exception as exc:
+            st.error(f"Could not query remote host context: {exc}")
+            return
+        st.subheader("Remote access at this host")
+        st.caption(f"Observed successful remote logons from day 1 through {clock.moment(now)}; independent of the timeline Start day.")
+        incoming, outgoing = st.columns(2, gap="medium")
+        with incoming.container(border=True):
+            st.metric("Into this host", f"{remote['incoming']:,} logons")
+            st.caption(f"From {remote['source_hosts']:,} source hosts")
+        with outgoing.container(border=True):
+            st.metric("Out of this host", f"{remote['outgoing']:,} logons")
+            st.caption(f"To {remote['destination_hosts']:,} destination hosts")
+        st.caption(f"Outbound authentication: {remote['outbound_ntlm']:,} of {remote['outgoing']:,} observed remote logons used NTLM. Authentication type is context, not a score.")
+        if missing_context:
+            st.warning(f"Remote host context is incomplete: missing clean-auth days {missing_context}. Counts are observed lower bounds; familiar sources may be unknown.")
+        st.markdown(f"**Accounts used for outgoing remote logons ({len(accounts)})**")
+        if accounts.empty:
+            st.caption("No outgoing remote logons are observed by this clock time.")
+        else:
+            display = accounts.rename(columns={
+                "user_id": "Account", "first_outbound": "First observed outbound",
+                "outbound_logons": "Outbound logons", "familiar_source": "Familiar source before today",
+                "prior_source_logons": "Logons from familiar source",
+            }).copy()
+            display["First observed outbound"] = display["First observed outbound"].map(clock.moment)
+            st.dataframe(display, hide_index=True, width="stretch",
+                         alt="Accounts used for remote logons from this host, their first observed departure and most frequent earlier source host.")
+        st.caption("Familiar source is the most frequent source of successful remote logons on complete days before today's relative day; tied sources are listed together. A sole familiar source is only the sole observed source, not a trusted machine.")
     if visible.empty:
         st.info("No logon events found in the available selected partitions. This does not establish that the period was fully covered.")
         return
@@ -86,28 +117,51 @@ def render() -> None:
         st.warning("Some remote events have no corresponding curated edge; first-remote status is unknown. Check that the files come from the same build.")
     visible["relative_day"] = (visible["time_seconds"] - 1) // 86400 + 1
     visible["hour_in_day"] = ((visible["time_seconds"] - 1) % 86400) / 3600
+    visible["relative_time"] = visible["time_seconds"].map(clock.moment)
     visible["visit_status"] = visible["first_observed"].map({True: "First observed remote visit", False: "Previously observed remote visit"}).fillna("Unknown remote history")
     visible.loc[visible["is_local"], "visit_status"] = "Local logon (not a remote visit)"
+    if kind.lower() == "host":
+        visible["direction"] = "Local"
+        visible.loc[~visible["is_local"] & visible["source_host"].eq(entity), "direction"] = "Outgoing"
+        visible.loc[~visible["is_local"] & visible["dest_host"].eq(entity), "direction"] = "Incoming"
+    else:
+        visible["direction"] = "Outgoing"
     a, b, c = st.columns(3)
     a.metric("Displayed logons", f"{len(visible):,}")
     b.metric("Destination hosts", visible.dest_host.nunique())
     c.metric("First remote visits", int(visible.first_observed.fillna(False).sum()))
-    timeline_tab, visits_tab, process_tab = st.tabs(["Authentication timeline", "First remote visits", "Process evidence"])
-    fig = px.scatter(
-        visible, x="time_seconds", y="dest_host", color="visit_status", symbol="visit_status",
-        color_discrete_map={"First observed remote visit": AMBER, "Previously observed remote visit": BLUE, "Local logon (not a remote visit)": "#64748b", "Unknown remote history": "#7c3aed"},
-        hover_data={"user_id": True, "source_host": True, "dest_host": True, "relative_day": True, "hour_in_day": ":.2f", "time_seconds": True, "visit_status": True},
-        labels={"time_seconds": "Relative time (seconds since start)", "dest_host": "Destination host", "visit_status": "Visit status"},
-    )
-    style_figure(fig)
-    fig.update_traces(marker={"size": 12})
+    timeline_tab, visits_tab = st.tabs(["Authentication timeline", "First remote visits"])
     with timeline_tab:
-        st.plotly_chart(fig, use_container_width=True, theme=None)
-    first = visible.loc[visible["first_observed"].fillna(False), ["time_seconds", "user_id", "source_host", "dest_host"]]
-    if first.empty:
-        st.info("No first-observed remote visits in the displayed events.")
-    else:
-        st.dataframe(first, hide_index=True, use_container_width=True)
+        timeline = visible
+        if kind.lower() == "host":
+            direction = st.segmented_control("Timeline direction", ["All", "Incoming", "Outgoing", "Local"],
+                                             default="All", required=True, key="v4_timeline_direction")
+            if direction != "All":
+                timeline = visible.loc[visible["direction"].eq(direction)]
+        if timeline.empty:
+            st.info("No displayed logons match this direction in the selected timeline days.")
+        else:
+            fig = px.scatter(
+                timeline, x="time_seconds", y="dest_host", color="visit_status", symbol="visit_status",
+                color_discrete_map={"First observed remote visit": AMBER, "Previously observed remote visit": BLUE, "Local logon (not a remote visit)": "#64748b", "Unknown remote history": "#7c3aed"},
+                hover_data={"user_id": True, "source_host": True, "dest_host": True, "direction": True,
+                            "auth_type": True, "relative_time": True, "time_seconds": True, "visit_status": True},
+                labels={"time_seconds": "Relative time (seconds since start)", "dest_host": "Destination host",
+                        "visit_status": "Visit status", "auth_type": "Authentication type",
+                        "relative_time": "Relative time", "direction": "Direction"},
+            )
+            style_figure(fig)
+            fig.update_traces(marker={"size": 12})
+            st.plotly_chart(fig, width="stretch", theme=None,
+                            alt="Authentication events up to the shared clock, with remote direction and authentication type in hover details.")
+    with visits_tab:
+        first = visible.loc[visible["first_observed"].fillna(False),
+                            ["time_seconds", "user_id", "source_host", "dest_host", "auth_type"]]
+        if first.empty:
+            st.info("No first-observed remote visits in the displayed events.")
+        else:
+            st.dataframe(first, hide_index=True, width="stretch",
+                         alt="First observed remote visits in the displayed authentication events, including authentication type.")
     # Lazy: the process tab's queries run only while the expander is open, not at every step of the clock
     process = st.expander("Process activity", on_change="rerun")
     if process.open:

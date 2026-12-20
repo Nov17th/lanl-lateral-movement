@@ -30,8 +30,10 @@ from dashboard.group_data import (MAP_DAYS, SERVERS, UNGROUPED, GroupStore, Spre
                                   missing_inputs, tree_start)
 from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, mark, n_of, soc_line
 from dashboard.process_data import WARMUP_DAYS, WINDOW_S, tv6_root
-from dashboard.spread_data import data_root, raised_at, soc_words
+from dashboard.spread_data import raised_at, soc_words
+from dashboard.lanl_data import data_root
 from dashboard.style import AMBER, style_figure
+from dashboard.appearance import palette, themed_text
 from dashboard.views.spread_graph import choose_start
 
 # Hosts reached per cell, in 4 ordered bins. Ordinal ramps (dataviz reference palette, validated with --ordinal; the
@@ -246,7 +248,7 @@ def legend_html(has_context: bool, has_new: bool, has_isolated: bool = False) ->
         parts.append(f"{mark(AMBER)} a new process started within {WINDOW_S // 60} min after the logon")
     if has_isolated:
         parts.append(f"{mark(CUT_COLOR, '▢')} some of the hosts isolated now by the SOC")
-    return (f"<div style='font-size:0.85rem;color:{MUTED};line-height:1.8;margin-bottom:1.2rem'>"
+    return themed_text(f"<div style='font-size:0.85rem;color:{MUTED};line-height:1.8;margin-bottom:1.2rem'>"
             f"{' · '.join(parts)}</div>")
 
 

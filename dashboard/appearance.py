@@ -37,17 +37,25 @@ def palette():
 # is sent back: no timers, preference overrides, global config or rerun loops.
 _SYNC = component("appearance_sync", js=r"""
 export default function ({parentElement, data, setStateValue}) {
-  const host = parentElement.host ?? parentElement;
-  const background = getComputedStyle(host).getPropertyValue('--st-background-color').trim();
-  const probe = document.createElement('span');
-  probe.style.color = background;
-  host.appendChild(probe);
-  const rgb = getComputedStyle(probe).color.match(/[\d.]+/g);
-  probe.remove();
-  if (!background || !rgb || rgb.length < 3) return;
-  const light = Number(rgb[0]) * .2126 + Number(rgb[1]) * .7152 + Number(rgb[2]) * .0722 > 128;
-  const mode = light ? 'light' : 'dark';
-  if (mode !== data.mode) setStateValue('mode', mode);
+  // Theme variables are committed after the renderer runs. Read them in the
+  // next frame so a native appearance change cannot report the previous mode.
+  const frame = requestAnimationFrame(() => {
+    const host = parentElement.host ?? parentElement;
+    const background = getComputedStyle(host).getPropertyValue('--st-background-color').trim();
+    if (!background || background === 'unset') return;
+    // A light-DOM probe inside a shadow host has no computed color. Canvas
+    // resolves CSS colors without needing a visible element or an extra slot.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.fillStyle = background;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    const mode = red * .2126 + green * .7152 + blue * .0722 > 128 ? 'light' : 'dark';
+    if (mode !== data.mode) setStateValue('mode', mode);
+  });
+  return () => cancelAnimationFrame(frame);
 }
 """)
 

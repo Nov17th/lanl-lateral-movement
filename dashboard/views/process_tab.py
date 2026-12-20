@@ -33,7 +33,8 @@ from dashboard.page_text import CUT_COLOR, LOCK, MUTED, heading, mark, n_of, soc
 from dashboard.process_data import (ACCOUNT_COLUMNS, ACCOUNT_LABELS, BUSY_LOGONS, CATEGORY_LABELS, DAY, OPTIONAL,
                                     SPREAD_K, WARMUP_DAYS, WINDOW_S, HostActivity, ProcessStore, at, cut_offs, day_of,
                                     missing_inputs, relative_clock, resolve_context, tv6_root)
-from dashboard.spread_data import data_root, raised_at, start_of
+from dashboard.spread_data import raised_at, start_of
+from dashboard.lanl_data import data_root
 from dashboard.style import AMBER, BLUE, style_figure
 
 GRAY = "#64748b"            # de-emphasis gray (slate-500); context marks, not a series hue
