@@ -146,7 +146,25 @@ host; at the end of day 58 it equals `n_hosts` here, checked for all 62,938 proc
 destination), `has_proc`, `n_logons`, `n_logons_new_mature`, `n_logons_new_lt100`, `first_day`, `last_day`. It names
 hosts and carries the red team label, so it stays in the data folder; `reports/tv6/logon_proc/report.md` has its counts.
 
-## 6. Known limits
+## 6. account_first_run (curated): when each human account first ran a program on each host
+
+`data/curated/tv6/account_first_run.parquet`, 34,786 rows, one per (host, human account). Built by
+`pipeline/run_account_first_run.py` + `pipeline/curated/proc_03_account_first_run.sql` from `clean/proc` alone, after
+b2 (b1 replaces the whole `curated/tv6` folder, so rerun it after b1); checks in
+`reports/tv6/account_first_run/report.md` (7 PASS, 0 FAIL).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `comp` | varchar | Host |
+| `user` | varchar | Human account (`acct_kind = 'user'`, U... names); machine and service accounts are left out |
+| `first_time` | int64 | The account's first process Start on the host. Known from that second on |
+
+Times only, no counts: the process tab (V4) ties each first run to the same account's remote logon into the host in the
+600 seconds before it, at the dashboard's clock and without the logons the SOC replay blocked ("account new here"). In
+the 58 days, 465 of the 34,786 first runs follow such a logon (8.0 a day over the network), 100 of them in the host's
+3-day warm-up (shown gray).
+
+## 7. Known limits
 
 1. Depends on TV3's clean layer: if TV3 changes its cleaning rules, rerun b2 (checks K1–K2 flag a change in row counts).
 2. The signal alone is too noisy: about 5,000 logons a day are flagged (spread < 100), against 158 alerts a day for the floor rule. Use it as a feature or as context, not as an alert of its own.

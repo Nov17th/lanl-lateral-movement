@@ -53,13 +53,20 @@ def _write(con, df, path):
     con.unregister("tmp_df")
 
 
-def make_store(tmp_path: Path) -> ProcessStore:
-    """The invented tables under tmp_path, as the pipeline writes them."""
+def make_store(tmp_path: Path, first_runs: bool = True) -> ProcessStore:
+    """The invented tables under tmp_path, as the pipeline writes them. first_runs: also account_first_run, as
+    pipeline/run_account_first_run.py builds it (pipeline/curated/proc_03_account_first_run.sql)."""
     con = duckdb.connect()
     proc = pd.DataFrame(PROC, columns=["time", "comp", "user", "proc", "acct_kind"])
     proc["day"] = (proc["time"] - 1) // 86400 + 1
     for day, part in proc.groupby("day"):
         _write(con, part.drop(columns="day"), tmp_path / "clean" / "proc" / f"day={day}" / "data_0.parquet")
+    if first_runs:
+        con.execute("CREATE VIEW proc_clean AS SELECT * FROM read_parquet("
+                    f"'{tmp_path / 'clean' / 'proc' / 'day=*' / 'data_0.parquet'}', hive_partitioning=true)")
+        sql = Path(__file__).resolve().parents[1] / "pipeline" / "curated" / "proc_03_account_first_run.sql"
+        sql = sql.read_text()
+        _write(con, con.execute(sql).df(), tmp_path / "curated" / "tv6" / "account_first_run.parquet")
     _write(con, pd.DataFrame(FLAGS, columns=["comp", "proc", "first_time", "first_day", "host_first_day",
                                              "host_age_days", "n_hosts_new_24h"]),
            tmp_path / "curated" / "tv6" / "proc_new_flags.parquet")
@@ -194,6 +201,61 @@ class ProcessDataTests(unittest.TestCase):
         os.environ.pop("LANL_DATA")
         os.environ.pop("LANL_OUT")
         assert tv6_root() == Path("data").resolve()                         # as dashboard/lanl_data.py
+
+    def test_an_account_new_here_right_after_its_own_logon(self):
+        """U_SYN_1 ran its first program on X (P_A, D2 + 1000) exactly 600 s after it logged on to X: the window is
+        inclusive. X has had process data since day 1, so on day 2 it is in warm-up."""
+        f = self.store.host_activity("C_SYN_X", D2 + 1, END2).account_firsts
+        assert len(f) == 1
+        r = f.iloc[0]
+        assert (r["account"], r["time"], r["logon_time"]) == ("U_SYN_1@D", D2 + 1000, D2 + 400)
+        assert r["secs_after_logon"] == 600
+        assert (r["logon_sources"], r["procs"], r["host_age_days"], r["category"]) == ("C_SYN_S1", "P_A", 1, "warmup")
+        assert (r["day"], r["clock"]) == (2, "00:16:39")
+        assert self.store.host_activity("C_SYN_X", D2 + 1, D2 + 999).account_firsts.empty   # not before its time
+        assert self.store.host_activity("C_SYN_Y", D2 + 1, END2).account_firsts.empty      # only machine accounts
+        by_account = self.store.account_firsts("U_SYN_1@D", 1, END2)
+        assert list(by_account["comp"]) == ["C_SYN_X"]
+        with self.assertRaises(ValueError):                                 # nothing after the clock
+            self.store.account_firsts("U_SYN_1@D", 1, END2, now=D2)
+
+    def test_accounts_new_here_need_their_own_logon_in_the_window(self):
+        """On W (process data since day 1, so day 5 is past warm-up): U_SYN_5 logged on 300 s before its first program,
+        U_SYN_6 700 s before (outside the window), U_SYN_7 not at all (another account's logon does not count);
+        U_SYN_5's later programs are not first ones."""
+        d5 = 4 * 86400
+        proc = [(D1 + 100, "C_SYN_W", "C_SYN_W$@D", "P_W", "machine"),
+                (d5 + 1000, "C_SYN_W", "U_SYN_5@D", "P_W", "user"), (d5 + 1000, "C_SYN_W", "U_SYN_5@D", "P_V", "user"),
+                (d5 + 2000, "C_SYN_W", "U_SYN_6@D", "P_W", "user"), (d5 + 3000, "C_SYN_W", "U_SYN_7@D", "P_W", "user"),
+                (d5 + 4000, "C_SYN_W", "U_SYN_5@D", "P_U", "user")]
+        flags = [("C_SYN_W", "P_W", D1 + 100, 1, 1, 0, 1), ("C_SYN_W", "P_V", d5 + 1000, 5, 1, 4, 1),
+                 ("C_SYN_W", "P_U", d5 + 4000, 5, 1, 4, 1)]
+        logons = [(d5 + 700, "U_SYN_5@D", "C_SYN_S5", "C_SYN_W", 1),
+                  (d5 + 700, "U_SYN_5@D", "C_SYN_S6", "C_SYN_W", 1),
+                  (d5 + 1300, "U_SYN_6@D", "C_SYN_S5", "C_SYN_W", 0),
+                  (d5 + 2900, "U_SYN_5@D", "C_SYN_S5", "C_SYN_W", 0)]
+        with mock.patch(f"{__name__}.PROC", PROC + proc), mock.patch(f"{__name__}.FLAGS", FLAGS + flags), \
+                mock.patch(f"{__name__}.LOGONS", LOGONS + logons):
+            store = make_store(self.tmp)
+        try:
+            f = store.host_activity("C_SYN_W", d5 + 1, d5 + 86400).account_firsts
+            assert list(f["account"]) == ["U_SYN_5@D"] and f.iloc[0]["category"] == "account"
+            assert f.iloc[0]["host_age_days"] == 4 and f.iloc[0]["secs_after_logon"] == 300
+            assert f.iloc[0]["logon_sources"] == "C_SYN_S5, C_SYN_S6"        # two logons in that second
+            assert f.iloc[0]["procs"] == "P_V, P_W"                          # its programs in that second
+            assert store.account_firsts("U_SYN_7@D", 1, d5 + 86400).empty
+        finally:
+            store.con.close()
+
+    def test_without_the_first_run_table_the_rest_still_works(self):
+        store = make_store(self.tmp, first_runs=False)
+        try:
+            assert not store.has_account_firsts and missing_inputs(self.tmp) == []
+            a = store.host_activity("C_SYN_X", D2 + 1, END2)
+            assert a.account_firsts is None and list(a.new_starts["proc"]) == ["P_D", "P_A", "P_B"]
+            assert store.account_firsts("U_SYN_1@D", 1, END2) is None
+        finally:
+            store.con.close()
 
     def test_resolve_context_for_user_and_host_alerts(self):
         assert resolve_context(self.store, "user", "U_SYN_1@D", D2 + 1) == ("C_SYN_X", ["C_SYN_X", "C_SYN_Y"], 2)
