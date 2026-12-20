@@ -177,13 +177,25 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str)
     return q.iloc[rows[0]] if rows else None
 
 
+HANDOFF = (("V4", "Open profile"), ("V5", "Trace spread"), ("V6", "Explore groups"))
+
+
+def _open_investigation(entity_type: str, entity_id: str, time_seconds: int, target: str) -> None:
+    """Follow the alert in another view: the view starts from it, and the dashboard opens it. A callback, so it runs
+    before the menu is drawn again."""
+    _set_context(entity_type, entity_id, time_seconds)
+    st.session_state[f"{target.lower()}_use_ctx"] = True
+    if st.session_state.get(clock.SHELL_KEY):
+        st.session_state["dashboard_view"] = target
+
+
 def _handoff(entity_type: str, entity_id: str, sel: pd.Series, key: str) -> None:
     t = int(sel["time_seconds"])
-    if st.button(f"Investigate {entity_type} {entity_id} (day {int(sel['day'])}, hour {int(sel['hour_of_day'])}) "
-                 "in V4 / V5", key=key):
-        _set_context(entity_type, entity_id, t)
-        st.success(f"InvestigationContext set: {entity_type}={entity_id}, first second of the alert hour={t}. "
-                   "Switch to V4 or V5 in the sidebar.")
+    st.caption(f"Follow the alert on {entity_type} {entity_id} (day {int(sel['day'])}, hour {int(sel['hour_of_day'])})")
+    with st.container(horizontal=True):
+        for target, label in HANDOFF:
+            st.button(f"{label} ({target})", key=f"{key}_{target.lower()}", on_click=_open_investigation,
+                      args=(entity_type, entity_id, t, target))
 
 
 def known_names(typed, names) -> tuple[list[str], list[str]]:
@@ -374,9 +386,6 @@ def render() -> None:
         st.caption("One row per host and day: every account whose score crossed X_d in an hour it logged on from "
                    "the host, as the SOC replay's host queue. The row opens at the first of those hours.")
 
-    if "investigation_context" in st.session_state:
-        ctx = st.session_state["investigation_context"]
-        st.sidebar.caption(f"Active V3 handoff: {ctx.entity_type} {ctx.entity_id} @ t={ctx.time_seconds}s")
 
 
 if __name__ == "__main__":
