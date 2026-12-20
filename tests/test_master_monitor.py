@@ -20,6 +20,16 @@ def alerts(kind="user"):
 
 
 class MonitorDataTests(unittest.TestCase):
+    def test_target_host_queue_uses_first_crossing_hour(self):
+        days = pd.DataFrame({"dst_comp": ["C1", "C1", "C1"], "day": [1, 2, 3],
+                             "score_host_q3": [1., 2., 3.]})
+        hours = pd.DataFrame({"dst_comp": ["C1", "C1", "C1"], "day": [3, 3, 3],
+                              "hour_of_day": [8, 9, 10], "score_host_q3": [1., 4., 5.]})
+        queue = monitor.host_queue(days, hours, 20)
+        self.assertEqual(queue["hour_of_day"].tolist(), [9])
+        self.assertEqual(queue["raised_at"].tolist(), [2 * 86400 + 10 * 3600])
+        self.assertEqual(queue["time_seconds"].tolist(), [2 * 86400 + 9 * 3600 + 1])
+
     def test_priority_ranking_uses_each_queues_threshold(self):
         for kind in ("user", "host"):
             q = monitor.ranked_alerts(alerts(kind), kind)

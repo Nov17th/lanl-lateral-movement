@@ -43,3 +43,11 @@ class AppearanceTests(unittest.TestCase):
             app.run()
             self.assertFalse(app.exception)
             self.assertEqual(app.markdown[0].value, expected)
+
+    def test_restored_presentation_uses_legacy_chart_style(self):
+        figure = go.Figure(go.Scatter(x=[1], y=[2]))
+        with patch('dashboard.style.presentation', return_value=appearance.RESTORED):
+            style_figure(figure)
+        self.assertEqual(figure.layout.template.layout.paper_bgcolor, 'white')
+        self.assertEqual(figure.layout.font.color, '#172033')
+        self.assertEqual(figure.data[0].y, (2,))

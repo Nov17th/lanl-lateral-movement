@@ -22,6 +22,15 @@ PALETTES = {
     },
 }
 
+PRESENTATION_KEY = "dashboard_presentation"
+CURRENT = "Current"
+RESTORED = "Previous GUI"
+
+
+def presentation():
+    """Presentation preset for this browser session."""
+    return st.session_state.get(PRESENTATION_KEY, CURRENT)
+
 
 def mode():
     """Component feedback closes the native context's first-rerun theme lag."""

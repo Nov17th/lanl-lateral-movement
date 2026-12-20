@@ -2,10 +2,10 @@
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard import clock, overview_data as data, tv2_data
+from dashboard import clock, monitor_data, overview_data as data, tv2_data
 from dashboard.quality_data import QUALITY_DIR
 from dashboard.style import HEATMAP, style_figure
-from dashboard.ui import WORKSPACES, metric, note, open_view
+from dashboard.ui import WORKSPACES, metric, note, open_view, workspace_name
 from dashboard.views import alert_queue
 
 
@@ -18,10 +18,16 @@ def _alerts(now, hours, budget):
         if not required or not all(p.is_file() for p in required):
             missing = ", ".join(p.name for p in required if not p.is_file())
             result[kind] = None
-            status[kind] = f"Missing tv4/ inputs: {missing}" if required else "LANL_OUT/tv4 is unavailable"
+            status[kind] = f"Missing tv4/ inputs: {missing}" if required else "tv4/ is unavailable in the data root"
             continue
         try:
-            result[kind] = data.visible_alerts(alert_queue.queue(str(root), kind, score, budget), now, hours)
+            if kind == "user":
+                queue = alert_queue.queue(str(root), score, budget)
+            else:
+                day = alert_queue._read(root, "alerts_host_day")
+                hour = alert_queue._read(root, "alerts_host_hour")
+                queue = monitor_data.host_queue(day, hour, budget)
+            result[kind] = data.visible_alerts(queue, now, hours)
             status[kind] = "Loaded"
         except Exception as exc:
             result[kind], status[kind] = None, f"Could not read {kind} alerts: {type(exc).__name__}"
@@ -77,7 +83,8 @@ def render():
             codes = list(WORKSPACES)
             for offset in range(0, len(codes), 3):
                 for col, code in zip(st.columns(3), codes[offset:offset + 3]):
-                    name, category, _, description, icon = WORKSPACES[code]
+                    _, category, _, description, icon = WORKSPACES[code]
+                    name = workspace_name(code)
                     with col, st.container(border=True):
                         status = "INPUTS FOUND" if readiness[code] else "INPUTS NEEDED"
                         css = "ready" if readiness[code] else ""

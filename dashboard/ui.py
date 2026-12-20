@@ -3,7 +3,7 @@ from html import escape
 from pathlib import Path
 
 import streamlit as st
-from dashboard.appearance import themed_text
+from dashboard.appearance import RESTORED, presentation, themed_text
 
 WORKSPACES = {
     "V1": ("Network rhythm", "MONITOR", "Track the pulse of the network.", "Compare hourly activity with its history and isolate periods worth reviewing.", "graphic_eq"),
@@ -17,6 +17,16 @@ WORKSPACES = {
     "V9": ("Compute performance", "OPTIMIZE", "Match infrastructure to the workload.", "Compare measured runtimes, concurrent demand, and capacity limits.", "memory"),
 }
 
+RESTORED_NAMES = {
+    "V1": "Network rhythm", "V2": "Activity heatmap", "V3": "Alert queue",
+    "V4": "Entity profile", "V5": "Spread graph", "V6": "Host clusters (optional)",
+    "V7": "Threshold selection", "V8": "Data quality", "V9": "Scaling",
+}
+
+
+def workspace_name(code):
+    return RESTORED_NAMES[code] if presentation() == RESTORED else WORKSPACES[code][0]
+
 
 def inject_theme():
     st.html("<style>" + themed_text(Path(__file__).with_name("theme.css").read_text(encoding="utf-8")) + "</style>")
@@ -27,11 +37,14 @@ def navigate(target):
 
 
 def open_view(target, label=None, key=None):
-    st.button(label or f"Open {WORKSPACES[target][0]} →", key=key or f"open_{target}",
+    st.button(label or f"Open {workspace_name(target)} →", key=key or f"open_{target}",
               on_click=navigate, args=(target,), width="stretch")
 
 
 def view_header(code):
+    if presentation() == RESTORED:
+        st.subheader(f"{code} · {workspace_name(code)}")
+        return
     name, category, title, description, _ = WORKSPACES[code]
     st.html(f'<div class="workspace-heading"><div class="eyebrow">{code} / {category} / {name}</div>'
             f'<h1>{title}</h1><p>{description}</p></div>')

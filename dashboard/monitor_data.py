@@ -4,6 +4,27 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from analysis.alerting import causal_thresholds, first_alert_hour, hour_end_second, hour_first_second
+
+
+def host_queue(days, hours, budget):
+    """First threshold-crossing hour per target host and day, using prior-day thresholds."""
+    required_day = {"dst_comp", "day", "score_host_q3"}
+    required_hour = required_day | {"hour_of_day"}
+    if not required_day.issubset(days.columns) or not required_hour.issubset(hours.columns):
+        raise ValueError("Target-host alert exports lack the required hour or score columns")
+    if days.empty or hours.empty:
+        return hours.iloc[0:0].copy()
+    thresholds = causal_thresholds(days[["day", "score_host_q3"]], "score_host_q3", [budget])[budget]
+    first = first_alert_hour(hours, "dst_comp", "score_host_q3", thresholds)
+    queue = first.rename(columns={"alert_hour": "hour_of_day"}).merge(
+        hours, on=["dst_comp", "day", "hour_of_day"], how="left"
+    )
+    queue["threshold"] = queue["day"].map(thresholds)
+    queue["raised_at"] = hour_end_second(queue["day"], queue["hour_of_day"])
+    queue["time_seconds"] = hour_first_second(queue["day"], queue["hour_of_day"])
+    return queue
+
 
 def ranked_alerts(frame, kind, multiple=2.0, newest_first=False):
     """Rank within one queue, using only the score at its first crossing hour."""

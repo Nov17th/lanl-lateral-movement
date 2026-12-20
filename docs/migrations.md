@@ -2,6 +2,15 @@
 
 This document describes the current TV5 changes and remaining team handoffs. V3 now routes selected alerts directly to V4, V5 and V6. The navigation and context flow are tested with synthetic inputs; validation against matching team data remains pending.
 
+## Current `minhvh-dev` integration repair
+
+- The shell now renders `NAV` as a horizontal segmented selector and opens **Master** by default. Master has Monitor, Dataset intelligence, and All workspaces sections. Every workspace has a return button to Master. The former radio-only shell omitted Master, so users could not open Monitor.
+- The **Display** popover offers **Current** and **Previous GUI** per browser session. Current uses the newer segmented workspace navigation and adaptive dashboard CSS/charts. Previous GUI restores the earlier horizontal radio navigation, `main` V1–V9 labels, and light Plotly chart style; Master remains in the choices. Switching presets preserves the selected view and shared clock. The earlier preset follows the browser's native Streamlit theme for widgets; it does not reproduce the old application pixel-for-pixel. Please confirm the team's final 19/12 naming list if it differs from `main` before taking report screenshots.
+- `dashboard.spread_data.data_root` is available again through `dashboard.lanl_data.data_root`, which defaults to repository `data/` when `LANL_OUT` is unset. This fixes the V5 and Master calls. An explicit `LANL_OUT` still overrides the default.
+- Master user alerts call V3's three-argument queue. Master target-host alerts use a separate destination-host queue built from `alerts_host_day.parquet` and `alerts_host_hour.parquet`; source-host V3 alerts are not silently treated as target-host alerts. The local export lacks `alerts_host_hour.parquet`, so Monitor reports that input as unavailable until TV4 supplies it. TV4 should confirm the `score_host_q3` schema and expected first-crossing rows with a matching export.
+- V3 selected rows now expose direct Profile, Spread, and Communities actions. Each action stores the selected entity and first second of its alert hour, enables follow mode, and changes the shell view. The old single button only stored context and stranded the analyst in V3.
+- Verification: `python -m unittest tests.test_alert_handoff tests.test_investigation tests.test_spread_graph tests.test_spread_graph_soc tests.test_dashboard_shell tests.test_overview tests.test_master_monitor tests.test_alert_queue_soc tests.test_appearance`. The local host-hour file is absent, so its queue is verified with a synthetic first-crossing fixture, not a real-data count.
+
 ## Alert handoff phase — ready for manual review
 
 - Select an account or target-host row in V3, then choose **Open profile**, **Trace spread**, or **Explore groups**. A button callback stores the context and switches the shell's navigation to V4, V5 or V6. The selected destination follows the newly selected alert even if its alert-follow toggle was previously off.
@@ -14,10 +23,9 @@ This document describes the current TV5 changes and remaining team handoffs. V3 
 
 ## Dashboard shell update
 
-- The dashboard now uses a fixed top bar based on `docs/topbar_mockup.py`. It contains compact navigation for every V1–V9 view plus Example and Rehearsal, the simulated day/hour, Play/Pause, and a time-settings popover. The navigation scrolls horizontally when space is tight. The Streamlit header is hidden in the dashboard shell, and the main content starts below the bar. Standalone views retain the regular `clock.header()` layout.
-- `dashboard.app.NAV` maps the short top-bar labels to the existing `VIEWS` keys. View owners can keep their existing render functions and call `dashboard.clock.ensure()` for the clock; no new clock or navigation widget belongs inside a view. When integrating a new view, replace its `None` in `VIEWS` and keep its NAV mapping in sync.
-- V5's chart scroll/flash offset and sticky list now account for the fixed bar height. If a view adds sticky controls, anchor them below `--lanl-bar-height` and check narrow screens where the bar wraps to two rows. The shell styling uses Streamlit's DOM classes, so review it after Streamlit upgrades.
-- V2, V4 and V5 now resolve an unset `LANL_OUT` to this repository's `data/` directory through `dashboard.lanl_data.data_root()`. An explicit `LANL_OUT` still overrides it. V5 still needs `analysis/spread/remote_logon.parquet` under that root; the default path does not build the file.
+- The shell has a horizontal selector for Master, V1-V9, Example, and Rehearsal. The shared simulated day/hour, Play/Pause, and time settings remain in the header. The Display popover sits beside navigation.
+- The NAV mapping connects short labels to existing view renderers. View owners can keep their render functions and use the shared clock.
+- An unset LANL_OUT resolves to the repository data directory; an explicit LANL_OUT overrides it. V5 still requires the remote_logon.parquet export.
 
 ## What changed
 

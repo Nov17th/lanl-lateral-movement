@@ -12,6 +12,7 @@ import pandas as pd
 
 from analysis.spread import DAY, LOOK_BACK_H, WINDOW_H, build_tree, open_redteam, open_remote_logon, tree_events
 from dashboard import soc_state as soc
+from dashboard.lanl_data import data_root
 
 LAST_DAY = 58        # the LANL data covers relative days 1 to 58
 WINDOW = WINDOW_H * 3600  # a reached host passes the spread on only this long after it is reached

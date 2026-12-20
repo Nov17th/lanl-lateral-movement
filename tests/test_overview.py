@@ -52,7 +52,7 @@ class SupervisorNavigationTests(unittest.TestCase):
             app.toggle(key="v2_normalized").set_value(True).run()
             self.assertFalse(app.exception)
             self.assertEqual(app.metric[1].value, "4")
-            self.assertEqual(app.metric[2].value, "22")
+            self.assertEqual(app.metric[2].value, "Unknown")  # day 1 has no earlier days to compare
             app.button(key="v2_open_profile").click().run()
             self.assertFalse(app.exception)
             self.assertEqual(app.session_state["dashboard_view"], "V4")

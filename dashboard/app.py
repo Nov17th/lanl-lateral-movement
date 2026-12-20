@@ -1,10 +1,9 @@
 """Dashboard shell and navigation for the project views."""
 
 import streamlit as st
-from html import escape
 
 from dashboard import clock
-from dashboard.appearance import sync_appearance
+from dashboard.appearance import CURRENT, RESTORED, PRESENTATION_KEY, presentation, sync_appearance
 from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard.views import (
@@ -22,7 +21,7 @@ from dashboard.views import (
     threshold_selection,
 )
 from dashboard.ml_overlay import load_ml_curves
-from dashboard.ui import inject_theme, open_view
+from dashboard.ui import inject_theme, open_view, workspace_name
 
 
 def threshold_selection_with_ml() -> None:
@@ -77,24 +76,56 @@ NAV = {
 }
 
 
+def _remember_view(widget_key: str) -> None:
+    """Keep the selected view when the navigation widget changes layout."""
+    st.session_state["dashboard_view"] = st.session_state[widget_key]
+
+
 def main() -> None:
     st.set_page_config(page_title="LANL investigation dashboard", layout="wide", initial_sidebar_state="collapsed")
     sync_appearance()
+    if presentation() == CURRENT:
+        inject_theme()
     title, controls = st.columns([1.3, 1], vertical_alignment="center")
     title.title("LANL investigation dashboard")
     with controls:
         clock.header()
         soc_mode_switch()
-    labels = {"Example": "Example view", "Rehearsal": "Integration rehearsal (synthetic)"}
-    labels.update({name.split(" · ")[0]: name for name in VIEWS if " · " in name})
-    tab = st.radio("Dashboard view", list(labels), horizontal=True, key="dashboard_view", label_visibility="collapsed")
-    selected = labels[tab]
+    active_view = st.session_state.get("dashboard_view", "Master")
+    if active_view not in NAV:
+        active_view = "Master"
+    st.session_state["dashboard_view"] = active_view
+    with st.container(key="workspace_nav"):
+        nav_col, preset_col = st.columns([8, 1], vertical_alignment="center")
+        if presentation() == RESTORED:
+            st.session_state["dashboard_view_previous"] = active_view
+            tab = nav_col.radio(
+                "Dashboard view", list(NAV), horizontal=True,
+                format_func=lambda code: code if code.startswith("V") else NAV[code][0],
+                key="dashboard_view_previous", label_visibility="collapsed",
+                on_change=_remember_view, args=("dashboard_view_previous",),
+            )
+        else:
+            st.session_state["dashboard_view_current"] = active_view
+            tab = nav_col.segmented_control(
+                "Dashboard view", list(NAV), required=True,
+                format_func=lambda code: f"{code} {workspace_name(code)}" if code.startswith("V")
+                else NAV[code][0],
+                key="dashboard_view_current", label_visibility="collapsed", width="stretch",
+                on_change=_remember_view, args=("dashboard_view_current",),
+            )
+        with preset_col.popover("Display", width="stretch"):
+            st.radio("Presentation", [CURRENT, RESTORED], key=PRESENTATION_KEY,
+                     help="Previous GUI restores the earlier radio navigation, view names, and light chart style. Master remains available.")
+    selected = NAV[tab][1]
     render = VIEWS[selected]
     if render is None:
         st.header(selected)
         st.info("This view has not been integrated yet.")
     else:
         render()
+    if tab != "Master":
+        open_view("Master", "Back to overview", "workspace_overview")
 
 
 if __name__ == "__main__":

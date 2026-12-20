@@ -18,7 +18,6 @@ Standalone run:
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import sys
 
@@ -36,6 +35,7 @@ from dashboard import clock  # noqa: E402
 from dashboard import soc_replay as sr  # noqa: E402
 from dashboard import soc_state as soc  # noqa: E402
 from dashboard.investigation import InvestigationContext  # noqa: E402
+from dashboard.lanl_data import data_root
 from dashboard.style import BLUE, AMBER, style_figure
 
 BUDGET_KEY = "v3_budget"
@@ -43,10 +43,7 @@ WARMUP = "warm-up: the SOC starts on day 4"
 NOT_RAISED = "not raised: the SOC blocked its logons"
 
 def _resolve_tv4_dir() -> Path | None:
-    env_out = os.environ.get("LANL_OUT")
-    if not env_out:
-        return None
-    p = Path(env_out) / "tv4"
+    p = data_root() / "tv4"
     return p if p.is_dir() else None
 
 
@@ -190,11 +187,11 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str)
 
 def _handoff(entity_type: str, entity_id: str, sel: pd.Series, key: str) -> None:
     t = int(sel["time_seconds"])
-    if st.button(f"Investigate {entity_type} {entity_id} (day {int(sel['day'])}, hour {int(sel['hour_of_day'])}) "
-                 "in V4 / V5", key=key):
-        _set_context(entity_type, entity_id, t)
-        st.success(f"InvestigationContext set: {entity_type}={entity_id}, first second of the alert hour={t}. "
-                   "Switch to V4 or V5 in the sidebar.")
+    st.caption(f"Investigate {entity_type} {entity_id} · day {int(sel['day'])}, hour {int(sel['hour_of_day'])}")
+    for col, target, label in zip(st.columns(3), ("V4", "V5", "V6"),
+                                  ("Profile", "Spread", "Communities")):
+        col.button(label, key=f"{key}_{target.lower()}", width="stretch",
+                   on_click=_open_investigation, args=(entity_type, entity_id, t, target))
 
 
 def known_names(typed, names) -> tuple[list[str], list[str]]:
@@ -276,7 +273,7 @@ def render() -> None:
 
     tv4_dir = _resolve_tv4_dir()
     if tv4_dir is None:
-        st.info("Set the `LANL_OUT` environment variable to the LANL Parquet folder containing `tv4/` outputs.")
+        st.info("No tv4/ outputs found under the data root. Place them in data/tv4 or set LANL_OUT.")
         return
 
     c1, c2, c3, c4 = st.columns([2.0, 1.8, 1.7, 2.0])
