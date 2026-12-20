@@ -22,3 +22,17 @@ def mark(color: str, symbol: str = "●") -> str:
 def n_of(count: int, word: str, plural: str | None = None) -> str:
     """'1 host', '3 hosts', '1 process', '2 processes'."""
     return f"{count:,} {word if count == 1 else plural or word + 's'}"
+
+
+# The SOC replay's cut-offs (docs/soc-loop.md), as V5 marks them: a lock before the name in text, the ink colour in
+# a chart, which pops out without a new hue.
+LOCK, CUT_COLOR = "🔒", INK
+
+
+def soc_line(manual: bool, said: str, left_out: str) -> str:
+    """The SOC's line over a view, in V5's words: who decides, what the SOC has cut off (said; V6 takes it from
+    spread_data.soc_words, as V5 does) and what follows (left_out: what the view leaves out because of it, or "").
+    """
+    who = "you, on duty" if manual else "the automatic team"
+    return (f"<div style='font-size:0.9rem;line-height:1.5;margin-bottom:0.5rem'><b>SOC ({who}):</b> {said}. "
+            f"{left_out}</div>")

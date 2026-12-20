@@ -45,7 +45,7 @@ when it is unset (see Spread tree below). The example and integration rehearsal 
 shows a placeholder.
 
 V1 and V9 read the TV2 aggregates from `<LANL_OUT>/curated/tv2/` or `<LANL_CURATED>/tv2/`.
-See [TV2 analysis and data preparation](docs/tv2-analysis.md). Use the controls in V1 to select a metric
+See [TV2 analysis and data preparation](docs/tv2-analysis.md). Use the controls above the V1 charts to select a metric
 and start day. V1 follows the shared clock and reveals hourly totals as each hour ends.
 V9 shows the stored benchmark results across input sizes.
 
@@ -178,8 +178,9 @@ Trees are written to `<out>/analysis/spread/` and stay outside the repo.
 View V5 (`dashboard/views/spread_graph.py`) draws the tree as known at the dashboard's clock, for the alert selected
 in V3 or for any host or account seen so far, live from day 1 or as it stood when one of its alerts was raised, with
 the hosts to check first, a time strip of hosts reached and the accounts used. It reads the same
-`remote_logon.parquet` from `LANL_OUT`. With the SOC replay it leaves out the logons the SOC's cut-offs blocked and
-shows the hosts isolated and the accounts reset, until when.
+`remote_logon.parquet` from `LANL_OUT`. With the SOC replay it leaves out the logons the SOC's cut-offs blocked,
+names the hosts isolated and the accounts reset, now and earlier, from when to when, and, coloured by the red team
+labels (evaluation), says how many hosts the tree would have reached without those cut-offs.
 
 ## Layout
 

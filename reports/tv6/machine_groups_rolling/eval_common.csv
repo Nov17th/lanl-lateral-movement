@@ -1,0 +1,9 @@
+map,history,events,hit_rate,random,lift
+"days 1-58 (fixed, V6)",all earlier days,132,0.8333,0.4227,1.97
+days 31-58 (fixed),all earlier days,132,0.7652,0.391,1.96
+"past 7 d, window servers",all earlier days,132,0.75,0.381,1.97
+"past 14 d, window servers",all earlier days,132,0.7576,0.3769,2.01
+"days 1-58 (fixed, V6)",same day,162,0.7099,0.1832,3.87
+days 31-58 (fixed),same day,162,0.6173,0.173,3.57
+"past 7 d, window servers",same day,162,0.6358,0.1755,3.62
+"past 14 d, window servers",same day,162,0.6173,0.1586,3.89

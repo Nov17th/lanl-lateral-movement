@@ -1,4 +1,5 @@
-"""Data and layout for V5, the spread graph. No Streamlit here, so the layout can be tested.
+"""Data and layout for V5, the spread graph, and the SOC line V6 shares. No Streamlit here, so the layout can be
+tested (soc_words imports the clock's moment() when called).
 
 The tree comes from analysis.spread.spread_tree over <LANL_OUT>/analysis/spread/remote_logon.parquet, which
 `python analysis/spread.py --out <out>` builds once.
@@ -97,6 +98,49 @@ def tree_at(evts, seed_type, seed, start, now):
     nodes, edges = build_tree(evts, seed_type, seed, int(start), t_end=int(now))
     first = edges.loc[edges["in_tree"], ["dst_comp", "is_new", "n_logon"]].rename(columns={"dst_comp": "host"})
     return nodes[nodes["hop"] > 0].merge(first, on="host", how="left").reset_index(drop=True)
+
+
+LOCK = "🔒"  # before a name the SOC keeps cut off at the clock
+
+
+def soc_words(run, now, hosts, accounts, since, without=None, noun="tree", most=3):
+    """The SOC's line over a spread at `now`, for V5 (noun 'tree') and V6 ('spread'), as (cut-offs, count).
+
+    Cut-offs: those of the spread's hosts and accounts that held after `since`, where it starts, each name once with
+    its latest; those in force first, then the lifted ones, hosts before accounts and the latest first. Count: how
+    many hosts the spread would have reached without any cut-off (`without`). That is hindsight, as in the replay's
+    world the blocked logons never happened, so only an evaluation passes it; None leaves it out."""
+    from dashboard.clock import moment  # imports Streamlit: only when called
+
+    a = soc.actions_as_of(run, now)
+    if a.empty:
+        return "nothing cut off yet", ""
+    on = a[((a["kind"] == soc.ISOLATE_HOST) & a["target"].isin(hosts))
+           | ((a["kind"] == soc.RESET_ACCOUNT) & a["target"].isin(accounts))]
+    last = (on[on["end_at"] > since].sort_values(["start_at", "end_at"])
+            .drop_duplicates(["kind", "target"], keep="last"))
+    last = last.assign(is_account=last["kind"] == soc.RESET_ACCOUNT).sort_values(
+        ["is_account", "end_at", "target"], ascending=[True, False, True])
+    word = {soc.ISOLATE_HOST: "isolated", soc.RESET_ACCOUNT: "reset"}
+
+    def listed(rows, name):
+        names = [name(r) for r in rows.itertuples(index=False)]
+        return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+    held, lifted = last[last["state"] == soc.IN_FORCE], last[last["state"] == soc.LIFTED]
+    if held.empty and lifted.empty:
+        said = f"nothing in this {noun} has been cut off"
+    else:
+        parts = [f"{word[kind]} now " + listed(rows, lambda r: f"{LOCK} <b>{r.target}</b> until {moment(r.end_at)}")
+                 for kind, rows in held.groupby("kind", sort=False)]
+        said = "; ".join(parts) or f"nothing in this {noun} is cut off now"
+        if len(lifted):
+            said += "; earlier, " + listed(lifted, lambda r: f"<b>{r.target}</b> {word[r.kind]} from "
+                                                             f"{moment(r.start_at)} to {moment(r.end_at)}")
+    if without is None:
+        return said, ""
+    count = f"{without:,} host{'' if without == 1 else 's'}"
+    return said, f"Without the SOC's cut-offs, this {noun} would have reached {count} by now."
 
 
 def clock(seconds):

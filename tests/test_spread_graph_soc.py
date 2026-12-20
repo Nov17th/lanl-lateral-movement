@@ -2,6 +2,7 @@
 custom start chosen from the hosts and accounts seen so far and the tree without the logons the SOC's cut-offs blocked;
 then the parts that show the cut-offs (the locks, the strip's lines, the line over the tree and the lists' cells).
 Run from the repo root: python -m unittest tests.test_spread_graph_soc"""
+import dataclasses
 import os
 import re
 import tempfile
@@ -20,7 +21,7 @@ from dashboard import soc_replay as sr
 from dashboard import soc_state as soc
 from dashboard import spread_data as sd
 from dashboard.views import spread_graph
-from dashboard.views.spread_graph import (CUT_BAR_Y, DOT_LOCK_PX, HALO, LOCK_PX, NAME_CHAR_PX, ROOT_LOCK_PX,
+from dashboard.views.spread_graph import (CUT_BAR_Y, DOT_LOCK_PX, EVALUATION, HALO, LOCK_PX, NAME_CHAR_PX, ROOT_LOCK_PX,
                                           _cut_name_place, _matches, _name_widths, _soc_status, accounts_table,
                                           build_figure, check_table)
 from tests.test_soc_replay import LOGONS, RED_TEAM, at, score_tables
@@ -118,11 +119,22 @@ class V5CustomStartTests(unittest.TestCase):
         self.assertEqual(self._hosts(on_duty), {"C_T1", "C_T2", "C_W2"})  # nothing decided: nothing blocked
         self.assertIn("The data begins on day 1", self._notes(on_duty))
         # nothing cut off yet: nothing left out to say
-        self.assertEqual(self._status(on_duty), "SOC (you, on duty): nothing in this tree is isolated or reset now.")
+        self.assertEqual(self._status(on_duty), "SOC (you, on duty): nothing cut off yet.")
         team = self._start(self._open(at(6, 10, 0), soc.AUTO), "host", "C_RT")
         self.assertEqual(self._hosts(team), {"C_T1", "C_T2"})  # C_RT isolated at 04:00: B5 never reached C_W2
-        self.assertTrue(self._status(team).startswith(
-            "SOC (the automatic team): isolated now 🔒 C_RT until day 7 04:00."))
+        # C_RT's own alert (with U_RT's, since #12) resets U_RT3 as well, for RT4 an hour before (test_soc_replay)
+        self.assertEqual(self._status(team), "SOC (the automatic team): isolated now 🔒 C_RT until day 7 04:00; "
+                                             "earlier, U_RT reset from day 6 04:00 to day 6 05:00, "
+                                             "U_RT3 reset from day 6 04:00 to day 6 05:00.")
+        # how far the tree would have gone without the cut-offs is hindsight: shown only in an evaluation
+        team.radio(key="v5_manual_color").set_value(EVALUATION).run()
+        self.assertTrue(self._status(team).endswith(
+            "Without the SOC's cut-offs, this tree would have reached 3 hosts by now."))  # as on duty
+        # both back: still named, from when to when
+        later = self._start(self._open(at(8, 10, 0), soc.AUTO), "host", "C_RT")
+        self.assertTrue(self._status(later).startswith(  # the host first, then the accounts, the latest first
+            "SOC (the automatic team): nothing in this tree is cut off now; earlier, C_RT isolated from day 6 04:00 "
+            "to day 7 04:00, U_RT reset from day 6 04:00 to day 6 05:00, U_RT3 reset from day 6 04:00 to day 6 05:00"))
         table = next(d.value for d in team.dataframe if "Host" in d.value.columns).set_index("Host")
         self.assertEqual(table.loc["C_RT", "Isolated until"], "🔒 day 7 04:00")
         # no alert: the start is not called one
@@ -164,6 +176,24 @@ class V5CustomStartTests(unittest.TestCase):
         self.assertTrue(page.selectbox(key="v5_seed_host").disabled)
         self.assertEqual(page.info[0].value, "No logon is known yet at day 1 00:00. Move the clock on to search the "
                                              "hosts seen by then.")
+
+    def test_v6_shares_the_start_under_its_own_keys(self):
+        def page():
+            import os
+            import streamlit as st
+            from dashboard.views import spread_graph
+            start = spread_graph.choose_start(os.environ["LANL_OUT"], "v6")
+            if start is not None:
+                st.write(repr(start[:5]))
+        app = AppTest.from_function(page, default_timeout=30)
+        app.session_state["clock_in_shell"] = True
+        app.session_state["clock_value"] = at(6, 10, 0)
+        app.run()
+        self.assertEqual(app.selectbox(key="v6_start").value, "Custom")
+        app.selectbox(key="v6_type").set_value("host").run()
+        app.selectbox(key="v6_seed_host").set_value("C_RT").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.markdown[-1].value, "('host', 'C_RT', None, 'step', 'Live')")  # live from day 1
 
     def test_no_alert_to_choose(self):
         page = self._start(self._open(at(6, 10, 0)), "user", "U_X", "When the alert was raised")
@@ -275,15 +305,31 @@ class V5SocPartsTests(unittest.TestCase):
         self.assertEqual(_cut_name_place(half_then_all, 60 * H, 1, now, name, [50 * H]), ("right", True))
 
     def test_the_soc_line_over_the_tree(self):
-        run = soc.synthetic_run()
-        line = re.sub("<[^>]+>", "", _soc_status(run, {"C_SYN_02", "C_X"}, {"U_SYN_01"}, {"C_SYN_02": 2 * 86400},
-                                                 {"U_SYN_01": 86400 + 3 * H}))
-        self.assertEqual(line, "SOC (the automatic team): isolated now 🔒 C_SYN_02 until end of day 2; reset now "
-                               "🔒 U_SYN_01 until day 2 03:00. The tree leaves out the logons its cut-offs blocked.")
-        self.assertNotIn("leaves out", _soc_status(run, {"C_X"}, set(), {}, {}, cut=False))  # nothing cut off yet
-        many = {f"C{i}": 2 * 86400 for i in range(5)}
-        line = re.sub("<[^>]+>", "", _soc_status(run, set(many), set(), many, {}))
-        self.assertIn("C2 until end of day 2 and 2 more.", line)
+        run, d2 = soc.synthetic_run(), 86400  # U_SYN_01 reset and C_SYN_02 isolated from day 2 02:00
+
+        def line(now, hosts=("C_SYN_02", "C_X"), accounts=("U_SYN_01",), start=1, without=1, of=run):
+            return re.sub("<[^>]+>", "", _soc_status(of, now, set(hosts), set(accounts), start, without))
+
+        self.assertEqual(line(d2 + H), "SOC (the automatic team): nothing cut off yet.")
+        self.assertEqual(line(d2 + 2 * H + 1800, without=1200),
+                         "SOC (the automatic team): isolated now 🔒 C_SYN_02 until day 3 02:00; reset now 🔒 U_SYN_01 "
+                         "until day 2 03:00. Without the SOC's cut-offs, this tree would have reached 1,200 hosts by "
+                         "now.")
+        # the account back, then the host too: still named, without the lock
+        self.assertEqual(line(d2 + 5 * H), "SOC (the automatic team): isolated now 🔒 C_SYN_02 until day 3 02:00; "
+                                           "earlier, U_SYN_01 reset from day 2 02:00 to day 2 03:00. Without the "
+                                           "SOC's cut-offs, this tree would have reached 1 host by now.")
+        self.assertTrue(line(3 * d2).startswith(
+            "SOC (the automatic team): nothing in this tree is cut off now; earlier, C_SYN_02 isolated from day 2 "
+            "02:00 to day 3 02:00, U_SYN_01 reset from day 2 02:00 to day 2 03:00."))
+        # cut-offs of hosts and accounts outside the tree, or lifted before it starts, are not its own
+        self.assertIn("nothing in this tree has been cut off.", line(3 * d2, hosts=["C_X"], accounts=[]))
+        self.assertIn("nothing in this tree has been cut off.", line(3 * d2, start=2 * d2 + 3 * H))
+        self.assertTrue(line(3 * d2, without=None).endswith("day 2 03:00."))  # not in an evaluation: no count
+        many = dataclasses.replace(run, actions=pd.DataFrame(
+            [(f"A{i}", "A1", soc.ISOLATE_HOST, f"C{i}", d2, 3 * d2) for i in range(5)], columns=soc.COLUMNS["actions"]))
+        self.assertIn("isolated now 🔒 C0 until end of day 3, 🔒 C1 until end of day 3, 🔒 C2 until end of day 3 and "
+                      "2 more.", line(2 * d2, hosts=[f"C{i}" for i in range(5)], of=many))
 
     def test_the_lists_lock_what_is_cut_off_and_fit_it(self):
         order = sd.check_order(toy_nodes(), LATER)

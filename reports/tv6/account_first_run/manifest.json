@@ -1,0 +1,32 @@
+{
+ "script": "pipeline/run_account_first_run.py",
+ "finished_utc": "2026-12-20T13:28:35+00:00",
+ "runtime_s": 1.7,
+ "duckdb": "2.0.0",
+ "python": "3.11.14",
+ "params": {
+  "window_s": 600,
+  "warmup_days": 3,
+  "used_for": "the report's counts only"
+ },
+ "sql": {
+  "proc_03_account_first_run.sql": "64c112b5aa020c89ca07d034714cb9f2e35b3512c830f3eafad2e29f654b0c11"
+ },
+ "inputs": {
+  "clean_proc_manifest": "reports/tv6/clean_proc/manifest.json",
+  "logon_proc_manifest": "reports/tv6/logon_proc/manifest.json",
+  "redteam": {
+   "files": 18,
+   "bytes": 19178
+  }
+ },
+ "outputs": {
+  "account_first_run": {
+   "path": "curated/tv6/account_first_run.parquet",
+   "rows": 34786,
+   "bytes": 248670,
+   "sha256": "5eb0fccff2fc65abd833f8e207c35771ef414d9aa71aa6e5e5498f2b07918ce3"
+  }
+ },
+ "outputs_status": "replaced"
+}

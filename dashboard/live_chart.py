@@ -195,8 +195,12 @@ def live_chart(figure, key, config=None, on_click=None, flash=None, reveal=None,
     reveal: {"selector", "skip"}; a click on a point whose customdata is not in skip scrolls the first shown element
     the CSS selector names to the top of the screen, when it is off screen.
     fresh: customdata (and text) of points to fade in as they are drawn."""
-    spec = json.loads(as_streamlit_draws_it(figure).to_json())
+    drawn = as_streamlit_draws_it(figure)
+    if drawn.layout.height is None:
+        drawn.update_layout(height=450)
+    spec = json.loads(drawn.to_json())
     callbacks = {"on_clicked_change": lambda: on_click(st.session_state[key]["clicked"])} if on_click else {}
-    _CHART(key=key, data={"figure": spec, "config": {**(config or {}), "responsive": True}, "flash": flash,
+    _CHART(key=key, height=spec["layout"]["height"],
+           data={"figure": spec, "config": {**(config or {}), "responsive": True}, "flash": flash,
                           "reveal": reveal, "fresh": fresh or [], "src": f"component/{_FILES.name}/plotly.min.js"},
            **callbacks)

@@ -36,11 +36,13 @@ SOC_MODES = {soc.MANUAL: "On duty", soc.AUTO: "Automatic team"}
 def soc_mode_switch() -> None:
     """The SOC replay's mode, shared by every view as the clock is: the person at the dashboard decides the alerts
     (on duty), or the simulated team does (docs/soc-loop.md)."""
-    st.radio("SOC", list(SOC_MODES), index=list(SOC_MODES).index(sr.mode(st.session_state)), format_func=SOC_MODES.get,
-             horizontal=True, key="soc_mode_switch",
-             on_change=lambda: sr.set_mode(st.session_state, st.session_state["soc_mode_switch"]),
-             help="On duty: you are the analyst, and each alert waits for your decision. Automatic team: a simulated "
-                  "team investigates every alert and is always right, as V7 and the report assume.")
+    picked = st.radio("SOC", list(SOC_MODES), index=list(SOC_MODES).index(sr.mode(st.session_state)),
+                      format_func=SOC_MODES.get, horizontal=True, key="soc_mode_switch",
+                      help="On duty: you are the analyst, and each alert waits for your decision. Automatic team: a "
+                           "simulated team investigates every alert and is always right, as V7 and the report assume.")
+    # Every run, not only on a change: after the server restarts, the page keeps the switch's value while the rest of
+    # the session state starts again, and the views would follow the other mode.
+    sr.set_mode(st.session_state, picked)
 
 
 VIEWS = {

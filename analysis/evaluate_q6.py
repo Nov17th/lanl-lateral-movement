@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TV4 b6: Full Q6 evaluation suite (6 mandatory experiments + Q3 host evaluation).
+"""TV4 b6: Full Q6 evaluation suite (6 mandatory experiments).
 
 Every budget B (alerts/day) is turned into a per-day threshold X_d fixed from the 7 previous
 days only (analysis/alerting.py): no ranking inside the evaluated day or period.
@@ -12,7 +12,6 @@ Computes and exports:
   2. Detection latency in minutes: end of the alert hour - first red team second of that user-day
   3. Quiet-day false positives/day (days 31..58, 28 days without labelled red team)
   4. R0/R1 simple rule floors, re-measured in user-day units (from ml_check/first_seen.parquet)
-  5. Q3 host-day recall curves (days 4..30: 394 red team target host-days), same rule and latency
 
 Run once per review stage; curves of every stage share one file, keyed by run_tag:
     python analysis/evaluate_q6.py --out "$LANL_OUT"                          # pre_review
@@ -20,7 +19,6 @@ Run once per review stage; curves of every stage share one file, keyed by run_ta
 
 Outputs (in <LANL_OUT>/tv4/):
   - eval_q6_curves.parquet          (all run_tags)
-  - eval_q3_host_curves.parquet     (all run_tags)
   - eval_q6_summary{suffix}.json    (one per run_tag)
 """
 from __future__ import annotations
@@ -56,7 +54,6 @@ USER_METHODS = (
     ("no_offhours", "score_no_offhours"),
     ("no_srchost", "score_no_srchost"),
 )
-HOST_METHODS = (("host_q3_full", "score_host_q3"), ("host_q3_no_ntlm", "score_host_q3_no_ntlm"))
 
 
 def load_redteam(out_dir: Path) -> pd.DataFrame:
@@ -206,7 +203,7 @@ def _round(v: float, nd: int) -> float | None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Run TV4 b6 full Q6 + Q3 evaluation suite.")
+    ap = argparse.ArgumentParser(description="Run TV4 b6 full Q6 evaluation suite.")
     ap.add_argument(
         "--out",
         default=os.environ.get("LANL_OUT"),
@@ -226,24 +223,16 @@ def main() -> None:
         sys.exit(f"Missing {ud_p.name} / {uh_p.name} in {tv4_dir}")
     ud = pd.read_parquet(ud_p)
     uh = pd.read_parquet(uh_p)
-    hd = pd.read_parquet(tv4_dir / "alerts_host_day.parquet")  # Q3 host alerts are not changed by b5 rules
-    hh = pd.read_parquet(tv4_dir / "alerts_host_hour.parquet")
 
     rt = load_redteam(out_dir)
     rt_eval = rt[rt["day"].between(*EVAL_DAYS)]
     total_rt_events = int(len(rt_eval))
     total_rt_ud = int(rt_eval[["user_id", "day"]].drop_duplicates().shape[0])
-    total_rt_hd = int(rt_eval[["dst_comp", "day"]].drop_duplicates().shape[0])
 
     # Experiments 1-5: user-day curves + latency + ablations + quiet-day FP
     curves_df = budget_curves(ud, uh, "user_id", USER_METHODS, rt_first_by(rt_eval, "user_id"), "user_day", run_tag)
     curves_p = tv4_dir / "eval_q6_curves.parquet"
     upsert_by_tag(curves_p, curves_df, run_tag)
-
-    # Experiment 6b: Q3 host-day curves
-    host_curves_df = budget_curves(hd, hh, "dst_comp", HOST_METHODS, rt_first_by(rt_eval, "dst_comp"), "host_day", run_tag)
-    host_curves_p = tv4_dir / "eval_q3_host_curves.parquet"
-    upsert_by_tag(host_curves_p, host_curves_df, run_tag)
 
     # Experiment 6a: rule floors, per edge (m3.json, daily median) and per user-day (recomputed, daily mean)
     m3_p = out_dir / "ml_check" / "m3.json"
@@ -253,17 +242,16 @@ def main() -> None:
 
     summary = {
         "run_tag": run_tag,
-        "input_files": [ud_p.name, uh_p.name, "alerts_host_day.parquet", "alerts_host_hour.parquet"],
+        "input_files": [ud_p.name, uh_p.name],
         "threshold_rule": "per day: (budget x n)-th highest daily-max score of the n reference days [d-7, d-1] "
                           "(warm-up days 1-3 left out; day 4 uses day 3), floored at 1.0",
         "eval_days": list(EVAL_DAYS),
         "quiet_days": list(QUIET_DAYS),
         "warmup_dropped_events": int(len(rt) - len(rt_eval)),
-        "denominators": {"user_days": total_rt_ud, "events": total_rt_events, "host_days": total_rt_hd},
+        "denominators": {"user_days": total_rt_ud, "events": total_rt_events},
         "floor_rules": floor_edge,
         "floor_rules_user_day": floor_ud,
         "key_budgets": {},
-        "key_budgets_q3": {},
     }
     for b in KEY_BUDGETS:
         sub = curves_df[curves_df["target_budget"] == b].set_index("method")
@@ -280,25 +268,12 @@ def main() -> None:
             }
             for m, _ in USER_METHODS
         }
-        sub_h = host_curves_df[host_curves_df["target_budget"] == b].set_index("method")
-        summary["key_budgets_q3"][str(b)] = {
-            m: {
-                "threshold_median": _round(sub_h.loc[m, "threshold"], 3),
-                "alerts_per_day_eval": _round(sub_h.loc[m, "alerts_per_day_eval"], 2),
-                "recall_host_day": _round(sub_h.loc[m, "recall_host_day"], 4),
-                "n_early_only": int(sub_h.loc[m, "n_early_only"]),
-                "median_latency_min": _round(sub_h.loc[m, "median_latency_min"], 1),
-                "quiet_alerts_per_day": _round(sub_h.loc[m, "alerts_per_day_quiet"], 2),
-            }
-            for m, _ in HOST_METHODS
-        }
 
     summary_p = tv4_dir / f"eval_q6_summary{args.suffix}.json"
     summary_p.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     print(
-        f"[b6] run_tag={run_tag}: wrote {curves_p.name} ({len(curves_df)} rows), "
-        f"{host_curves_p.name} ({len(host_curves_df)} rows), {summary_p.name}"
+        f"[b6] run_tag={run_tag}: wrote {curves_p.name} ({len(curves_df)} rows), {summary_p.name}"
     )
     print(f"\n=== TV4 b6 Q6 Summary [{run_tag}] (@20 alerts/day, SOC target zone) ===")
     for m, s in summary["key_budgets"]["20"].items():
@@ -307,9 +282,6 @@ def main() -> None:
             f"| early-only={s['n_early_only']} | median_lat={s['median_latency_min']} min (IQR {s['iqr_latency_min']}) "
             f"| quiet={s['quiet_alerts_per_day']}/d"
         )
-    for m, s in summary["key_budgets_q3"]["20"].items():
-        print(f"  {m:<16} | {s['alerts_per_day_eval']}/d | host-day={s['recall_host_day']:.1%} "
-              f"| early-only={s['n_early_only']} | quiet={s['quiet_alerts_per_day']}/d")
     for name, s in floor_ud.items():
         print(
             f"  {name} floor ({s['label']}): {s['alerts_per_day_eval']}/d user-days "

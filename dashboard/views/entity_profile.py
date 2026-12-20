@@ -104,10 +104,12 @@ def render() -> None:
     with timeline_tab:
         st.plotly_chart(fig, use_container_width=True, theme=None)
     first = visible.loc[visible["first_observed"].fillna(False), ["time_seconds", "user_id", "source_host", "dest_host"]]
-    with visits_tab:
-        if first.empty:
-            st.info("No first-observed remote visits in the displayed events.")
-        else:
-            st.dataframe(first, hide_index=True, use_container_width=True)
-    with process_tab:
-        render_for_entity(kind.lower(), entity, start_day, end_day)
+    if first.empty:
+        st.info("No first-observed remote visits in the displayed events.")
+    else:
+        st.dataframe(first, hide_index=True, use_container_width=True)
+    # Lazy: the process tab's queries run only while the expander is open, not at every step of the clock
+    process = st.expander("Process activity", on_change="rerun")
+    if process.open:
+        with process:
+            render_for_entity(kind.lower(), entity, start_day, end_day)

@@ -1,6 +1,6 @@
 # Feature specification (TV4)
 
-Feature definitions for anomaly scoring (Q2, Q3), alert triage (V3), threshold evaluation (Q6, V7), and downstream Isolation Forest modelling (TV6). Every feature group is traced back to the data checks in [`reports/data_check/`](../reports/data_check/) and terms in [`docs/glossary.md`](glossary.md).
+Feature definitions for anomaly scoring (Q2), alert triage (V3), threshold evaluation (Q6, V7), and downstream Isolation Forest modelling (TV6). Every feature group is traced back to the data checks in [`reports/data_check/`](../reports/data_check/) and terms in [`docs/glossary.md`](glossary.md).
 
 ## 1. Evidence from data checks (D6 and follow-ups)
 
@@ -51,25 +51,7 @@ Primary key: `(user_id, day, hour_of_day)` (with monotonic `hour_bin`). Consumed
 | `primary_src_comp` | `VARCHAR` | context | — | Dominant `src_comp` in the hour (for V3, TV3 Q5 join, and explanations; never scored) |
 | `top_dst_comp` | `VARCHAR` | context | — | Rarest / new `dst_comp` in the hour (for V3 explanations and TV6 `proc` join; never scored) |
 
-## 4. Table 2: `features_host_hour`
-
-Primary key: `(dst_comp, day, hour_of_day)` (with `hour_bin`). Consumed by TV4 b3 for **Q3** (*"Which hosts suddenly receive logons from unfamiliar accounts?"*).
-
-| Column | Type | Group | Ablation tag | Formula / definition |
-|---|---|---|---|---|
-| `dst_comp` | `VARCHAR` | key | — | Target host receiving remote human `LogOn` |
-| `day` | `INTEGER` | key | — | Relative day `1..58` |
-| `hour_of_day` | `INTEGER` | key | — | Relative hour `0..23` |
-| `hour_bin` | `INTEGER` | key | — | Continuous hour index `0..1391` |
-| `n_new_users_to_host` | `INTEGER` | unfamiliar_user | `base` | Distinct users logging on to `dst_comp` for the first time in this `hour_bin` |
-| `new_user_ratio` | `DOUBLE` | unfamiliar_user | `base` | `n_new_users_to_host / n_distinct_users_to_host` |
-| `n_distinct_users_to_host` | `INTEGER` | host_volume | `base` | Total distinct human users logging on to `dst_comp` in the hour |
-| `n_distinct_src_comps` | `INTEGER` | host_volume | `base` | Total distinct source hosts connecting to `dst_comp` in the hour |
-| `prev_users_on_host` | `INTEGER` | host_rarity | `base` | Cumulative distinct users on `dst_comp` on days `< day` |
-| `host_ntlm_ratio` | `DOUBLE` | auth_type | `ntlm` | Share of successful `LogOn` rows into `dst_comp` using `NTLM` |
-| `sample_new_user` | `VARCHAR` | context | — | Representative new user for V3 Q3 reason text (never scored) |
-
-## 5. Ablation configurations for Q6
+## 4. Ablation configurations for Q6
 
 | Config name | Included ablation tags | Purpose in Q6 / V7 |
 |---|---|---|
@@ -78,13 +60,13 @@ Primary key: `(dst_comp, day, hour_of_day)` (with `hour_bin`). Consumed by TV4 b
 | `no_offhours` | `base`, `ntlm`, `srchost` | Measures off-hours contribution (Round 9) |
 | `no_srchost` | `base`, `ntlm`, `offhours` | Controls for 4-source-host concentration (D7) |
 
-## 6. Schema contract with teammates
+## 5. Schema contract with teammates
 
 - **From TV3 (`pipeline/`, clean & curated):** TV4 reads through a single SQL source view (`v_auth_human_remote`). As long as TV3 preserves `time, day, src_user, src_comp, dst_comp, auth_type, logon_type, auth_orient, outcome` (and keeps `U<N>@C<N>`), switching from raw to clean/curated is a one-line path change.
 - **To TV6 (`features_user_hour.parquet`):** Exported to `$LANL_OUT/tv4/features_user_hour.parquet` with exact column names above so TV6 b3 can join `proc` new-process features on `(top_dst_comp, day, hour_of_day)` and run Isolation Forest on `analysis.feature_spec.get_feature_names("user_hour", ablation="no_ntlm")` or `"full"`.
 - **Programmatic registry:** Maintained in [`analysis/feature_spec.py`](../analysis/feature_spec.py).
 
-## 7. Scoring, threshold and evaluation (b3, b6, V3, V7)
+## 6. Scoring, threshold and evaluation (b3, b6, V3, V7)
 
 **Score (b3, `analysis/score_anomalies.py`).** Each hour is scored only against the past:
 
@@ -96,11 +78,11 @@ Primary key: `(dst_comp, day, hour_of_day)` (with `hour_bin`). Consumed by TV4 b
 - Warm-up days 1–3 are left out of the reference because they have little or no history and their scores are inflated. Day 4 uses day 3.
 - `X_d` is fixed at 00:00 of day d.
 
-An entity raises an alert at the end of its first hour with score ≥ `X_d`. V3 shows that hour's score and reason once the dashboard clock reaches it, and hands V4/V5 the first second of that hour. The realized alerts per day vary around B: weekdays get more and weekends fewer, because a 7-day reference mixes both. V7 plots the realized rate on its x-axis.
+An entity raises an alert at the end of its first hour with score ≥ `X_d`. V3 shows that hour's score and reason once the dashboard clock reaches it, and hands V4/V5 the first second of that hour. Its host tab lists a host in the first hour that an account logging on from it (`primary_src_comp`) scores ≥ `X_d`, any hour of the account and not only its first alert hour, as the SOC replay's host queue does (`docs/soc-loop.md`). The budget is the session's: a change applies to alerts raised after the clock, and on duty the analyst decides each alert in V3 from day 4 (days 1–3 are the warm-up). Next to each account alert V3 shows the SMB/RPC fan-out (Q5) of its source host from 00:00 to the end of the alert hour (`alerts_user_hour.src_fanout_smb_rpc`, `src_fanout_rank_pct`: TV3's `fanout_smb_rpc` and `rank_all` cut at that hour, equal to them at hour 23; days 1–23 only). `alerts_user_day` keeps the whole-day values for after-the-fact review. The realized alerts per day vary around B: weekdays get more and weekends fewer, because a 7-day reference mixes both. V7 plots the realized rate on its x-axis.
 
 **Evaluation (b6, `analysis/evaluate_q6.py`).**
 
-- A red team user-day (or host-day) is caught only if an hour at or after its first red team event crosses `X_d`.
+- A red team user-day is caught only if an hour at or after its first red team event crosses `X_d`.
 - An entity-day alerted only in earlier hours is counted apart as `n_early_only` and is not caught.
 - Latency is in minutes, from the first red team second to the end of the alert hour, so the minimum is the rest of that hour.
 - Event recall sums the red team events of the caught user-days.

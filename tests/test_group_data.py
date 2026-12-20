@@ -22,7 +22,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from analysis.spread import REMOTE_LOGON_SQL, spread_tree  # noqa: E402
 from dashboard.investigation import InvestigationContext  # noqa: E402
-from dashboard.group_data import (SERVERS, UNGROUPED, GroupStore, assemble, evidence, group_table,  # noqa: E402
+from dashboard.group_data import (MAP, SERVERS, UNGROUPED, GroupStore, assemble, evidence,  # noqa: E402
                                   missing_inputs)
 
 H = 3600
@@ -48,23 +48,38 @@ LOGONS = [
 ]
 
 
+def _map(groups: dict, singles=(), servers=()) -> pd.DataFrame:
+    """One day's map: {group_id: hosts} plus ungrouped hosts and servers."""
+    rows = [(h, "group", g, len(hs)) for g, hs in groups.items() for h in hs]
+    rows += [(h, "single", None, None) for h in singles] + [(h, "server", None, None) for h in servers]
+    return pd.DataFrame(rows, columns=["host", "kind", "group_id", "group_size"])
+
+
+def _fill(n: int, k: int) -> list[str]:
+    return [f"F{k}{i}" for i in range(n)]
+
+
+# day 12 (the alert's day): A, B in G001 (5 hosts), D, E in G002 (7), S in G003 (6), C a server
+DAY12 = _map({"G001": ["A", "B", *_fill(3, 1)], "G002": ["D", "E", *_fill(5, 2)], "G003": ["S", *_fill(5, 3)]},
+             singles=["X"], servers=["C"])
+# day 11: another map (A, B in G002), and D not on it (no logon in its 14 days)
+DAY11 = _map({"G001": ["S", *_fill(6, 4)], "G002": ["A", "B", *_fill(7, 5)]}, servers=["C"])
+# another of the rolling script's maps on day 12, which V6 does not read: everything in one group
+OTHER = _map({"G001": ["S", "A", "B", "C", "D", "E", "X"]})
+
+
 def _write(root: Path, out: Path) -> tuple[Path, Path]:
-    gdir = root / "curated" / "tv6" / "b4"
+    gdir = root / "curated" / "tv6" / "b4_rolling"
     gdir.mkdir(parents=True)
-    pd.DataFrame({
-        "host": ["S", "A", "B", "C", "D", "E", "X"],
-        "role": ["workstation", "workstation", "workstation", "server", "workstation", "workstation", "other"],
-        "kind": ["group", "group", "group", "server", "group", "group", "single"],
-        "group_id": ["G003", "G001", "G001", None, "G002", "G002", None],
-        "group_size": [6, 5, 5, None, 7, 7, None],
-    }).to_parquet(gdir / "host_group.parquet")
-    pd.DataFrame({"group_id": ["G001", "G002", "G003"], "n_hosts": [5, 7, 6], "n_workstation": [5, 7, 6],
-                  "n_other": [0, 0, 0], "n_accounts": [3, 4, 2]}).to_parquet(gdir / "group_summary.parquet")
-    (gdir / "b4_summary.json").write_text(json.dumps({"evaluation_by_groups_touched": [
-        {"map": "days 31-58", "groups_touched": "2-3", "new_targets": 27, "hit_rate": 0.37, "random": 0.032,
-         "median_hosts_in_touched_groups": 262.0, "lift": 11.75},
-        {"map": "days 1-58", "groups_touched": "2-3", "new_targets": 31, "hit_rate": 0.45, "random": 0.037,
-         "median_hosts_in_touched_groups": 353.0, "lift": 12.16}]}))
+    pd.concat([DAY11.assign(map=MAP, day=11, window_first=1, window_last=10),
+               DAY12.assign(map=MAP, day=12, window_first=1, window_last=11),
+               OTHER.assign(map="past 7 d, window servers", day=12, window_first=5, window_last=11)],
+              ignore_index=True).to_parquet(gdir / "host_group_by_day.parquet")
+    (gdir / "b4_rolling_summary.json").write_text(json.dumps({"evaluation_by_groups_touched": [
+        {"map": MAP, "groups_touched": "2-3", "new_targets": 30, "hit_rate": 0.467, "random": 0.062,
+         "median_hosts_in_touched_groups": 324.0, "lift": 7.49},
+        {"map": "past 7 d, window servers", "groups_touched": "2-3", "new_targets": 28, "hit_rate": 0.429,
+         "random": 0.058, "median_hosts_in_touched_groups": 270.0, "lift": 7.38}]}))
     pd.DataFrame({"comp": ["S", "A", "B", "C", "D", "M", "Y"], "proc": ["p"] * 7,
                   "host_first_day": [1, 1, 1, 1, 10, 1, 1]}).to_parquet(root / "curated" / "tv6" / "proc_new_flags.parquet")
     rows = pd.DataFrame([(T0 + t, *rest) for t, *rest in LOGONS],
@@ -98,10 +113,16 @@ class GroupDataTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))     # an empty folder
 
+    def test_without_an_alert_the_tree_starts_on_day_1(self):
+        # V5's live start, which V6 shares: no alert, so nothing to look back from
+        sp = self.store.spread("host", "S", None, RAISED)
+        assert sp.t0 == 1 and "X" in set(sp.hosts["host"])             # S -> X at T0 + 500, before the look-back
+        assert "X" not in set(self.store.spread("host", "S", T_ALERT, RAISED).hosts["host"])
+
     def test_missing_inputs_listed(self):
         assert set(missing_inputs(self.tmp, self.tmp)) == {str(self.tmp / p) for p in (
-            "curated/tv6/b4/host_group.parquet", "curated/tv6/b4/group_summary.parquet",
-            "curated/tv6/b4/b4_summary.json", "curated/tv6/logon_proc",
+            "curated/tv6/b4_rolling/host_group_by_day.parquet", "curated/tv6/b4_rolling/b4_rolling_summary.json",
+            "curated/tv6/logon_proc",
             "curated/tv6/proc_new_flags.parquet", "analysis/spread/remote_logon.parquet")}
         assert "<LANL_OUT>/analysis/spread/remote_logon.parquet" in missing_inputs(self.tmp, None)
         with self.assertRaises(FileNotFoundError):
@@ -161,7 +182,7 @@ class GroupDataTests(unittest.TestCase):
 
 
     def test_group_table_ranks_groups_first(self):
-        gt = group_table(self.store.spread("host", "S", T_ALERT, RAISED), self.store.group_summary)
+        gt = self.store.group_table(self.store.spread("host", "S", T_ALERT, RAISED))
         assert gt["column"].tolist() == ["G001", "G002", SERVERS]
         g1 = gt.iloc[0]
         assert (g1["hosts_in_group"], g1["hosts_reached"], g1["share_reached"]) == (5, 2, 0.4)
@@ -184,9 +205,30 @@ class GroupDataTests(unittest.TestCase):
         assert sp.columns == [UNGROUPED]                                  # a host missing from the map is ungrouped
 
 
-    def test_evidence_defaults_to_conservative_map(self):
+    def test_evidence_defaults_to_the_map_v6_reads(self):
         ev = evidence(self.store.summary)
-        assert ev["map"].unique().tolist() == ["days 31-58"] and ev.iloc[0]["hit_rate"] == 0.37
+        assert ev["map"].unique().tolist() == [MAP] and ev.iloc[0]["hit_rate"] == 0.467
+
+    def test_groups_come_from_the_map_of_the_clocks_day(self):
+        """At the clock, the map of that day, built from earlier days only: day 11's map on day 11, day 12's on day
+        12; the rolling script's other maps are not read."""
+        on11 = self.store.spread("host", "S", T_ALERT, T0 + 3 * H + 1)        # day 11, D just reached
+        h = on11.hosts.set_index("host")
+        assert (on11.map_day, on11.map_window) == (11, (1, 10))
+        assert h.loc["A", "column"] == "G002" and h.loc["D", "column"] == UNGROUPED   # D is not on day 11's map
+        on12 = self.store.spread("host", "S", T_ALERT, RAISED)
+        assert (on12.map_day, on12.map_window) == (12, (1, 11))
+        assert on12.hosts.set_index("host").loc["A", "column"] == "G001"
+        assert self.store.group_summary(11).set_index("group_id")["n_hosts"].to_dict() == {"G001": 7, "G002": 9}
+        assert len(self.store.maps[12]) == len(DAY12)                        # not the other map of day 12
+
+    def test_a_day_without_a_map_leaves_every_host_ungrouped(self):
+        """Day 1 has no earlier day, so no map: here day 13 has none either."""
+        sp = self.store.spread("host", "S", T_ALERT, 12 * 86400 + 1)          # day 13 00:00
+        assert sp.map_day == 13 and sp.map_window is None
+        assert set(sp.hosts["column"]) == {UNGROUPED} and self.store.group_summary(13).empty
+        gt = self.store.group_table(sp)
+        assert not gt["is_group"].any()
 
 
     def test_new_process_flag_waits_for_the_window(self):
@@ -234,6 +276,7 @@ class V6FromTheAlertQueueTests(unittest.TestCase):
         assert not at.exception and at.toggle(key="v6_use_ctx").value
         assert any("the spread from S had reached 4 hosts" in m.value for m in at.markdown)
         assert any("Alert from the alert queue on host **S**" in c.value for c in at.caption)
+        assert any("day 12's map, built from days 1–11" in c.value for c in at.caption)
         at.session_state["clock_value"] = LATER                       # Live follows the clock forward...
         at.run()
         assert any("had reached 5 hosts" in m.value for m in at.markdown)

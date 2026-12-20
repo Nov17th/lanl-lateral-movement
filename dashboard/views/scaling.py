@@ -283,7 +283,8 @@ def render():
             "those limits on the actual workload, benchmark both engines on the same input and include "
             "cluster staging and operating costs.")
 
-    with st.expander("Original engine comparison · real day prefixes"):
+    with st.container():
+        st.subheader("Original engine comparison · real day prefixes")
         st.caption("Same real inputs and hourly query · pandas, DuckDB and Spark local[2] on one host. "
                    "This is separate from the two-host Spark experiment above.")
         outcomes = data.assign(completed=data.status.eq("ok")).groupby(
@@ -301,24 +302,6 @@ def render():
             st.dataframe(failed[["engine", "days", "repeat", "status",
                                  "wall_seconds", "peak_process_tree_rss_gib"]],
                          hide_index=True)
-
-    if scaled is not None:
-        with st.expander("All load-test configurations · Mac, Windows and Spark"):
-            chart, summary = load_chart(scaled, windows, tuned, cluster)
-            st.plotly_chart(chart, width="stretch")
-            st.dataframe(summary[["host", "copies", "seconds", "minimum",
-                                  "maximum", "completed"]], hide_index=True)
-            if windows is not None and cluster is not None:
-                win = windows.set_index("copies").median_seconds
-                spark = cluster[cluster.status == "ok"].groupby("copies").wall_seconds.median()
-                if {16, 32}.issubset(win.index) and {16, 32}.issubset(spark.index):
-                    st.info(f"At 16×, Windows DuckDB (2 threads) took {win[16]:.1f} s versus "
-                            f"Spark on two hosts {spark[16]:.1f} s. At 32×, Spark took "
-                            f"{spark[32]:.1f} s versus Windows DuckDB {win[32]:.1f} s. "
-                            "The exact crossover load between these measurements is unknown. "
-                            "Spark used two hosts and eight executor cores. Windows DuckDB used two threads.")
-            st.caption("Each marker shows a measured load. Windows DuckDB used slightly different "
-                       "Parquet files. Spark memory figures cover the Mac driver only.")
 
     with st.expander("Measurement scope and validity"):
         st.write({k: meta[k] for k in ["versions", "cache", "storage", "memory", "query"]})

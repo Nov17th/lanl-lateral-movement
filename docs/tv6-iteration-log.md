@@ -532,3 +532,417 @@ Change ledger
   budgets; threshold and catch rule; TV4's features and scores; b1, b2, b4 outputs; red team data.
 - Verified by running: b6 8/8 PASS (K4, K4b, K5 max abs diff 0; K7); before/after diff of `eval_if_curves.parquet`
   (only `median_latency_min` of the three proc lists changes, by +10.0 min); tests.
+
+## 15. V6 and the process tab in the closed-loop SOC replay (19/12)
+
+The leader's note of 19/12 (closed-loop SOC, `docs/soc-loop.md`, main `b8daf22`): the dashboard now replays the SOC's
+cut-offs (accounts reset, hosts isolated), and every view must leave out the logons they blocked and show what is cut
+off. TV6's part: V6 and the process tab; the Isolation Forest without the confirmed logons only if time allows; the
+IF as a detector of the loop for V7 is the leader's.
+
+- **V6:** the spread is built from the logons the session's run did not block (`spread_data.without_blocked`, the
+  call V5 makes), so a host reached only through a blocked logon is not reached. Each reached host carries until when
+  the SOC keeps it isolated at the clock (`soc.in_force_until`); the matrix boxes the cells that hold such a host (top
+  left, across from the new-process dot, in the ink V5 draws its cut-offs in), the groups table has an "Isolated now"
+  column, and a line over the matrix says, in V5's words, which of the spread's hosts (the start and the hosts its
+  logons came from included) are isolated and which of its accounts reset, until when.
+- **Process tab:** every logon count and table leaves out the logons the run blocked (DuckDB, `soc.register` and
+  `blocked_sql`): logons into the host, logons followed by a new process, the last logon before a new process, and an
+  account's hosts. Process Starts stay, as the replay removes logons only, so a new process whose logon was blocked
+  stays, without a logon before it. A line under the title names the host's (and the account's) cut-offs in the
+  period, from when to when, and how many logons into the host the tab leaves out; a bar along the top of the timeline
+  shows how long each held, with a dotted line where it began.
+- The views read the run as V5 does (`soc_replay.session_key` as a cache key, `run_for`), from `$LANL_OUT`, in the
+  mode of the SOC switch. Until the replay's inputs exist, the run is None and both views are as before.
+- The SOC line's wording sits once in `dashboard/page_text.py` (`LOCK`, `CUT_COLOR`, `held_until`, `soc_line`).
+
+Checked on the real data with the real replay (`analysis/soc_inputs.py`, 0 FAIL; automatic team, budget 20: 11
+actions, 35 logons confirmed):
+- V6 on an alert on C17693 (day 4 08:00): at day 4 12:00 and day 5 06:00 the tree is the same with and without the
+  SOC (17 hosts); at the end of day 6 it is 17 hosts with the automatic team against 44 without, because the team
+  isolated C17693 at day 4 10:00 and its red team logons after that are gone for good. On the account alert A2
+  (U1723@DOM1) the tree is the same in both modes (22 hosts), and the line names C17693 isolated until day 5 10:00.
+- No reached host of any malicious alert's spread was isolated: the automatic team isolates source hosts only. The box
+  in the matrix is for the analyst on duty, who isolates the hosts V6 points to.
+- The process tab on C22409 (days 15-16) names its isolation from day 15 17:00 to day 16 17:00 and draws the bar; on
+  account U737@DOM1 (day 6) it names the reset from day 6 10:00 to 11:00 and leaves out the 5 logons into C586 it
+  blocked.
+
+Not done in this round (done in §16): the Isolation Forest trained without the confirmed logons. The confirmed logons
+depend on the run (mode, budget, decisions), and once the IF is a detector of the loop (the leader's part) its own
+alerts decide what gets confirmed; how to train it inside the loop is to agree with the leader first. At budget 20
+the automatic team confirms 35 logons, all red team.
+
+Change ledger
+- `dashboard/group_data.py`: `GroupStore.spread(..., run=None)` drops the blocked logons before the tree;
+  `assemble(..., isolated=None)` adds `isolated_until` per host, `n_isolated` per cell; `group_table` adds
+  `isolated_now`.
+- `dashboard/views/host_groups.py`: the run from the session (`_soc_key`, `_soc_run`, part of `_spread`'s cache key);
+  `soc_status()`; the box in `build_figure`; `legend_html(..., has_isolated)`; `groups_table(gt, soc_on)`; a "SOC"
+  line in "How this view is built".
+- `dashboard/process_data.py`: `run=None` on `host_activity`, `user_destinations` and `resolve_context`;
+  `HostActivity.n_logons_blocked` (default 0); `cut_offs()`; `_kept()`.
+- `dashboard/views/process_tab.py`: the run from the session (`_soc`, `_run`, in the cache keys); `soc_status()`;
+  `build_figure(..., cuts=None)`; `_render_period(..., account=None)`; a "SOC" line in "How to read this tab".
+- `dashboard/page_text.py`: `LOCK`, `CUT_COLOR`, `held_until`, `soc_line`.
+- New tests: `tests/test_host_groups_soc.py` (7), `tests/test_process_tab_soc.py` (9): the blocked logons left out,
+  the isolated hosts marked, the cut-offs listed and drawn, nothing changed without a cut-off, and both views as the
+  shell opens them with a run in place of the replay.
+- Not changed: the spread's rules, the machine-group map, the proc tables, the Isolation Forest, any number in
+  `reports/tv6/`; nothing of the leader's (`soc_state.py`, `soc_replay.py`, `docs/soc-loop.md`).
+- Verified by running: 290 tests OK; V6 and the process tab with the real replay in both modes (above); the box and the
+  bar seen in screenshots.
+
+## 16. The Isolation Forest without the logons the SOC confirmed (19/12)
+
+The leader's note of 19/12, "if time allows": leave the confirmed logons out of the Isolation Forest's 7-day training
+window (`soc.confirmed_as_of(run, now)`), as `docs/soc-loop.md` asks of every baseline (a detector that learns
+"normal" from attack data takes later attacks for normal). The leader is adding the IF as a detector of the replay
+(V7's closed-loop numbers); this gives that replay the scores, and measures the effect now, with V3's z-score queues
+as the replay's detectors.
+
+Decided before the run:
+- **What leaves:** the user-hour (one input row) that holds a confirmed logon, from the first fit after its verdict:
+  00:00 of day d, or 00:10 for the lists with the new-process features, as their last hour is complete only then
+  (§14). The features are TV4's and are not recomputed without the logon; the row is the unit the forest learns from.
+- **Only the touched fits are refitted:** a user-hour of day c lies only in the windows of days c+1..c+7. Every other
+  day keeps b3's scores, and a refit with nothing left out must reproduce them exactly (F1) before any is used.
+  Refitted scores are stored as float32, as b3 stores its own (F1 first failed at 3.0e-08 for that reason alone).
+- **Runs:** the automatic team at each of V3's budgets (5-100), the policy's defaults; each list read at the run's own
+  budget, three seeds, V7's two IF lists. Labels: only the replay's automatic verdicts and the evaluation read them.
+- **For the replay:** `FeedbackScorer(lanl_out, data).hour_scores(run.confirmed)` (main list and seed from b3's
+  manifest; loads in ~4 s, rescoring budget 20's confirmations takes ~4 s for 15 refits, a repeated call 0.05 s) and
+  `until_stable(replay_with, scorer)`, which replays and rescores until a replay confirms exactly the logons the
+  scores were trained without. A forest reads only verdicts given before it is fitted, and a verdict comes at least
+  an hour after the hour it judges, so each round settles at least one more day: it ends.
+
+Results (`reports/tv6/isolation_forest_feedback/report.md`; 5/5 checks PASS, 252 fits, 91 s):
+- The automatic team confirms 26-35 logons (11-14 user-hours; at budgets 20 and 100, where `analysis/soc_inputs.py`
+  checks it, all red team), first verdict day 4 08:00-10:00 (day 5 03:00 at budget 5); 8-15 of the 55 daily fits
+  change per list, 43-60 rows left out in all.
+- The scores barely move: on the refitted days the mean |score change| (0.0054-0.0058) is below the mean gap between
+  seeds 0 and 1 on the same rows (0.0061-0.0069). Removing ~5 rows from a window of ~850,000 also changes which 256
+  rows each tree samples, and that, not the rows' content, is most of the change.
+- Over the three seeds, the feedback range overlaps b3's in 41 of 42 comparisons (user-days, events and alerts/day;
+  2 lists x 7 budgets). The exception: IF + new processes at 25/day catches 76.5-78.0% of events with feedback against
+  78.5-79.8% in b3, 1-2 points lower. The largest gap of the main seed, IF + new processes at 20/day, 60.0% -> 54.3% of
+  user-days, sits inside b3's own range (53.7-60.0%). Alerts/day on days 4-30 move both ways (e.g. 38.6 -> 44.6 at
+  15/day, 75.6 -> 67.3 at 25/day), as those days' X_d rests on only a few past days. No consistent effect: with no effect at all,
+  two sets of three seeds fall apart in 2 of the 20 equally likely orderings, so 1 of 42 is no sign of one.
+- What this means: with this attack and this policy, the attack hours are too few to teach the forest anything, so
+  leaving them out is a matter of being right, not of better numbers. It would matter for an attacker who stays
+  longer at a low rate, which LANL's labels do not show.
+
+Change ledger
+- `analysis/isolation_forest.py`: `create_proc_table`, `joined_frame`, `model_matrices` and `forest` taken out of
+  `main()` unchanged, so the new module reads and fits exactly as b3 does. No output changed: F1 refits 17 days x 2
+  lists x 3 seeds with the new functions and gets b3's stored scores exactly; b3 not rerun.
+- New `analysis/isolation_forest_feedback.py`: `fit_time`, `confirmed_rows`, `CausalForest`, `load_inputs`,
+  `load_base`, `FeedbackScorer`, `same_confirmed`, `until_stable`, and the comparison script (checks F1-F5).
+- New `tests/test_isolation_forest_feedback.py` (6): with nothing confirmed it is b3's loop; a row leaves only the fits
+  after its verdict (10 min later for the proc list); only touched days are refitted, each as a direct fit would;
+  first verdict per user-hour; the fixed point is reached, and a replay with none fails.
+- Not changed: b3's and b6's outputs, V7's lines, the IF's features, models and parameters, the budgets, the
+  evaluation rule, the leader's replay (`dashboard/soc_replay.py`).
+- Verified by running: the script on the real data (F1-F5 PASS); `FeedbackScorer` on the real data; tests.
+
+## 17. Machine groups from past days only (19/12)
+
+The review of 15/12 (`README_1512.md`, V6) noted that the machine groups are built from all 58 days; §8 kept the
+fixed map and stated it as a host inventory, like a SOC's asset list. This round measures what that choice hides:
+maps rebuilt every day from the past 7 or 14 days only, put through the same red team walk as the fixed map.
+
+Design (as in `analysis/machine_groups_rolling.py`; labels are read only after every map is written):
+- **Same method:** b4's parameters (resolution 3, seed 0, groups of >= 5 hosts, broad accounts above the 0.99
+  quantile, taken over the window). The map of day d uses days max(1, d-W) to d-1, with W = 7 (the z-score's
+  window) and 14: 4 maps x 57 days.
+- **Two sources of look-ahead kept apart:** the server list rebuilt from the window with `dim_host`'s rule ("window
+  servers": nothing from day d on), or `dim_host`'s list over all 58 days ("58-day servers").
+- **Label-free first:** how a map changes from one day to the next: ARI between consecutive days against the ARI of
+  two seeds on the same day (the algorithm's own noise), and the share of grouped hosts that move to another group
+  (groups matched one-to-one by shared hosts).
+- **Then b4's walk**, each event on its own day's map; R4 checks that on the fixed maps it gives b4's numbers. Maps
+  compared on all new targets and on the targets that are in a group on every map.
+
+Results (`reports/tv6/machine_groups_rolling/report.md`; 5/5 checks PASS, ~4 min):
+- The past-days maps hold fewer hosts in groups (median 5,231 for 7 days and 6,983 for 14, against 11,497 on the
+  fixed map), so fewer red team targets fall in a group: 56% of the new targets, against 72%.
+- On the same events the lift is the same: 1.97 / 2.01 (7 / 14 days) against 1.97 for the fixed map, history from
+  the start; 3.62 / 3.89 against 3.87, the same day. The hit rate is lower (75-76% against 83%), and so is the random
+  baseline.
+- The groups do not hold from one day to the next: ARI between consecutive days 0.51-0.53 (7 days) and 0.61-0.64
+  (14 days), against 0.75-0.79 for two seeds on the same graph; 26-29% of grouped hosts change group every day, and
+  of the hosts in a group on every full-window day about 80% move 4 times or more. ARI with the fixed map: 0.15-0.23.
+- The 58-day server list does not help: the server list from the window puts slightly more targets in a group (56%
+  against 52%) at about the same lift.
+
+Added after seeing the results (19/12): **the red team's timing against the windows.** A W-day map of day d is the
+map of all earlier days as long as d <= W + 1, and 587 of the 715 events (82%) fall on days 9-15. So the past-14-day
+map is the map of all earlier days for 89% of the events, the 7- and 14-day maps are the same map up to day 8 (new
+check R5: 0 of 14 day maps differ), and on the red team the two window lengths differ only from day 9 on. Both are
+shorter than the history only from day 16 on, where 10 new targets have history from the start (47 the same day).
+The report now says so and splits the walk by event day (`eval_by_period.csv`). On days 9-15, where the evidence
+is, the lift with history from the start is 1.85 for the fixed map, 1.82 for 7 days and 1.87 for 14 days (here the
+map of all earlier days); the same day, 3.29, 3.30 and 3.76. No earlier number changed: the earlier CSVs and the map
+table are byte-identical to the first run.
+
+What this means:
+- The fixed map's look-ahead does not make V6's evidence look better: a map built from the past only gives the same
+  lift. What the fixed map adds is coverage (more targets in a group) and a map that stays the same while the analyst
+  works, which a daily map cannot give: a quarter of the hosts change group every day, more than the algorithm's own
+  noise. So V6 keeps the fixed map, and its caption now says why. (Reversed the same day, §18: the question is
+  what the analyst can know at the clock, not which map scores better.)
+- The red team cannot tell 7 days from 14: almost all its events come before day 16. Only the label-free drift tells
+  them apart, and it favours 14 days (steadier from day to day).
+
+Change ledger
+- New `analysis/machine_groups_rolling.py`, which reuses b4's `build_graph`, `communities`, `label_hosts` and `ari`
+  unchanged: checks R1-R5; `curated/tv6/b4_rolling/host_group_by_day.parquet` (names hosts, data folder only);
+  `reports/tv6/machine_groups_rolling/` (counts only).
+- 19/12, after the results: `periods()`, check R5, the "When the red team acts" paragraph and the table by event day
+  in the report, `eval_by_period.csv`. Rerun with paths relative to the repo root (the first run's manifest held a
+  machine path).
+- `dashboard/views/host_groups.py`: one sentence on the past-days maps in "How this view is built".
+- Docs: the run line and its dependencies in `docs/tv6.md`; the table in `docs/tv6-data-dictionary.md`.
+- Not changed: b4's map, parameters and outputs; V6's data and logic; any other report.
+- Verified by running: the script on the real data (5/5 PASS; the earlier CSVs and `host_group_by_day.parquet`
+  byte-identical to the first run); 296 tests OK.
+
+## 18. V6 on the daily map from the past 14 days (19/12)
+
+Decided by the user after §17: a map built from all 58 days shows the analyst groups shaped by logons that have not
+happened yet at the clock. That is a leak whatever the scores say: the question is whether V6 reads the data as the
+analyst would have it, not which map scores better. So V6 now reads the daily maps of §17.
+
+What V6 reads:
+- **At the clock on day d, the `past 14 d, window servers` map of day d:** built at 00:00 of day d from days
+  max(1, d-14) to d-1, its server list included, so it uses nothing from day d on. Day 1 has no map: every host is
+  ungrouped. A host with no logon in those 14 days is not on the map, so it is ungrouped too.
+- **Why 14 days:** the red team cannot tell 7 from 14 (§17); 14 is steadier from one day to the next (next-day ARI
+  0.61 against 0.51), and for most red team events it is the map of all earlier days.
+- **What follows from the map:** group sizes ("Hosts in group", the cumulative hosts to isolate) are that day's.
+  The caption under the time choice names the map ("day 9's map, built from days 1-8"), and "How this view is built"
+  says that the map changes every day, so a group's name holds for one day only. The red team expander quotes the
+  same-day evaluation of these maps by groups touched (1: 50% against 1% at random; 2-3: 47% against 6%; 4-10: 69%
+  against 11%; > 10: 67% against 30%) in place of the days 31-58 map's. The numbers come from the new
+  `b4_rolling_summary.json`, written by the rolling script next to its maps.
+
+What changes for the analyst (real data, 6 h after each alert is raised): C17693 on day 4 08:00, 5 of the 17
+reached hosts in 5 groups, 318 hosts to isolate (fixed map: 7 of 17, 684 hosts); account U1723@DOM1 at the same
+time, 3 of 22 in 3 groups, 214 hosts (fixed: 4 of 22 in 2 groups, 296); C17693 on day 9 10:00, 41 of 82 in 21
+groups, 1,222 hosts (fixed: 57 of 82 in 18 groups, 2,917). Fewer reached hosts fall in a group, and the groups to
+isolate are smaller.
+
+Change ledger
+- `dashboard/group_data.py`: `MAP_DAYS` (14) and `MAP`. `REQUIRED` now lists `curated/tv6/b4_rolling/`
+  (`host_group_by_day.parquet`, `b4_rolling_summary.json`) in place of b4's three files. New `GroupStore.maps` and
+  `windows`, `map_on(day)` and `day_of()`; `group_summary(day)` is now a method (it was a frame). `spread()` uses the
+  map of the clock's day and sets `Spread.map_day` and `map_window`, and `evidence()` defaults to `MAP`.
+- `dashboard/views/host_groups.py`: `map_note()` in the caption; group sizes from that day's map; the machine-group
+  line in "How this view is built"; the evidence text and its caption; the missing-inputs message; the docstring.
+- `analysis/machine_groups_rolling.py`: writes `b4_rolling_summary.json` (counts only, after the labels, as
+  `b4_summary.json` is), and the docstring and report say which maps V6 reads. Rerun: every number and the map table
+  are identical.
+- `analysis/machine_groups.py`: comments only (V6 no longer reads its map; the map fixes the method and the
+  parameters). Not rerun: nothing it writes changes.
+- Tests: `tests/test_group_data.py` now writes daily maps (two days with different maps, plus another map V6 must
+  not read) and the rolling summary. Two new tests: the map of the clock's day is used, and a day without a map
+  leaves every host ungrouped. The page test checks the map note, and `tests/test_host_groups_soc.py` uses
+  `store.group_table`.
+- Docs: `docs/tv6.md`, `docs/tv6-data-dictionary.md`, and a pointer at the end of §17.
+- Not changed: the spread tree, the new-process flag, the SOC parts, b4's outputs, the maps themselves (same
+  sha256), and every number in `reports/tv6/`.
+- Verified by running: 298 tests OK; V6 on the real data (`GroupStore`, and the page in Streamlit's AppTest on days 2
+  and 9, no exception); on every map the group sizes equal the hosts listed (0 differ).
+- For the app: V6 now needs `curated/tv6/b4_rolling/` in its data folder. Build it with
+  `analysis/machine_groups_rolling.py` (~4 min, after `analysis/machine_groups.py`); until then V6 names what is
+  missing.
+
+## 19. V6 on V5's start and SOC line; busy hosts last in the process tab (20/12)
+
+Asked by the leader after the merge of #11, so that V3, V5 and V6 look alike in the slides' screenshots. Main
+(`ff2b4b1`) has V5's start as `choose_start(root, key)` (`dashboard/views/spread_graph.py`) and its SOC line as
+`spread_data.soc_words`.
+
+What changes in V6:
+- **The start, when no alert from the queue is followed:** `choose_start(LANL_OUT, "v6")` replaces the "Host or
+  account" box and the "Alert day" / "Alert hour" boxes. The analyst picks a red team example (evaluation) or any
+  host or account seen in a logon up to the clock. They see it live from day 1, or as it stood at one of the replay's
+  alerts on it. Live has no alert (`t_alert` None): the tree starts at the first second of the data and
+  follows the clock, as in V5. `GroupStore.spread` and `render_spread` take `t_alert` None for it, through the new
+  `group_data.tree_start()`. The caption says "Spread from day 1 00:00 (the first second of the data)". The Show
+  choice sits in V5's row, once: when the start fixes it, V6 draws no second one.
+- **The SOC line:** `soc_status` now returns `soc_words(run, now, hosts, accounts, sp.t0, noun="spread")` in
+  `soc_line`. It names the cut-offs of the spread's hosts and accounts since the spread's start: those in force with
+  their end time, then the lifted ones with their start and end times. It replaces "The spread leaves out the logons
+  its cut-offs blocked". "How this view is built" still says that the spread leaves out the logons the cut-offs
+  blocked. Before, the line named only what was cut off at the clock.
+
+What changes in the process tab (the leader left this one to us). Opened for an account, the tab ranked the
+account's hosts by its logons followed by a new process. On a shared server, almost every logon is followed by
+some new process, so the servers came first. U748@DOM1 over days 1 to 4 opened on C528 (424,499 logons from all
+accounts in 3.5 days, ~842 per 10 min). Just below, the tab then said that a new process there cannot be tied to one
+logon. Now a host with more than `BUSY_LOGONS` = 20 remote logons per 10 min on average in the period, from all
+accounts, comes last.
+- **Why 20:** it is the number the tab already used for "cannot be tied to one logon": a logon every 30 s. It comes
+  from that reasoning, not from the labels. On the data it falls in a wide gap: U748@DOM1's 10 shared servers take
+  370-960 per 10 min, its other hosts 0-4.
+- **Where:** `ProcessStore.user_destinations` returns `logons_per_10min` and `busy` and sorts busy hosts last. So a
+  V3 alert on an account (`resolve_context`) also opens a host that is not busy first. The caption names how many
+  hosts went last and why.
+- Result: U748@DOM1, days 1 to 4 at day 4 12:00, now opens on C721 (146 logons into it from all accounts), with the
+  10 servers at the end of the list of 64 hosts.
+
+Change ledger
+- `dashboard/group_data.py`: `tree_start()`; `GroupStore.spread` takes `t_alert` None; docstrings.
+- `dashboard/views/host_groups.py`: `render()` uses `choose_start`; `render_spread` takes `t_alert` None, `controls`
+  and `show`; `_spread` uses `tree_start`; `soc_status` uses `soc_words`; `flagged()` also words a step; the "How this
+  view is built" bullets and the docstring.
+- `dashboard/page_text.py`: `held_until` removed (V6 was its only user); `soc_line`'s docstring.
+- `dashboard/process_data.py`: `BUSY_LOGONS`; `user_destinations` counts every account's logons into each host
+  and ranks busy hosts last; `resolve_context`'s docstring.
+- `dashboard/views/process_tab.py`: the busy-host note uses `BUSY_LOGONS`; the captions and the host picker's help
+  say that busy hosts come last.
+- Tests: `tests/test_host_groups_soc.py`: the SOC line test follows the new words (in force, lifted since the
+  start, lifted before it, outside the spread, nothing yet). There are two new page tests: V5's start live from
+  day 1, and at an alert when the replay has none. `tests/test_group_data.py`: the tree without an alert starts on
+  day 1. `tests/test_process_data.py`: a busy host comes last, also for a V3 account alert, and is back on top over a
+  longer period where it is not busy.
+- Not changed: the tree, the groups, the new-process flags, every table in `curated/tv6/` and every number in
+  `reports/tv6/`.
+- Verified by running: 311 tests, 1 failure. The failure is
+  `test_spread_graph_soc...test_live_shows_everything_since_day_1_less_what_the_soc_blocked`, already failing on
+  main `ff2b4b1` before these changes: V5's test meets the SOC host queue of #12. Real data in Streamlit's AppTest,
+  no exception. C17693 live at day 9 12:00 reaches 78 hosts in 21 groups (1.2 s); at its alert raised day 9 10:00, 14
+  hosts; the red team example works. With the automatic team at day 9 12:00, the line reads "nothing in this spread is
+  cut off now; earlier, C17693 isolated from day 4 10:00 to day 5 10:00, U620@DOM1 reset from day 7 12:00 to day 7
+  13:00, ... and 3 more". The process tab for U748@DOM1 is as above.
+
+## 20. The process tab on the demo path: order, zoom, speed (20/12)
+
+The leader raised three points after #14, since V4 is on the C17693 demo path.
+
+1. **Order:** the timeline listed its rows by time. A host's first days of process data are all warm-up, so the
+   gray rows from day 1 filled the first screen, cut in half at the left edge. Now the rare new processes (category
+   local) come first, then the widespread and warm-up ones, each group by time. Over the whole period the marks are
+   no longer clipped at the axis ends (`cliponaxis` off: every mark lies in the period, so none is drawn outside it).
+   The axis still stops at the clock.
+2. **Zoom:** `focus_range` started at the first new process of any kind, warm-up included, so the zoom covered
+   nearly the whole period. The function then returned None and "Around the new processes" never showed. Now it zooms
+   on the rare ones only, and the choice is renamed "Around the rare new processes". In the zoom, only the processes
+   that started in it get a row. The others are all widespread or warm-up, since the zoom holds every rare one; the
+   note counts them ("100 more widespread or warm-up processes are not drawn in this range; the table lists all").
+   The table is unchanged and still lists every process by time.
+3. **Speed:** with the automatic SOC team, each "+1 h" took ~4.9 s on V4 for U748@DOM1 at day 9, with the
+   "Process activity" expander closed or open (measured in the app with headless Chrome). Two causes:
+   - The SOC filter (`_kept`) put `soc_state.blocked_sql` on every logon. That is four `EXISTS` tests with time
+     ranges joined by `OR`, so DuckDB tests each logon against every cut-off. Since #14, `user_destinations` also
+     counts every account's logons into the account's hosts, and on the shared servers that is hundreds of
+     thousands of logons: 3.4-3.8 s per call.
+     Now `_kept` runs `blocked_sql` once, on the few logons it can mark: those by a reset account, from or to an
+     isolated host, or in the second of an eradicated logon. These are found by equality. It keeps the blocked ones
+     in a table of the cursor's own (`soc_blocked`), and the condition looks a logon up there. The definition of
+     "blocked" is still the leader's `blocked_sql`, run unchanged.
+   - Streamlit runs an expander's contents even when it is closed. V4's call (`dashboard/views/entity_profile.py`,
+     the line the leader wired in #8) is now a lazy expander: `st.expander(..., on_change="rerun")` and its `.open`
+     (Streamlit 1.68). The tab runs only while it is open. It still closes when V4 has no entity in a run (after a
+     change of profile type), as before.
+
+Measured on the real data:
+
+| | before | after |
+|---|---|---|
+| `user_destinations`, automatic team, 5 accounts | 3.38-3.80 s | 0.10-0.28 s |
+| `host_activity`, 5 hosts (C528 the busiest) | 0.06-0.67 s | 0.09-0.34 s |
+| V4 "+1 h", U748@DOM1, day 9, expander closed | 4.85-4.99 s | 0.45-0.65 s |
+| V4 "+1 h", same, expander open | 4.81-5.00 s | 0.67-0.75 s |
+
+Every result is identical to the old filter's: `user_destinations` for U748@DOM1, U8946@DOM1, U620@DOM1 and
+U1723@DOM1, and `host_activity` for C17693, C528, C721, C2519 and C1065, all with the automatic team's run (9 actions,
+664 eradicated logons). Note for the demo: C17693 itself has no process data in days 1-9 ("unknown, not quiet").
+The tab shows something on the hosts the spread reached, such as C9945.
+
+Change ledger
+- `dashboard/process_data.py`: `_kept(cur, run, alias, d_lo, d_hi)` as above; `host_activity` and
+  `user_destinations` pass their days.
+- `dashboard/views/process_tab.py`: `build_figure` changes the row order, sets `cliponaxis` and keeps only the rows
+  in the zoom; `focus_range` uses the rare rows only; `AROUND` becomes "Around the rare new processes"; the notes
+  under the chart.
+- `dashboard/views/entity_profile.py` (V4, not TV6's file): the "Process activity" expander is lazy. That one call
+  site only.
+- Tests: `tests/test_process_tab.py`: rare rows come first even when warm-up comes first in time; marks are not
+  clipped over the whole period and are clipped in a zoom; a zoom keeps only its rows; the zoom covers the rare ones,
+  a late widespread one leaves it as it was, a late rare one stops it, and nothing rare gives no zoom.
+  `tests/test_process_tab_soc.py`: on every fixture logon, `_kept` agrees with `blocked_sql` (a reset, a host
+  isolated as source and as target, an eradicated logon: 5 of 6 blocked).
+- Not changed: every table in `curated/tv6/`, every number in `reports/tv6/`, `soc_state.py`.
+- Verified by running: 313 tests OK. On the real data, the comparison and timings above, and the app in headless
+  Chrome (U748@DOM1 in the zoom and over the whole period, C17693), no exception.
+
+## 21. The process tab: an account new here (20/12)
+
+The leader asked for a second signal in the process tab, for the demo at day 4 09:00: a human account
+(`acct_kind = 'user'`) runs its first program on a host within 10 min after that same account logged on remotely to the
+host. The tab showed only processes new to a host. This signal shows the step right after an attacker gets in: an
+account starts using a host it had not used before. Rules from the leader: use only data up to the clock and leave out
+the logons the SOC blocked, as the rest of the tab does; keep `WARMUP_DAYS = 3` with no new parameter and show warm-up
+ones in gray; precompute a small table of times only (no counts) and read the rows with `first_time <= now`.
+
+**Table.** `curated/tv6/account_first_run.parquet` (`pipeline/run_account_first_run.py`,
+`pipeline/curated/proc_03_account_first_run.sql`): one row per (host, human account), `comp, user, first_time`,
+34,786 rows, 249 KB, built from `clean/proc` in about 2 s. The tab ties each first run to the account's own logon at
+the clock, so nothing that depends on the clock or the SOC replay is stored. Checks F1-F5 PASS (a recount, no
+duplicates, a Start at each first time and none before it, human accounts only). The leader's counts come out the
+same (F6, F7): 34,786 first runs, 465 of them within 600 s after the account's own remote logon into the host (8.0 a
+day over the network). Of those 465, 100 fall in the host's warm-up (F8). F10 reads the labels only after the table is
+written: 9 of the 465 follow a red team logon of the same account into the host, 2 of them in warm-up.
+
+**In the tab** (`ProcessStore.account_firsts`, the same query for a host and for an account):
+- The timeline has a lane "Account new here ▸" under "Last logon before ▸". Each account is a diamond with its name
+  next to it, and the logon it followed is in the logon lane ("Followed by: first program of U… here"). After the
+  host's warm-up the diamond is teal (`#0d9488`), a hue the tab did not use yet. It passes the dataviz skill's palette
+  check next to the blue and amber already on the chart, also for colour-blind readers. The team's `style.TEAL` fails
+  the check's chroma floor (it reads as gray). In the warm-up the diamond is open and gray, like the warm-up processes.
+- Title: an account new here after warm-up is named, "U34@DOM1 ran its first program on C1183 within 4 min after it
+  logged on from C606 (day 4 09:04)". It comes first unless a logon was followed by rare new processes. When it
+  followed the same logon as the title's processes, the title adds "and U8946@DOM1 had never run a program on C9945
+  before". Accounts in warm-up stay out of the title, as warm-up processes do. The subtitle gives the keys with counts.
+- The zoom ("Around the rare new processes and accounts") also covers accounts new here after warm-up.
+- A tab "Table: accounts new here" appears when there is one. Opened for an account (V4 user profile, V3 user alert),
+  the caption names the hosts the account was new to, the latest first.
+- Without the table the tab still works and says how to build it.
+
+**Checked on the real data.**
+- All 465 signals come out the same as a direct computation: once without the replay, and once with the automatic
+  team, where the logons are marked by `soc_state.blocked_sql` itself.
+- With the automatic team, 7 of the 465 drop out: their logons were blocked. All 7 are red team logons from C17693 on
+  days 9-16 (C9945 and C10577 by U8946@DOM1, C2091, C2519 twice, C636, C685).
+- Cost: 0.01-0.04 s per host or account, 0.04-0.07 s with the automatic team, and C528 is still 0.3 s.
+- The demo at day 4 09:00: the V3 alert on U1723@DOM1 (hour 8, from C148, top destination C17600). U1723@DOM1 ran its
+  first programs on C17600 at 08:30:20, 92 s after it logged on from C148 (a host the red team reached on day 3). On
+  day 4, C17600 is on its 3rd day of process data (host age 2), so the mark is gray. From V4's user profile the caption
+  reads "Account new here: U1723@DOM1 ran its first program on 11 hosts within 10 min after logging on to that host,
+  all in their first 3 days of process data (warm-up); the latest on C17600 (day 4 08:30)". The tab still opens on
+  C1003 first (the order of the account's hosts is unchanged); C17600 is in the host picker.
+- The first one after warm-up comes soon after: U34@DOM1 on C1183 at day 4 09:07, 3.5 min after its logon from C606;
+  it is not labelled red team.
+
+Change ledger
+- New: `pipeline/curated/proc_03_account_first_run.sql`, `pipeline/run_account_first_run.py`,
+  `reports/tv6/account_first_run/` (report.md, checks.json, manifest.json, by_day.csv: counts only, no host names).
+- `dashboard/process_data.py`: `OPTIONAL` (`account_first_run`), `ACCOUNT_LABELS`, `ACCOUNT_COLUMNS`,
+  `HostActivity.account_firsts` (None without the table), `ProcessStore.account_firsts` and `_account_firsts`
+  (reuses `_kept`, the same SOC filter as the rest of the tab).
+- `dashboard/views/process_tab.py`: the lane, the marks and the logons they followed in `build_figure`; `finding`;
+  `focus_range`; `AROUND` renamed; the accounts table; `account_note` in the captions for an account; the line in "How
+  to read this tab"; the note when the table is missing.
+- Tests: `tests/test_process_data.py` builds the table in the fixture with the pipeline's SQL. New tests: the inclusive
+  600 s window, the clock, a logon by another account or outside the window, two sources in one second, warm-up,
+  the missing table. `tests/test_process_tab_soc.py`: a blocked logon removes the account. `tests/test_process_tab.py`:
+  the lane and marks, the title in each case, the zoom, the caption for an account, the tab in V4 with and without
+  the table.
+- Docs: `docs/tv6.md` (run table, dependency, dashboard row), `docs/tv6-data-dictionary.md` (b2 section 6).
+- Not changed: every other table in `curated/tv6/`, every other number in `reports/tv6/`, `soc_state.py`, the
+  order of the account's hosts.
+- Verified by running: 323 tests OK. Real data in AppTest (C17600, C1183, C9945 with and without the automatic team,
+  C528, U1723@DOM1, U8946@DOM1), no exception, and screenshots in headless Chrome.

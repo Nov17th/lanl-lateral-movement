@@ -67,8 +67,9 @@ are joined for evaluation and are not inputs to these six curated tables.
 
 The first three tables were built and checked on TV2's laptop on 14 Dec 2026
 from checksum-verified HDFS exports. The Mac V9 recheck and tuning tables were
-added on 16–17 Dec; a four-row Windows summary and nine physical-cluster Spark
-runs from 17 Dec are also available.
+added on 16–17 Dec. A four-row Windows summary and 18 physical-cluster Spark
+runs are available. The three-configuration experiment was completed on
+18 Dec with 54 correct runs over six load levels.
 Paths are relative to `<LANL_CURATED>`; they
 remain outside Git and HDFS, alongside the existing TV3 curated tables.
 
@@ -81,7 +82,8 @@ remain outside Git and HDFS, alongside the existing TV3 curated tables.
 | tv2_scale_runs | `engine, copies, repeat` | 18 | `tv2/scale_results.parquet` | DuckDB on labelled, time-shifted load-test copies |
 | tv2_tuned_scale_runs | `duckdb_threads, copies, repeat` | 12 | `tv2/tuned_scale_results.parquet` | Mac DuckDB at 4 and 8 threads on 16×/32× load-test copies |
 | tv2_windows_scale_summary | `copies` | 4 | `tv2/windows_scale_summary.parquet` | Reported median, range and peak RSS for three Windows runs per selected load level |
-| tv2_spark_cluster_runs | `copies, repeat` | 9 | `tv2/spark_cluster_results.parquet` | Spark Standalone on Mac and Windows workers at 1×/16×/32×, with V1 hash and task-location checks |
+| tv2_spark_cluster_runs | `copies, repeat` | 18 | `tv2/spark_cluster_results.parquet` | Spark Standalone on Mac and Windows workers at 1×/2×/4×/8×/16×/32×, with V1 hash and task-location checks |
+| tv2_three_config_runs | `configuration, copies, repeat` | 54 | `tv2/three_config_results.parquet` | DuckDB on one Mac, Spark on one Mac worker, and Spark on Mac and Windows workers at six matched load levels |
 
 The [TV2 B5/B6 report](../reports/tv2/b5-b6.md) records actual results and limits.
 The [V9 capacity recheck](../reports/tv2/v9-capacity-recheck.md) separates real
