@@ -13,6 +13,8 @@ METRICS = {"Successful human logons": ("auth_logons", "Logons per hour"),
            "Flow count": ("flow_count", "Flows per hour"),
            "Total flow bytes": ("flow_bytes", "Flow bytes per hour")}
 
+REVIEW_START_DAY = 15
+
 FLOW_PERIODS = {
     "Higher coverage · days 1–15": (1, 15, "full_days_1_15"),
     "Partial coverage · days 16–23": (16, 23, "partial_days_16_23"),
@@ -48,10 +50,16 @@ def above_reference(data, metric):
 
 def review_hours(data, metric, limit=5):
     """Rank the largest upper-bound exceedances, keeping one hour per day."""
-    rows = data.loc[above_reference(data, metric)].copy()
+    rows = elevated_hours(data, metric).copy()
     rows["gap"] = rows[metric] - rows[metric + "_upper"]
     rows["direction"] = "Above"
     return rows.sort_values(["gap", "hour_bin"], ascending=[False, True]).drop_duplicates("day").head(limit)
+
+
+def elevated_hours(data, metric):
+    """Select upper-bound exceedances after the two-week review warm-up."""
+    eligible = data.hour_bin >= (REVIEW_START_DAY - 1) * 24
+    return data.loc[above_reference(data, metric) & eligible]
 
 
 def timeline(data, metric, label, highlights=None):
@@ -69,7 +77,7 @@ def timeline(data, metric, label, highlights=None):
     figure.add_trace(go.Scatter(x=x, y=data[metric + "_median"], mode="lines", line={"color": "#0f766e", "dash": "dash", "width": 2}, name="Past median"))
     figure.add_trace(go.Scatter(x=x, y=data[metric], mode="lines", line={"color": "#2563eb", "width": 2.5}, name="Observed",
                                customdata=data[["day", "hour"]], hovertemplate="Day %{customdata[0]}, relative hour %{customdata[1]}<br>%{y:,.0f}<extra></extra>"))
-    elevated = data.loc[above_reference(data, metric)]
+    elevated = elevated_hours(data, metric)
     if not elevated.empty:
         details = elevated[["day", "hour"]].assign(history=history_status(elevated, metric))
         figure.add_trace(go.Scatter(
@@ -155,7 +163,11 @@ def render():
     st.caption(f"Showing completed hours in days {days[0]}–{days[1]}. "
                "The shared clock controls the latest visible hour.")
     st.caption("Blue: observed · dashed green: past median · pale green: past variation. "
-               "Small dots mark every hour above the upper bound. Large rings mark the hours in the table.")
+               "From day 15, small dots mark hours above the upper bound. Large rings mark the hours in the table.")
+    review_started = selected.hour_bin.ge((REVIEW_START_DAY - 1) * 24).any()
+    if not review_started:
+        st.info("Warm-up · Activity is being observed during the first two weeks. "
+                "Review markers and the Top 5 table begin with completed hours on day 15.")
     st.caption("Reference · Same relative hour and position in the 7-day cycle across up to four previous weeks.")
     if selected[metric + "_upper"].isna().all():
         st.info("Collecting weekly history · Comparisons begin once a matching hour from a previous week "
@@ -167,7 +179,8 @@ def render():
     candidates = review_hours(selected, metric)
     live_chart(timeline(selected, metric, label, candidates), key="v1_timeline")
     if candidates.empty:
-        st.info("No hour with an available reference exceeds the upper bound in this selection.")
+        if review_started:
+            st.info("No eligible hour from day 15 onward exceeds the upper bound in this selection.")
     else:
         st.markdown("**Top 5 elevated hours for review** · Ranked by amount above the upper bound, "
                     "with at most one hour per day.")
@@ -221,5 +234,6 @@ def render():
                  "across up to four previous weeks with matching collection coverage. "
                  "Its half-width is the larger of 3 × 1.4826 × MAD and 30% of the median. "
                  "The lower bound is clipped at zero. The first comparison is available from day 8. "
+                 "Review markers and the Top 5 table begin on day 15 after a two-week warm-up. "
                  "Limited history marks comparisons with 1–2 previous matching weeks.")
         st.write("Flow coverage labels compare recorded daily counts with those from days 1–15.")

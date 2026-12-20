@@ -103,19 +103,36 @@ class RhythmChecks(unittest.TestCase):
 
     def test_review_hours_excludes_missing_ranges_and_shows_distinct_days(self):
         data = pd.DataFrame({
-            "hour_bin": [0, 1, 24, 48, 72], "day": [1, 1, 2, 3, 4], "hour": [0, 1, 0, 0, 0],
+            "hour_bin": [336, 337, 360, 384, 408], "day": [15, 15, 16, 17, 18], "hour": [0, 1, 0, 0, 0],
             "auth_logons": [15., 20., 2., 100., 18.],
             "auth_logons_lower": [5., 5., 5., np.nan, 5.],
             "auth_logons_upper": [10., 10., 10., np.nan, 10.],
             "auth_logons_median": [7.] * 5,
         })
         result = review_hours(data, "auth_logons")
-        self.assertEqual(result.hour_bin.tolist(), [1, 72])
+        self.assertEqual(result.hour_bin.tolist(), [337, 408])
         self.assertEqual(result.direction.tolist(), ["Above", "Above"])
         self.assertEqual(result.gap.tolist(), [10., 8.])
         traces = {trace.name: trace for trace in timeline(data, "auth_logons", "Logons").data}
         self.assertEqual(list(traces["Above upper bound"].y), [15., 20., 18.])
         self.assertEqual(list(traces["Top hours for review"].y), [20., 18.])
+
+    def test_review_waits_until_week_three_while_week_two_band_stays_visible(self):
+        data = pd.DataFrame({
+            "hour_bin": [168, 335, 336], "day": [8, 14, 15], "hour": [0, 23, 0],
+            "auth_logons": [1000., 900., 20.],
+            "auth_logons_median": [7.] * 3,
+            "auth_logons_lower": [5.] * 3, "auth_logons_upper": [10.] * 3,
+        })
+        self.assertTrue(above_reference(data, "auth_logons").all())
+        review = review_hours(data, "auth_logons")
+        self.assertEqual(review.hour_bin.tolist(), [336])
+        traces = {trace.name: trace for trace in timeline(data, "auth_logons", "Logons").data}
+        self.assertEqual(list(traces["Observed"].y), [1000., 900., 20.])
+        self.assertEqual(list(traces["Past median"].y), [7., 7., 7.])
+        self.assertEqual(list(traces["Above upper bound"].y), [20.])
+        self.assertEqual(list(traces["Top hours for review"].y), [20.])
+        self.assertTrue(review_hours(data[data.day <= 14], "auth_logons").empty)
 
 
 class WorkloadChecks(unittest.TestCase):

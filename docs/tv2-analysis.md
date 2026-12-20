@@ -100,7 +100,10 @@ the review table. Controls above the charts select a metric and start day, with 
 following the clock. Flow count and bytes retain separate collection periods
 for days 1–15 and 16–23.
 
-Small dots mark every completed hour above its reference upper bound. Large
+Review markers and rankings start on day 15 after a two-week warm-up.
+Observed values and available reference bands remain visible during the
+warm-up, with an explicit status message on the dashboard.
+From day 15, small dots mark every completed hour above its reference upper bound. Large
 rings identify the top five table entries, ranked by the amount above that
 bound and limited to one hour per day. These elevated periods guide a review
 of source hosts, destinations and logon paths. The hour-of-day profile takes medians over
