@@ -268,8 +268,9 @@ def render() -> None:
     if not clock.in_shell():
         st.header("V3 · Alert queue")
     now = clock.ensure()
-    st.caption(f"As of {clock.moment(now)} · alerts raised up to now · "
-               "threshold per day from the 7 previous days (no future data)")
+    if not clock.in_shell():   # in the dashboard the bar shows the moment
+        st.caption(f"As of {clock.moment(now)} · alerts raised up to now · "
+                   "threshold per day from the 7 previous days (no future data)")
 
     tv4_dir = _resolve_tv4_dir()
     if tv4_dir is None:
@@ -287,8 +288,8 @@ def render() -> None:
         st.session_state[BUDGET_KEY] = sr.budget_now(st.session_state, now)
         st.select_slider("Alert budget / day", list(sr.BUDGETS), key=BUDGET_KEY, on_change=_budget_changed,
                          help="Sets each day's threshold X_d: the (budget x n)-th highest daily score over the n "
-                              "previous days (see V7). A change applies to alerts raised after the clock; earlier "
-                              "ones keep the budget they were raised under, as in the SOC replay.")
+                              "previous days, so no future data (see V7). A change applies to alerts raised after "
+                              "the clock; earlier ones keep the budget they were raised under, as in the SOC replay.")
     with c4:
         search = st.text_input("Filter user or host ID", "", key="v3_search").strip().lower()
     show_rt = st.checkbox("Show red team ground-truth column (evaluation only — hidden in SOC operations)",

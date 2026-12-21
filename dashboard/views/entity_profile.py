@@ -14,7 +14,8 @@ def render() -> None:
     if not clock.in_shell():
         st.header("V4 · Entity profile")
     now = clock.ensure()
-    st.caption(f"As of {clock.moment(now)}; events after this time are excluded.")
+    if not clock.in_shell():   # in the dashboard the bar shows the moment
+        st.caption(f"As of {clock.moment(now)}; events after this time are excluded.")
     ctx = st.session_state.get("investigation_context")
     use_context = ctx is not None and st.toggle(
         "Start from the alert selected in the alert queue", value=True, key="v4_use_ctx")

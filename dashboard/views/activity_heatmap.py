@@ -62,7 +62,8 @@ def render() -> None:
     if not clock.in_shell():
         st.header("V2 · Hourly activity")
     now = clock.ensure()
-    st.caption(f"As of {clock.moment(now)}; events after this time are excluded.")
+    if not clock.in_shell():   # in the dashboard the bar shows the moment
+        st.caption(f"As of {clock.moment(now)}; events after this time are excluded.")
     if now <= 0:
         st.info("No events are known at the start of day 1.")
         return

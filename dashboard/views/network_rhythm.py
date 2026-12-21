@@ -129,7 +129,8 @@ def render():
     except FileNotFoundError:
         st.info("The V1 aggregate data package is missing. Prepare the data before opening this view.")
         return
-    st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
+    if not clock.in_shell():   # in the dashboard the bar shows the moment
+        st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
     controls = st.container(horizontal=True, gap="medium", key="v1_controls")
     choice = controls.selectbox("Metric", list(METRICS), key="v1_metric", width=280)
     metric, label = METRICS[choice]

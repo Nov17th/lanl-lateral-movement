@@ -41,6 +41,13 @@ def day_hour(t):
     return day, (t - (day - 1) * DAY) // HOUR
 
 
+def wall(t):
+    """(day, hour) as a wall clock reads the clock: the end of day N shows as day N+1 00:00 (the same moment), except
+    the end of the data, which stays day 58 24:00."""
+    day, hour = day_hour(t)
+    return (day + 1, 0) if hour == 24 and day < LAST_DAY else (day, hour)
+
+
 def set_to(t):
     """Move the clock to the first whole hour at or after t. The clock's value is kept apart from its widgets, so it
     can change while they are on the page (the running clock moves it between two runs of the page)."""
@@ -111,11 +118,11 @@ def header(owner="shell", compact=False, note="", extra=None):
     # Day N hour 0 and day N-1 hour 24 are the same moment: keep the one typed, so the inputs do not jump.
     day_key, hour_key = input_keys()
     shown = (st.session_state.get(day_key), st.session_state.get(hour_key))
-    start = shown if None not in shown and value(*shown) == now() else day_hour(now())
+    start = shown if None not in shown and value(*shown) == now() else wall(now())
     st.session_state.setdefault(PLAY_KEY, False)
     st.session_state.setdefault(SPEED_KEY, "1 h")
     playing = st.session_state[PLAY_KEY]
-    day, hour = day_hour(now())
+    day, hour = wall(now())
     if compact:
         with st.container(horizontal=True, vertical_alignment="center", gap="small", width="content"):
             st.container(key="bar_time", width="content").markdown(
@@ -139,9 +146,7 @@ def header(owner="shell", compact=False, note="", extra=None):
                         help="24 is the end of the day.")
         st.selectbox("Step", list(SPEEDS), key=SPEED_KEY,
                      help=f"Simulated time per step; one step every {TICK_S} s while playing.")
-        b1, b2 = st.columns(2)
-        b1.button("+1 h", on_click=_step, args=(HOUR,), disabled=playing)
-        b2.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)
+        st.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)   # the Hour box steps by one hour
         st.caption(f"Known: every logon up to {moment(now())}.")
         if extra is not None:
             st.divider()
