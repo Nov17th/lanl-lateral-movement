@@ -274,14 +274,27 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str,
     return None
 
 
-HANDOFF = (("V4", "Open profile"), ("V5", "Trace spread"), ("V6", "Explore groups"))
+HANDOFF = (("V2", "Check activity"), ("V4", "Open profile"), ("V5", "Trace spread"), ("V6", "Explore groups"))
+V2_KIND = {"user": "User", "host": "Destination host"}  # V2 counts a host's logons as their destination
+
+
+def _check_activity(entity_type: str, entity_id: str, time_seconds: int) -> None:
+    """V2 on the alerted account or host alone. Start day is the day V4 and V5 start from, 24 h before the alert
+    hour, so the day before the alert is in the current window and the days before it are the history."""
+    from dashboard.spread_data import start_of
+    st.session_state["v2_kind"] = V2_KIND[entity_type]
+    st.session_state[f"v2_entities_{entity_type}"] = [str(entity_id)]
+    st.session_state["v2_start_day"] = (start_of(time_seconds) - 1) // clock.DAY + 1
 
 
 def _open_investigation(entity_type: str, entity_id: str, time_seconds: int, target: str) -> None:
     """Follow the alert in another view: the view starts from it, and the dashboard opens it. A callback, so it runs
     before the menu is drawn again."""
     _set_context(entity_type, entity_id, time_seconds)
-    st.session_state[f"{target.lower()}_use_ctx"] = True
+    if target == "V2":
+        _check_activity(entity_type, entity_id, time_seconds)
+    else:
+        st.session_state[f"{target.lower()}_use_ctx"] = True
     if st.session_state.get(clock.SHELL_KEY):
         st.session_state["dashboard_view"] = target
 

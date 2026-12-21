@@ -64,6 +64,20 @@ class AlertHandoffTests(unittest.TestCase):
                 else:
                     self.assertEqual(self.groups.call_args.args[2:5], ("user", "U_TEST", 86401))
 
+    def test_check_activity_opens_v2_on_the_alerted_entity_from_the_day_before(self):
+        for kind, entity, v2_kind in (("user", "U_TEST", "User"), ("host", "C_TEST", "Destination host")):
+            with self.subTest(kind=kind):
+                self.selection[:] = [kind, entity, 3 * clock.DAY + 8 * clock.HOUR + 1]  # day 4 08:00
+                app = self.app()
+                app.session_state[clock.VALUE_KEY] = 3 * clock.DAY + 9 * clock.HOUR
+                app.run()
+                app.button(key="fixture_v2").click().run()
+                self.assertFalse(app.exception)
+                self.assertEqual(app.session_state["dashboard_view"], "V2")
+                self.assertEqual(app.session_state["v2_kind"], v2_kind)
+                self.assertEqual(app.session_state[f"v2_entities_{kind}"], [entity])
+                self.assertEqual(app.session_state["v2_start_day"], 3)  # 24 h before the alert hour
+
     def test_profile_changes_alert_and_hides_it_after_backward_clock_move(self):
         app = self.app()
         app.button(key="fixture_v4").click().run()
