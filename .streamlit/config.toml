@@ -8,3 +8,7 @@ font = "sans serif"
 
 [client]
 toolbarMode = "minimal"
+
+[global]
+# The shell gives each view's settings back when it is drawn again (dashboard/app.py), also to widgets with a default
+disableWidgetStateDuplicationWarning = true

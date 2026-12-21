@@ -58,24 +58,58 @@ TABS = {name.split(" · ")[0]: name for name in VIEWS}   # Overview, V1 ... V9
 SHORT = {"Overview": "", "V1": "Rhythm", "V2": "Activity", "V3": "Alerts", "V4": "Profile", "V5": "Spread",
          "V6": "Groups", "V7": "Budget", "V8": "Quality", "V9": "Scaling"}
 FIRST_VIEW = "Overview"   # the shift starts with where things stand: the network, the alerts, the cut-offs, the data
-# Each view's widget keys. Streamlit forgets a widget's value while it is off the page, so the shell copies the
-# values of the views not shown into plain session state, and a view opens again as it was left. Only plain values:
-# a table's or a chart's selection cannot be set from code on every Streamlit this runs on (V3 keeps its own).
+# Each view's widget keys. Streamlit drops a widget's value while it is off the page, and a value kept in session
+# state alone comes back to the script but not to the widget on screen, which then sends its default with the next
+# click. So the shell notes each view's settings at the end of every run and gives them back as the view is drawn
+# again: set before the widgets, the widgets show them. Only plain values, and no button, whose value Streamlit
+# refuses to set; a table's or a chart's selection is not plain (V3 keeps its own).
 KEY_PREFIXES = {"Overview": ("ov_",), "V1": ("v1_",), "V2": ("v2_",), "V3": ("v3_",), "V4": ("v4_", "v4proc_"),
                 "V5": ("v5_",), "V6": ("v6_",), "V7": ("v7_",), "V8": ("v8_",), "V9": ("v9_",)}
+KEPT_KEY, SHOWN_KEY = "shell_kept", "shell_shown"  # the settings noted per key, and the view of the last run
 PLAIN = (bool, int, float, str, type(None))
 
 
-def keep_other_views(shown: str) -> None:
-    """Keep the widget values of every view but the one shown (Streamlit's own advice for pages: give each key its
-    own value again)."""
-    prefixes = tuple(p for code, ps in KEY_PREFIXES.items() if code != shown for p in ps)
-    for key in list(st.session_state.keys()):
-        if not str(key).startswith(prefixes):
-            continue
-        value = st.session_state[key]
-        if isinstance(value, PLAIN) or (isinstance(value, (list, tuple)) and all(isinstance(v, PLAIN) for v in value)):
+def _plain(value) -> bool:
+    return isinstance(value, PLAIN) or (isinstance(value, (list, tuple)) and all(isinstance(v, PLAIN) for v in value))
+
+
+def _session():
+    """Streamlit's session state behind st.session_state: it says which keys are widgets of what kind, and which were
+    set by code in this run. Internal, so every use falls back to doing nothing if it changes."""
+    from streamlit.runtime.state import get_session_state
+    return get_session_state()
+
+
+def note_settings(shown: str) -> None:
+    """At the end of a run: the shown view's widget values, as the next visit should find them."""
+    kept = st.session_state.setdefault(KEPT_KEY, {})
+    st.session_state[SHOWN_KEY] = shown
+    try:
+        state = _session()._state
+        widgets = state._new_widget_state.widget_metadata
+        for key in list(st.session_state.keys()):
+            if not str(key).startswith(KEY_PREFIXES[shown]):
+                continue
+            meta = widgets.get(state._get_widget_id(key))  # None: a plain key, not a widget
+            if meta is not None and "trigger" not in meta.value_type and _plain(value := st.session_state[key]):
+                kept[key] = value
+    except Exception:
+        return
+
+
+def give_back_settings(shown: str) -> None:
+    """Before a view is drawn after another one: its settings as it was left, except those code set in this run (a
+    hand-off from another view, say)."""
+    if st.session_state.get(SHOWN_KEY) == shown:
+        return
+    try:
+        set_now = _session().is_new_state_value
+    except Exception:
+        return
+    for key, value in st.session_state.get(KEPT_KEY, {}).items():
+        if key.startswith(KEY_PREFIXES[shown]) and not set_now(key):
             st.session_state[key] = value
+
 
 INK, MUTED, LINE = "#172033", "#64748b", "#e2e8f0"
 BAR_PX, BAR2_PX, SIDE = 56, 100, "2.5rem"   # the bar's height on one and on two rows; the page's side padding
@@ -136,8 +170,9 @@ def main() -> None:
             # The SOC switch sits with the clock's settings; the bar names the mode after the moment.
             clock.header(compact=True, note=SOC_MODES[sr.mode(st.session_state)], extra=soc_mode_switch)
     shown = tab or FIRST_VIEW
-    keep_other_views(shown)
+    give_back_settings(shown)
     VIEWS[TABS[shown]]()
+    note_settings(shown)
 
 
 if __name__ == "__main__":
