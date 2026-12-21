@@ -21,6 +21,11 @@ from pathlib import Path
 import duckdb
 
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from pipeline.layer_manifest import DEFAULT_LINEAGE_DIR, print_manifest_summary, write_manifest  # noqa: E402
 
 
 def sql_path(path):
@@ -43,10 +48,21 @@ def main():
     ap.add_argument("--memory-limit", default="8GB", help="DuckDB memory limit; use 14GB on a 16 GB machine")
     ap.add_argument("--days", help="days to run, e.g. 1-5 or 1,7,10-12 (default: every day found)")
     ap.add_argument("--stats", help="write per-day row counts to this CSV file")
+    ap.add_argument("--manifest-only", action="store_true",
+                    help="write the clean manifest for existing data without rebuilding")
+    ap.add_argument("--lineage-dir", default=str(DEFAULT_LINEAGE_DIR),
+                    help="directory for counts-only manifest copy (default: reports/lineage)")
+    ap.add_argument("--no-lineage-copy", action="store_true", help="skip writing reports/lineage copy")
     args = ap.parse_args()
     if not args.out:
         sys.exit("Set LANL_OUT or pass --out")
     out = Path(args.out)
+    lineage_dir = None if args.no_lineage_copy else args.lineage_dir
+
+    if args.manifest_only:
+        manifest = write_manifest(out, "clean", lineage_dir=lineage_dir)
+        print_manifest_summary(manifest)
+        return
 
     available = sorted(int(m.group(1)) for p in (out / "auth").glob("day=*")
                        if (m := re.fullmatch(r"day=(\d+)", p.name)))
@@ -105,6 +121,10 @@ def main():
             w.writerow(header)
             w.writerows(rows)
         print(f"\nWrote stats to {args.stats}")
+
+    manifest = write_manifest(out, "clean", lineage_dir=lineage_dir)
+    print()
+    print_manifest_summary(manifest)
 
 
 if __name__ == "__main__":
