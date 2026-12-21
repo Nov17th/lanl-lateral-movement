@@ -23,15 +23,34 @@ class ClockTests(unittest.TestCase):
         for t in range(0, 4 * DAY, 997):  # round trip: the value of (day, hour) is t rounded up to the hour
             self.assertEqual(clock.value(*clock.day_hour(t)), -(-t // H) * H)
 
+    def test_wall_shows_the_end_of_a_day_as_the_next_midnight(self):
+        self.assertEqual(clock.wall(2 * DAY), (3, 0))
+        self.assertEqual(clock.wall(DAY + 5 * H), (2, 5))
+        self.assertEqual(clock.wall(clock.LAST_DAY * DAY), (clock.LAST_DAY, 24))  # no day after the data
+        for t in (0, DAY, 3 * DAY + 9 * H, clock.LAST_DAY * DAY):
+            self.assertEqual(clock.value(*clock.wall(t)), clock.value(*clock.day_hour(t)))
+
     def test_inputs_without_state_leave_the_clock_alone(self):
         """After Clear caches (which clears session state) the inputs' callback runs before they exist again."""
         with mock.patch.object(clock.st, "session_state", {}):
             clock._from_inputs()  # nothing to read: no error, nothing set
             self.assertEqual(clock.st.session_state, {})
-        state = {clock.DAY_KEY: 3, clock.HOUR_KEY: 6}
+        state = {}
         with mock.patch.object(clock.st, "session_state", state):
+            state.update(zip(clock.input_keys(), (3, 6)))
             clock._from_inputs()
             self.assertEqual(clock.moment(state[clock.VALUE_KEY]), "day 3 06:00")
+
+    def test_old_input_values_do_not_move_the_clock_back(self):
+        """A closed popover sends back the values it last showed; after a move by code they belong to old keys."""
+        state = {}
+        with mock.patch.object(clock.st, "session_state", state):
+            shown = clock.input_keys()
+            state.update(zip(shown, (1, 0)))
+            clock.set_to(3 * H)  # Play, a step or a view's button
+            self.assertNotEqual(clock.input_keys(), shown)
+            clock._from_inputs()  # the inputs under the new keys have no value yet: nothing to read
+            self.assertEqual(clock.moment(clock.now()), "day 1 03:00")
 
 
 if __name__ == "__main__":

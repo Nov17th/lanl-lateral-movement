@@ -88,7 +88,7 @@ def final_tree(con, seed):
 def missed_targets(con, seed, start, nodes, steps):
     """(number of targets labelled from seed since start, the ones the tree does not reach): for each, its steps, how
     many of them auth gives to another host, that host and whether the tree reaches it."""
-    _, targets = sd.red_team_targets(con, "host", seed, start, END)
+    _, targets = sd.red_team_targets(sd.red_team_steps(con), "host", seed, start, END)
     reached = set(nodes["host"])
     own = steps[(steps["src_comp"] == seed) & (steps["time"] >= start)]
     rows = []

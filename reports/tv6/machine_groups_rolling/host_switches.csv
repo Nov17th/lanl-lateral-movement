@@ -1,0 +1,5 @@
+map,hosts,never,once,two_to_three,four_plus
+"past 7 d, window servers",1184,0.0422,0.0321,0.0946,0.8311
+"past 14 d, window servers",2677,0.1158,0.0157,0.0777,0.7908
+"past 7 d, 58-day servers",1065,0.0685,0.0235,0.1052,0.8028
+"past 14 d, 58-day servers",2579,0.1016,0.0349,0.0679,0.7957

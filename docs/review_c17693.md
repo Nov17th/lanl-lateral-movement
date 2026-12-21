@@ -1,6 +1,6 @@
 # Alert review: the 20 shared alerts and the unlabelled logons of C17693
 
-Step 6 of TV3. Method: [review_checklist.md](review_checklist.md). Counts only are in `reports/review/`
+Method: [review_checklist.md](review_checklist.md). Counts only are in `reports/review/`
 (`label_summary.csv`, `agreement.csv`, `c17693_scope.csv`), built by `pipeline/run_review.py` and recounted by
 `pipeline/check_review.py`. The files that name users and hosts stay in `<out>/tv3/` and are not committed.
 
@@ -49,10 +49,10 @@ read a sample (the evidence file has every number behind every answer).
 ## Where the labels go (checklist, "feed the labels back")
 
 - **(b) cleaning fixes (`pipeline/clean/`)**: none. No reviewed alert is built on a filtered row.
-- **(a) exclusion rules (TV4 b6)**:
+- **(a) exclusion rules (alert scoring)**:
   - `cold_start_account` already exists in TV4's `apply_exclusions.py`. It covers 10 of the 18 shared (a). On TV4's own table it
     covers 35 of 45 (a) and 1 of 5 (c); in the TV4 run it touches 19 red team user-days and keeps 26 of 27 above the threshold at
-    a budget of 20 (`apply_exclusions.py --apply-rules`, 17/12, branch `hung-dev` e14f2c8).
+    a budget of 20 (via `apply_exclusions.py --apply-rules`).
   - "Regular multi-host account" and "shared server" are **not** rules yet: both are computed over days 31-58 or 1-58, so they use
     the future and cannot run on day d. A causal version (only days before d) is needed, and given point 3 above its effect on red
     team recall must be measured before it is adopted.
@@ -71,8 +71,8 @@ read a sample (the evidence file has every number behind every answer).
 ## Run again
 
 ```
-python pipeline/run_review.py   --out <out> --memory-limit 14GB   # needs <out>/tv4/manual_review_top50.csv (TV4, branch hung-dev)
+python pipeline/run_review.py   --out <out> --memory-limit 14GB   # needs <out>/tv4/manual_review_top50.csv
 python pipeline/check_review.py --out <out>
 python -m unittest tests.test_review
-python analysis/apply_exclusions.py --out <out> --apply-rules --tv4-csv <out>/tv4/manual_review_top50_tv4.csv --tv3-csv <out>/tv3/review_shared20_tv3.csv   # TV4
+python analysis/apply_exclusions.py --out <out> --apply-rules --tv4-csv <out>/tv4/manual_review_top50_tv4.csv --tv3-csv <out>/tv3/review_shared20_tv3.csv
 ```

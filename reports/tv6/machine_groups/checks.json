@@ -1,0 +1,62 @@
+[
+ {
+  "id": "K1",
+  "check": "the SQL gives the same weighted graph twice (no float-order noise)",
+  "status": "PASS",
+  "value": "15,078 hosts, 112,146 pairs",
+  "expect": "identical"
+ },
+ {
+  "id": "K2",
+  "check": "some resolution keeps every group <= 500 hosts with seed ARI >= 0.7",
+  "status": "PASS",
+  "value": [
+   3.0,
+   5.0,
+   8.0
+  ],
+  "expect": "at least one"
+ },
+ {
+  "id": "K3",
+  "check": "every host of dim_host has one row and one kind",
+  "status": "PASS",
+  "value": "15,574 hosts",
+  "expect": "15,574"
+ },
+ {
+  "id": "K4",
+  "check": "servers in the map = dim_host role 'server'",
+  "status": "PASS",
+  "value": 156,
+  "expect": 156
+ },
+ {
+  "id": "K5",
+  "check": "no server is inside a group",
+  "status": "PASS",
+  "value": "none",
+  "expect": "none"
+ },
+ {
+  "id": "K6",
+  "check": "group sizes add up",
+  "status": "PASS",
+  "value": 11497,
+  "expect": 11497
+ },
+ {
+  "id": "K7",
+  "check": "chosen resolution 3: largest group <= 500",
+  "status": "PASS",
+  "value": 472,
+  "expect": "<= 500"
+ },
+ {
+  "id": "K8",
+  "check": "hosts the graph has but dim_host lacks",
+  "status": "PASS",
+  "value": 0,
+  "expect": 0
+ }
+]

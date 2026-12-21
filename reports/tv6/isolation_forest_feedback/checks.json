@@ -1,0 +1,37 @@
+[
+ {
+  "id": "F1",
+  "check": "a refit with nothing left out gives b3's scores (every refitted day, list and seed)",
+  "status": "PASS",
+  "value": "17 days x 2 lists x 3 seeds, max abs diff 0.0e+00",
+  "expect": "0"
+ },
+ {
+  "id": "F2",
+  "check": "every confirmed user-hour is an input row",
+  "status": "PASS",
+  "value": "5: 11/11, 10: 13/13, 15: 13/13, 20: 14/14, 25: 13/13, 50: 13/13, 100: 13/13",
+  "expect": "all"
+ },
+ {
+  "id": "F3",
+  "check": "every row left out was confirmed by the fit and lies in its 7-day window",
+  "status": "PASS",
+  "value": 0,
+  "expect": 0
+ },
+ {
+  "id": "F4",
+  "check": "no label column among the forest's inputs",
+  "status": "PASS",
+  "value": "none",
+  "expect": "none"
+ },
+ {
+  "id": "F5",
+  "check": "b3's curves recomputed here equal eval_if_curves.parquet (V7's lines)",
+  "status": "PASS",
+  "value": "88 rows, max abs diff 0.0e+00",
+  "expect": "0"
+ }
+]

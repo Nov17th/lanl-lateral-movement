@@ -1,0 +1,95 @@
+[
+ {
+  "id": "F1",
+  "check": "rows = (host, account) pairs with a Start by a human account, recounted from clean proc",
+  "observed": 34786,
+  "expected": 34786,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "F2",
+  "check": "(host, account) pairs that appear twice",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "F3",
+  "check": "first runs with no Start of the account on the host at that second",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "F4",
+  "check": "Starts of a human account on a host before its first run there",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "F5",
+  "check": "accounts whose name is not a human account's (U...@...)",
+  "observed": 0,
+  "expected": 0,
+  "source": "",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "F6",
+  "check": "first runs by a human account on a host, 58 days",
+  "observed": 34786,
+  "expected": 34786,
+  "source": "team lead's count, 20/12",
+  "status": "PASS",
+  "note": ""
+ },
+ {
+  "id": "F7",
+  "check": "first runs within 600 s after the same account's remote logon into the host",
+  "observed": 465,
+  "expected": 465,
+  "source": "team lead's count, 20/12",
+  "status": "PASS",
+  "note": "8.0 a day over the network in 58 days; no SOC replay"
+ },
+ {
+  "id": "F8",
+  "check": "of F7, in the host's warm-up (first 3 days of its process data): gray in the tab",
+  "observed": 100,
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "after warm-up: 365, 6.3 a day"
+ },
+ {
+  "id": "F9",
+  "check": "of F7, hosts / accounts",
+  "observed": [
+   332,
+   217
+  ],
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": ""
+ },
+ {
+  "id": "F10",
+  "check": "of F7, within 600 s after a red team logon of the same account into the host",
+  "observed": 9,
+  "expected": null,
+  "source": "",
+  "status": "INFO",
+  "note": "labels read after the table is written, for this count only; 2 of them in warm-up"
+ }
+]

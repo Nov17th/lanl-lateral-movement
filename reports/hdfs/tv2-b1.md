@@ -23,7 +23,7 @@ Raw inventory and full read-back checksums were recorded on 2026-12-07.
 Raw counts, read-only permissions and HEALTHY status were checked again during
 the clean import. The previous raw report is [phase2.md](phase2.md).
 
-Clean source: [TV3 Drive folder](https://drive.google.com/drive/folders/1QiAQFovrH2l3LDBj3sR4fFJTpNN0sm7I).
+Clean source: TV3 Drive folder.
 The import pins Drive file IDs, sizes and source SHA-256 values in an external
 manifest, matched against the per-day CSV at repository commit
 `0abb0875c707d94e6563326122dd66668c282ad6`.

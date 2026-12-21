@@ -13,8 +13,8 @@ HUMAN_SUCCESS = """a.outcome = 'Success' AND NOT (
 
 
 def data_root() -> Path:
-    """Use LANL_OUT when set; otherwise use the local, ignored data directory."""
-    return Path(os.environ.get("LANL_OUT") or "data").expanduser().resolve()
+    """Use LANL_OUT when set; otherwise use this repository's data directory."""
+    return Path(os.environ.get("LANL_OUT") or Path(__file__).resolve().parents[1] / "data").expanduser().resolve()
 
 
 def available_days(root: Path) -> list[int]:
@@ -94,7 +94,7 @@ def profile(root: Path, entity_type: str, entity_id: str, start: int, end: int, 
                 SELECT src_user, dst_comp, min(first_time) AS first_time
                 FROM read_parquet(?) WHERE NOT is_local AND first_time <= ? GROUP BY src_user, dst_comp
             )
-            SELECT a.time AS time_seconds, a.src_user AS user_id,
+            SELECT a.time AS time_seconds, a.src_user AS user_id, a.auth_type,
                    a.src_comp AS source_host, a.dst_comp AS dest_host,
                    a.src_comp = a.dst_comp AS is_local,
                    CASE WHEN a.src_comp = a.dst_comp OR f.first_time IS NULL THEN NULL
@@ -107,3 +107,86 @@ def profile(root: Path, entity_type: str, entity_id: str, start: int, end: int, 
     return result.iloc[:limit].sort_values(
         ["time_seconds", "user_id", "source_host", "dest_host"], kind="stable"
     ).reset_index(drop=True), len(result) > limit
+
+
+def host_remote_context(root: Path, host: str, now: int) -> tuple[dict, pd.DataFrame, list[int]]:
+    """Observed remote directions and outbound accounts through now, independent of the timeline's start day.
+
+    Familiar sources use only complete days before the clock's current day. Missing days are returned so
+    callers can avoid presenting an incomplete historical mode as known.
+    """
+    end_day = (now - 1) // 86400 + 1 if now > 0 else 0
+    available = set(available_days(root))
+    missing = sorted(set(range(1, end_day + 1)) - available)
+    files = auth_files(root, 1, end_day)
+    empty = {"incoming": 0, "source_hosts": 0, "outgoing": 0, "destination_hosts": 0, "outbound_ntlm": 0}
+    columns = ["user_id", "first_outbound", "outbound_logons", "familiar_source", "prior_source_logons"]
+    if not files:
+        return empty, pd.DataFrame(columns=columns), missing
+
+    with duckdb.connect() as con:
+        counts = con.execute(f"""
+            WITH selected AS (SELECT ? AS host),
+            remote AS (
+                SELECT a.src_comp, a.dst_comp, a.auth_type, s.host
+                FROM read_parquet(?, hive_partitioning=true) a CROSS JOIN selected s
+                WHERE a.auth_orient = 'LogOn' AND {HUMAN_SUCCESS}
+                  AND a.time <= ? AND a.src_comp <> a.dst_comp
+                  AND (a.src_comp = s.host OR a.dst_comp = s.host)
+            )
+            SELECT count(*) FILTER (WHERE dst_comp = host) AS incoming,
+                   count(DISTINCT src_comp) FILTER (WHERE dst_comp = host) AS source_hosts,
+                   count(*) FILTER (WHERE src_comp = host) AS outgoing,
+                   count(DISTINCT dst_comp) FILTER (WHERE src_comp = host) AS destination_hosts,
+                   count(*) FILTER (WHERE src_comp = host AND auth_type = 'NTLM') AS outbound_ntlm
+            FROM remote
+        """, [host, files, now]).fetchone()
+        summary = dict(zip(empty, (int(value) for value in counts)))
+        accounts = con.execute(f"""
+            SELECT a.src_user AS user_id, min(a.time) AS first_outbound,
+                   count(*) AS outbound_logons
+            FROM read_parquet(?, hive_partitioning=true) a
+            WHERE a.auth_orient = 'LogOn' AND {HUMAN_SUCCESS}
+              AND a.time <= ? AND a.src_comp = ? AND a.src_comp <> a.dst_comp
+            GROUP BY a.src_user ORDER BY first_outbound, user_id
+        """, [files, now, host]).df()
+        if accounts.empty:
+            return summary, pd.DataFrame(columns=columns), missing
+
+        accounts["familiar_source"] = "No earlier remote logons"
+        accounts["prior_source_logons"] = pd.NA
+        prior_day = end_day - 1
+        missing_prior = any(day < end_day for day in missing)
+        if prior_day < 1:
+            accounts["familiar_source"] = "No earlier days"
+        elif missing_prior:
+            accounts["familiar_source"] = "Unknown: missing prior days"
+        else:
+            prior_files = auth_files(root, 1, prior_day)
+            con.register("outbound_accounts", accounts[["user_id"]])
+            familiar = con.execute(f"""
+                WITH sources AS (
+                    SELECT a.src_user AS user_id, a.src_comp AS source_host, count(*) AS n
+                    FROM read_parquet(?, hive_partitioning=true) a
+                    JOIN outbound_accounts u ON a.src_user = u.user_id
+                    WHERE a.auth_orient = 'LogOn' AND {HUMAN_SUCCESS}
+                      AND a.day < ? AND a.time <= ? AND a.src_comp <> a.dst_comp
+                    GROUP BY a.src_user, a.src_comp
+                ), ranked AS (
+                    SELECT *, rank() OVER (PARTITION BY user_id ORDER BY n DESC) AS place,
+                           count(*) OVER (PARTITION BY user_id) AS n_source_hosts
+                    FROM sources
+                )
+                SELECT user_id, string_agg(source_host, ', ' ORDER BY source_host) AS familiar_source,
+                       max(n) AS prior_source_logons, max(n_source_hosts) AS n_source_hosts
+                FROM ranked WHERE place = 1 GROUP BY user_id
+            """, [prior_files, end_day, now]).df()
+            if not familiar.empty:
+                only_here = familiar["familiar_source"].eq(host) & familiar["n_source_hosts"].eq(1)
+                familiar.loc[only_here, "familiar_source"] = host + " (only observed source)"
+                familiar = familiar.drop(columns="n_source_hosts")
+                accounts = accounts.drop(columns=["familiar_source", "prior_source_logons"]).merge(
+                    familiar, on="user_id", how="left"
+                )
+                accounts["familiar_source"] = accounts["familiar_source"].fillna("No earlier remote logons")
+        return summary, accounts[columns], missing

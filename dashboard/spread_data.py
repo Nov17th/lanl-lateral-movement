@@ -1,4 +1,5 @@
-"""Data and layout for V5, the spread graph. No Streamlit here, so the layout can be tested.
+"""Data and layout for V5, the spread graph, and the SOC line V6 shares. No Streamlit here, so the layout can be
+tested (soc_words imports the clock's moment() when called).
 
 The tree comes from analysis.spread.spread_tree over <LANL_OUT>/analysis/spread/remote_logon.parquet, which
 `python analysis/spread.py --out <out>` builds once.
@@ -11,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from analysis.spread import DAY, LOOK_BACK_H, WINDOW_H, build_tree, open_redteam, open_remote_logon, tree_events
+from dashboard import soc_state as soc
 
 LAST_DAY = 58        # the LANL data covers relative days 1 to 58
 WINDOW = WINDOW_H * 3600  # a reached host passes the spread on only this long after it is reached
@@ -46,16 +48,20 @@ def has_labels(con):
     return con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name = 'redteam'").fetchone()[0] > 0
 
 
-def red_team_targets(con, seed_type, seed, start, now):
-    """As known at `now`: (every destination the red team had logged on to, from any of its hosts; those it had
-    logged on to from this seed since `start`)."""
-    col = "src_comp" if seed_type == "host" else '"user"'
-    all_targets = {r[0] for r in con.execute("SELECT DISTINCT dst_comp FROM redteam WHERE time <= ?",
-                                             [int(now)]).fetchall()}
-    seed_targets = {r[0] for r in con.execute(
-        f"SELECT DISTINCT dst_comp FROM redteam WHERE {col} = ? AND time BETWEEN ? AND ?",
-        [seed, int(start), int(now)]).fetchall()}
-    return all_targets, seed_targets
+def red_team_steps(con, run=None):
+    """Every step of the red team's log; with a SOC replay's run, less those the run blocked: in its world they never
+    happened. Few (749 in LANL), so a view reads them once and cuts them at its clock with red_team_targets."""
+    steps = con.execute('SELECT time, "user" AS src_user, src_comp, dst_comp FROM redteam').df()
+    return steps if run is None else soc.drop_blocked(steps, run)
+
+
+def red_team_targets(steps, seed_type, seed, start, now):
+    """As known at `now`, from red_team_steps: (every destination the red team had logged on to, from any of its
+    hosts; those it had logged on to from this seed since `start`)."""
+    steps = steps[steps["time"] <= int(now)]
+    col = "src_comp" if seed_type == "host" else "src_user"
+    from_seed = steps[(steps[col] == seed) & (steps["time"] >= int(start))]
+    return set(steps["dst_comp"]), set(from_seed["dst_comp"])
 
 
 # How often the detector (V3) scores, in seconds: a real-time detector scores each hour as soon as it ends, so an alert
@@ -84,12 +90,63 @@ def events(con, seed_type, seed, start):
         cur.close()
 
 
+def without_blocked(evts, run):
+    """The logons of events() less those the SOC's cut-offs blocked (soc_state.drop_blocked), in the same order."""
+    if run is None or (run.actions.empty and run.eradicated.empty):
+        return evts
+    df = pd.DataFrame(evts, columns=[*soc.EVENT_KEY, "is_new", "from_seed"])
+    return list(soc.drop_blocked(df, run).itertuples(index=False, name=None))
+
+
 def tree_at(evts, seed_type, seed, start, now):
     """Nodes reached (hop >= 1) from the logons up to `now`, with the new-edge flag and the number of logons up to
     `now` of the logon group that reached each one."""
     nodes, edges = build_tree(evts, seed_type, seed, int(start), t_end=int(now))
     first = edges.loc[edges["in_tree"], ["dst_comp", "is_new", "n_logon"]].rename(columns={"dst_comp": "host"})
     return nodes[nodes["hop"] > 0].merge(first, on="host", how="left").reset_index(drop=True)
+
+
+LOCK = "🔒"  # before a name the SOC keeps cut off at the clock
+
+
+def soc_words(run, now, hosts, accounts, since, without=None, noun="tree", most=3):
+    """The SOC's line over a spread at `now`, for V5 (noun 'tree') and V6 ('spread'), as (cut-offs, count).
+
+    Cut-offs: those of the spread's hosts and accounts that held after `since`, where it starts, each name once with
+    its latest; those in force first, then the lifted ones, hosts before accounts and the latest first. Count: how
+    many hosts the spread would have reached without any cut-off (`without`). That is hindsight, as in the replay's
+    world the blocked logons never happened, so only an evaluation passes it; None leaves it out."""
+    from dashboard.clock import moment  # imports Streamlit: only when called
+
+    a = soc.actions_as_of(run, now)
+    if a.empty:
+        return "nothing cut off yet", ""
+    on = a[((a["kind"] == soc.ISOLATE_HOST) & a["target"].isin(hosts))
+           | ((a["kind"] == soc.RESET_ACCOUNT) & a["target"].isin(accounts))]
+    last = (on[on["end_at"] > since].sort_values(["start_at", "end_at"])
+            .drop_duplicates(["kind", "target"], keep="last"))
+    last = last.assign(is_account=last["kind"] == soc.RESET_ACCOUNT).sort_values(
+        ["is_account", "end_at", "target"], ascending=[True, False, True])
+    word = {soc.ISOLATE_HOST: "isolated", soc.RESET_ACCOUNT: "reset"}
+
+    def listed(rows, name):
+        names = [name(r) for r in rows.itertuples(index=False)]
+        return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+    held, lifted = last[last["state"] == soc.IN_FORCE], last[last["state"] == soc.LIFTED]
+    if held.empty and lifted.empty:
+        said = f"nothing in this {noun} has been cut off"
+    else:
+        parts = [f"{word[kind]} now " + listed(rows, lambda r: f"{LOCK} <b>{r.target}</b> until {moment(r.end_at)}")
+                 for kind, rows in held.groupby("kind", sort=False)]
+        said = "; ".join(parts) or f"nothing in this {noun} is cut off now"
+        if len(lifted):
+            said += "; earlier, " + listed(lifted, lambda r: f"<b>{r.target}</b> {word[r.kind]} from "
+                                                             f"{moment(r.start_at)} to {moment(r.end_at)}")
+    if without is None:
+        return said, ""
+    count = f"{without:,} host{'' if without == 1 else 's'}"
+    return said, f"Without the SOC's cut-offs, this {noun} would have reached {count} by now."
 
 
 def clock(seconds):
@@ -183,7 +240,14 @@ def layout(nodes, root_label, collapse_over=COLLAPSE_OVER):
     return shapes, members
 
 
-def check_order(nodes, now=None):
+def can_spread(nodes, now, isolated=None):
+    """Whether each host reached can still pass the spread on at `now`: reached less than WINDOW before, and not
+    isolated by the SOC until its window has closed. isolated: {host: when it is back}, for those isolated at `now`."""
+    back = nodes["host"].map(isolated or {}).fillna(0)
+    return (nodes["t_reached"] > int(now) - WINDOW) & (back < nodes["t_reached"] + WINDOW)
+
+
+def check_order(nodes, now=None, isolated=None):
     """The hosts in the order to check them, with a tier and a short reason:
     1  a host the spread went on from (a relay), the one with the most hosts reached through it first;
     2  a host reached from a relay, so two or more hops out, those of each relay together in the relays' order;
@@ -193,7 +257,7 @@ def check_order(nodes, now=None):
     reached together: so the tree reads top to bottom in the list's order (a relay further out, with Hops 3, is
     listed with the other relays, ahead of the hosts reached at its hop). With `now` (the nodes are the tree known
     then), a host reached less than WINDOW before it is `open`: it can still pass the spread on, so tiers 3 and 4
-    hold only for now."""
+    hold only for now. A host the SOC keeps isolated until its window has closed is not open (can_spread)."""
     deeper = nodes[nodes["hop"] > 1]
     children = deeper.groupby("src_comp")["host"].apply(list).to_dict()
     through = {}
@@ -208,7 +272,7 @@ def check_order(nodes, now=None):
         ["spread on to " + out["reached_through"].astype(str) + " host" + plural,
          "reached from " + out["src_comp"].astype(str), "first logon by this account here"],
         "account had logged on here before")
-    out["open"] = False if now is None else out["t_reached"] > int(now) - WINDOW
+    out["open"] = False if now is None else can_spread(out, now, isolated)
     relays = out[out["tier"] == 1].sort_values(["reached_through", "t_reached"], ascending=False)["host"]
     relay_rank = out["src_comp"].map({h: i for i, h in enumerate(relays)}).fillna(len(relays))
     rank = np.select([out["tier"] == 1, out["tier"] == 2], [-out["reached_through"], relay_rank], 0)

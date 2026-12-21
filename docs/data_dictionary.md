@@ -185,7 +185,7 @@ days a 0 only means none were seen in the thin log; Q5 uses days 1..23 (`full` a
 | `day`, `host` | INTEGER, VARCHAR | Key |
 | `flow_coverage` | VARCHAR | `full` (days 1..15) or `partial` (days 16..23); other days are not ranked |
 | `n_flows_out`, `fanout_smb_rpc` | BIGINT | As in `host_day`; never NULL here |
-| `rank_all` | DOUBLE | `percent_rank` of `fanout_smb_rpc` among all hosts of the day (hosts without flows count as 0). Same as `src_fanout_rank_pct` in the TV4 alerts |
+| `rank_all` | DOUBLE | `percent_rank` of `fanout_smb_rpc` among all hosts of the day (hosts without flows count as 0). Same as `src_fanout_rank_pct` in TV4's `alerts_user_day`; TV4's `alerts_user_hour` has the same rank cut at the end of each hour (equal at hour 23) |
 | `rank_active` | DOUBLE | The same among hosts with `n_flows_out > 0`; NULL for the other hosts |
 
 Explained in [q5_fanout.md](q5_fanout.md). It names hosts, so it stays in `<LANL_OUT>`; `reports/q5/group_summary.csv` holds counts only.

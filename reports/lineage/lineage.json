@@ -1,0 +1,769 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-21T02:49:34Z",
+  "layers": [
+    "raw",
+    "clean",
+    "curated",
+    "analysis",
+    "views"
+  ],
+  "status_counts": {
+    "UNKNOWN": 17,
+    "VERIFIED": 13
+  },
+  "nodes": [
+    {
+      "id": "raw.auth",
+      "label": "raw.auth",
+      "layer": "raw",
+      "owner": "TV1",
+      "rel_path": "auth/day=N",
+      "builder": "checks/lanl_check.py",
+      "status": "VERIFIED",
+      "status_reason": "all 3 read-only raw checks passed",
+      "rows": 1051430459,
+      "days": 58,
+      "checks_passed": 3,
+      "checks_total": 3,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "raw.flows",
+      "label": "raw.flows",
+      "layer": "raw",
+      "owner": "TV1",
+      "rel_path": "flows/day=N",
+      "builder": "checks/lanl_check.py",
+      "status": "VERIFIED",
+      "status_reason": "all 4 read-only raw checks passed",
+      "rows": 129977412,
+      "days": 29,
+      "checks_passed": 4,
+      "checks_total": 4,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "raw.dns",
+      "label": "raw.dns",
+      "layer": "raw",
+      "owner": "TV1",
+      "rel_path": "dns/day=N",
+      "builder": "checks/lanl_check.py",
+      "status": "VERIFIED",
+      "status_reason": "all 4 read-only raw checks passed",
+      "rows": 40821591,
+      "days": 56,
+      "checks_passed": 4,
+      "checks_total": 4,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "raw.proc",
+      "label": "raw.proc",
+      "layer": "raw",
+      "owner": "TV1",
+      "rel_path": "proc/day=N",
+      "builder": "checks/lanl_check.py",
+      "status": "VERIFIED",
+      "status_reason": "all 4 read-only raw checks passed",
+      "rows": 426045096,
+      "days": 58,
+      "checks_passed": 4,
+      "checks_total": 4,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "raw.redteam",
+      "label": "raw.redteam",
+      "layer": "raw",
+      "owner": "TV1",
+      "rel_path": "redteam/day=N",
+      "builder": "checks/lanl_check.py",
+      "status": "VERIFIED",
+      "status_reason": "all 4 read-only raw checks passed",
+      "rows": 749,
+      "days": 18,
+      "checks_passed": 4,
+      "checks_total": 4,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "clean.auth",
+      "label": "clean.auth",
+      "layer": "clean",
+      "owner": "TV3",
+      "rel_path": "clean/auth/day=N",
+      "builder": "pipeline/run_clean_auth.py",
+      "status": "VERIFIED",
+      "status_reason": "matches clean/_manifest.json and all clean checks passed",
+      "rows": 331860902,
+      "days": 58,
+      "checks_passed": 31,
+      "checks_total": 31,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "ac7fc979591e5ba868c62ff8965a184f03aeedb0673afeb2cd83054b6ab0b93a"
+    },
+    {
+      "id": "clean.proc",
+      "label": "clean.proc",
+      "layer": "clean",
+      "owner": "TV6",
+      "rel_path": "clean/proc/day=N",
+      "builder": "pipeline/run_clean_proc.py",
+      "status": "UNKNOWN",
+      "status_reason": "manifest has no clean/curated input fingerprint (local checks 24/24 passed)",
+      "rows": null,
+      "days": null,
+      "checks_passed": 24,
+      "checks_total": 24,
+      "finished_utc": "2026-12-18T06:51:04+00:00",
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "curated.flow_coverage",
+      "label": "flow_coverage",
+      "layer": "curated",
+      "owner": "TV3",
+      "rel_path": "curated/flow_coverage.parquet",
+      "builder": "pipeline/run_curated.py",
+      "status": "VERIFIED",
+      "status_reason": "verified against curated manifest and checks.json",
+      "rows": 58,
+      "days": null,
+      "checks_passed": 27,
+      "checks_total": 27,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+    },
+    {
+      "id": "curated.edge_day",
+      "label": "edge_day",
+      "layer": "curated",
+      "owner": "TV3",
+      "rel_path": "curated/edge_day/day=N",
+      "builder": "pipeline/run_curated.py",
+      "status": "VERIFIED",
+      "status_reason": "verified against curated manifest and checks.json",
+      "rows": 3779984,
+      "days": 58,
+      "checks_passed": 27,
+      "checks_total": 27,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+    },
+    {
+      "id": "curated.host_day",
+      "label": "host_day",
+      "layer": "curated",
+      "owner": "TV3",
+      "rel_path": "curated/host_day/day=N",
+      "builder": "pipeline/run_curated.py",
+      "status": "VERIFIED",
+      "status_reason": "verified against curated manifest and checks.json",
+      "rows": 482894,
+      "days": 58,
+      "checks_passed": 27,
+      "checks_total": 27,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+    },
+    {
+      "id": "curated.edge",
+      "label": "edge",
+      "layer": "curated",
+      "owner": "TV3",
+      "rel_path": "curated/edge.parquet",
+      "builder": "pipeline/run_curated.py",
+      "status": "VERIFIED",
+      "status_reason": "verified against curated manifest and checks.json",
+      "rows": 435282,
+      "days": null,
+      "checks_passed": 27,
+      "checks_total": 27,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+    },
+    {
+      "id": "curated.dim_user",
+      "label": "dim_user",
+      "layer": "curated",
+      "owner": "TV3",
+      "rel_path": "curated/dim_user.parquet",
+      "builder": "pipeline/run_curated.py",
+      "status": "VERIFIED",
+      "status_reason": "verified against curated manifest and checks.json",
+      "rows": 11442,
+      "days": null,
+      "checks_passed": 27,
+      "checks_total": 27,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+    },
+    {
+      "id": "curated.dim_host",
+      "label": "dim_host",
+      "layer": "curated",
+      "owner": "TV3",
+      "rel_path": "curated/dim_host.parquet",
+      "builder": "pipeline/run_curated.py",
+      "status": "VERIFIED",
+      "status_reason": "verified against curated manifest and checks.json",
+      "rows": 15574,
+      "days": null,
+      "checks_passed": 27,
+      "checks_total": 27,
+      "finished_utc": "2026-12-20T02:21:35Z",
+      "code_commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+      "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+    },
+    {
+      "id": "tv2.rhythm",
+      "label": "network_rhythm",
+      "layer": "analysis",
+      "owner": "TV2",
+      "rel_path": "curated/tv2/network_hourly.parquet",
+      "builder": "analysis/network_rhythm.py",
+      "status": "UNKNOWN",
+      "status_reason": "uses separate inputs.json without clean/auth manifest fingerprint",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv2.scaling",
+      "label": "scaling",
+      "layer": "analysis",
+      "owner": "TV2",
+      "rel_path": "curated/tv2/scaling_results.parquet",
+      "builder": "analysis/run_scaling.py",
+      "status": "UNKNOWN",
+      "status_reason": "uses separate inputs.json without clean/auth manifest fingerprint",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv1.spread",
+      "label": "spread",
+      "layer": "analysis",
+      "owner": "TV1",
+      "rel_path": "analysis/spread/remote_logon.parquet",
+      "builder": "analysis/spread.py",
+      "status": "UNKNOWN",
+      "status_reason": "does not record clean/auth manifest fingerprint",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv3.quality",
+      "label": "quality_reports",
+      "layer": "analysis",
+      "owner": "TV3",
+      "rel_path": "reports/quality",
+      "builder": "pipeline/run_quality.py",
+      "status": "UNKNOWN",
+      "status_reason": "quality CSVs do not record clean/auth manifest fingerprint",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv4.alerts",
+      "label": "alerts",
+      "layer": "analysis",
+      "owner": "TV4",
+      "rel_path": "tv4/alerts_user_day.parquet",
+      "builder": "analysis/score_anomalies.py",
+      "status": "UNKNOWN",
+      "status_reason": "does not record clean/curated manifest fingerprints",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv6.logon_proc",
+      "label": "logon_proc",
+      "layer": "analysis",
+      "owner": "TV6",
+      "rel_path": "curated/tv6/logon_proc",
+      "builder": "pipeline/run_logon_proc.py",
+      "status": "UNKNOWN",
+      "status_reason": "manifest has no clean/curated input fingerprint (local checks 12/12 passed)",
+      "rows": null,
+      "days": null,
+      "checks_passed": 12,
+      "checks_total": 12,
+      "finished_utc": "2026-12-18T07:29:44+00:00",
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv6.machine_groups",
+      "label": "host_groups",
+      "layer": "analysis",
+      "owner": "TV6",
+      "rel_path": "curated/tv6/b4_rolling/host_group_by_day.parquet",
+      "builder": "analysis/machine_groups_rolling.py",
+      "status": "UNKNOWN",
+      "status_reason": "manifest has no clean/curated input fingerprint (local checks 5/5 passed)",
+      "rows": null,
+      "days": null,
+      "checks_passed": 5,
+      "checks_total": 5,
+      "finished_utc": "2026-12-19T14:49:20Z",
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "tv6.isolation_forest",
+      "label": "isolation_forest",
+      "layer": "analysis",
+      "owner": "TV6",
+      "rel_path": "curated/tv6/b6/eval_if_curves.parquet",
+      "builder": "analysis/evaluate_ml.py",
+      "status": "UNKNOWN",
+      "status_reason": "manifest has no clean/curated input fingerprint (local checks 8/8 passed)",
+      "rows": null,
+      "days": null,
+      "checks_passed": 8,
+      "checks_total": 8,
+      "finished_utc": "2026-12-18T19:24:56Z",
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V1",
+      "label": "V1 \u00b7 Network rhythm",
+      "layer": "views",
+      "owner": "TV2",
+      "rel_path": "dashboard/views/network_rhythm.py",
+      "builder": "dashboard/views/network_rhythm.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: tv2.rhythm",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V2",
+      "label": "V2 \u00b7 Hourly activity",
+      "layer": "views",
+      "owner": "TV5",
+      "rel_path": "dashboard/views/activity_heatmap.py",
+      "builder": "dashboard/views/activity_heatmap.py",
+      "status": "VERIFIED",
+      "status_reason": "all 4 upstream nodes verified (direct: clean.auth, curated.edge)",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V3",
+      "label": "V3 \u00b7 Alert queue",
+      "layer": "views",
+      "owner": "TV4",
+      "rel_path": "dashboard/views/alert_queue.py",
+      "builder": "dashboard/views/alert_queue.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: tv4.alerts",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V4",
+      "label": "V4 \u00b7 Entity profile",
+      "layer": "views",
+      "owner": "TV5",
+      "rel_path": "dashboard/views/entity_profile.py",
+      "builder": "dashboard/views/entity_profile.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: clean.proc, tv6.logon_proc",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V5",
+      "label": "V5 \u00b7 Spread tree",
+      "layer": "views",
+      "owner": "TV1",
+      "rel_path": "dashboard/views/spread_graph.py",
+      "builder": "dashboard/views/spread_graph.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: tv1.spread, tv4.alerts",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V6",
+      "label": "V6 \u00b7 Machine groups",
+      "layer": "views",
+      "owner": "TV6",
+      "rel_path": "dashboard/views/host_groups.py",
+      "builder": "dashboard/views/host_groups.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: clean.proc, tv1.spread, tv6.logon_proc, tv6.machine_groups",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V7",
+      "label": "V7 \u00b7 Alert budget",
+      "layer": "views",
+      "owner": "TV4",
+      "rel_path": "dashboard/views/threshold_selection.py",
+      "builder": "dashboard/views/threshold_selection.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: clean.proc, tv4.alerts, tv6.isolation_forest, tv6.logon_proc",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V8",
+      "label": "V8 \u00b7 Data quality",
+      "layer": "views",
+      "owner": "TV3",
+      "rel_path": "dashboard/views/data_quality.py",
+      "builder": "dashboard/views/data_quality.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: tv3.quality",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    },
+    {
+      "id": "V9",
+      "label": "V9 \u00b7 Engine scaling",
+      "layer": "views",
+      "owner": "TV2",
+      "rel_path": "dashboard/views/scaling.py",
+      "builder": "dashboard/views/scaling.py",
+      "status": "UNKNOWN",
+      "status_reason": "upstream lacks clean/curated input fingerprint: tv2.scaling",
+      "rows": null,
+      "days": null,
+      "checks_passed": null,
+      "checks_total": null,
+      "finished_utc": null,
+      "code_commit": null,
+      "manifest_fingerprint": null
+    }
+  ],
+  "edges": [
+    {
+      "src": "raw.auth",
+      "dst": "clean.auth"
+    },
+    {
+      "src": "raw.proc",
+      "dst": "clean.proc"
+    },
+    {
+      "src": "raw.flows",
+      "dst": "curated.flow_coverage"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "curated.edge_day"
+    },
+    {
+      "src": "curated.edge_day",
+      "dst": "curated.host_day"
+    },
+    {
+      "src": "raw.flows",
+      "dst": "curated.host_day"
+    },
+    {
+      "src": "curated.flow_coverage",
+      "dst": "curated.host_day"
+    },
+    {
+      "src": "curated.edge_day",
+      "dst": "curated.edge"
+    },
+    {
+      "src": "curated.edge_day",
+      "dst": "curated.dim_user"
+    },
+    {
+      "src": "curated.edge_day",
+      "dst": "curated.dim_host"
+    },
+    {
+      "src": "curated.host_day",
+      "dst": "curated.dim_host"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "tv2.rhythm"
+    },
+    {
+      "src": "raw.flows",
+      "dst": "tv2.rhythm"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "tv2.scaling"
+    },
+    {
+      "src": "raw.flows",
+      "dst": "tv2.scaling"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "tv1.spread"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "tv1.spread"
+    },
+    {
+      "src": "raw.auth",
+      "dst": "tv3.quality"
+    },
+    {
+      "src": "raw.flows",
+      "dst": "tv3.quality"
+    },
+    {
+      "src": "raw.dns",
+      "dst": "tv3.quality"
+    },
+    {
+      "src": "raw.proc",
+      "dst": "tv3.quality"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "tv3.quality"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "tv3.quality"
+    },
+    {
+      "src": "raw.auth",
+      "dst": "tv4.alerts"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "tv4.alerts"
+    },
+    {
+      "src": "curated.edge_day",
+      "dst": "tv4.alerts"
+    },
+    {
+      "src": "curated.host_day",
+      "dst": "tv4.alerts"
+    },
+    {
+      "src": "curated.dim_host",
+      "dst": "tv4.alerts"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "tv4.alerts"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "tv6.logon_proc"
+    },
+    {
+      "src": "clean.proc",
+      "dst": "tv6.logon_proc"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "tv6.logon_proc"
+    },
+    {
+      "src": "curated.edge_day",
+      "dst": "tv6.machine_groups"
+    },
+    {
+      "src": "curated.dim_host",
+      "dst": "tv6.machine_groups"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "tv6.machine_groups"
+    },
+    {
+      "src": "tv4.alerts",
+      "dst": "tv6.isolation_forest"
+    },
+    {
+      "src": "tv6.logon_proc",
+      "dst": "tv6.isolation_forest"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "tv6.isolation_forest"
+    },
+    {
+      "src": "tv2.rhythm",
+      "dst": "V1"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "V2"
+    },
+    {
+      "src": "curated.edge",
+      "dst": "V2"
+    },
+    {
+      "src": "tv4.alerts",
+      "dst": "V3"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "V4"
+    },
+    {
+      "src": "curated.edge",
+      "dst": "V4"
+    },
+    {
+      "src": "clean.proc",
+      "dst": "V4"
+    },
+    {
+      "src": "tv6.logon_proc",
+      "dst": "V4"
+    },
+    {
+      "src": "tv1.spread",
+      "dst": "V5"
+    },
+    {
+      "src": "curated.edge",
+      "dst": "V5"
+    },
+    {
+      "src": "tv4.alerts",
+      "dst": "V5"
+    },
+    {
+      "src": "raw.redteam",
+      "dst": "V5"
+    },
+    {
+      "src": "tv6.machine_groups",
+      "dst": "V6"
+    },
+    {
+      "src": "tv6.logon_proc",
+      "dst": "V6"
+    },
+    {
+      "src": "tv1.spread",
+      "dst": "V6"
+    },
+    {
+      "src": "tv4.alerts",
+      "dst": "V7"
+    },
+    {
+      "src": "tv6.isolation_forest",
+      "dst": "V7"
+    },
+    {
+      "src": "tv3.quality",
+      "dst": "V8"
+    },
+    {
+      "src": "curated.flow_coverage",
+      "dst": "V8"
+    },
+    {
+      "src": "clean.auth",
+      "dst": "V8"
+    },
+    {
+      "src": "curated.edge",
+      "dst": "V8"
+    },
+    {
+      "src": "tv2.scaling",
+      "dst": "V9"
+    }
+  ]
+}

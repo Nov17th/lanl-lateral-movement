@@ -44,9 +44,8 @@ sibling `lanl-data/curated/tv2/` directory. The standard team layout needs only
 raw/clean/curated layout. No existing data needs to be moved.
 
 Install base, TV2 and dashboard requirements together. `requirements-tv2.txt`
-adds only statsmodels, PySpark and psutil to the base requirements; Streamlit and
-Plotly belong to `requirements-dashboard.txt`, while the team pins PyArrow in
-the base requirements at merge time. Java 17 or newer is needed for the pinned
+adds only PySpark and psutil to the base requirements, which pin statsmodels and
+PyArrow; Streamlit and Plotly belong to `requirements-dashboard.txt`. Java 17 or newer is needed for the pinned
 Spark release; the measured run used Java 21. Spark binds locally.
 
 The exporter reads 58 clean auth and 29 raw flow files from HDFS and checks every
@@ -110,7 +109,7 @@ of source hosts, destinations and logon paths. The hour-of-day profile takes med
 the visible completed hours and leaves unavailable hours empty. The ACF chart
 recomputes from the completed prefix of the selected collection period.
 The shared live-chart component updates all three figures in place as the
-clock advances. The dashboard dependencies include statsmodels for the ACF calculation.
+clock advances.
 
 `network_acf.parquet` contains metric/regime/lag/ACF/sample-size rows, keyed by
 `metric, regime, lag_hours`. Auth uses all 58 days. Flows are split into full
@@ -232,10 +231,6 @@ tuning results are in the V9 capacity report. The
 not yet agreed on an operational refresh deadline. The
 [Windows single-host runbook](tv2-windows-v9-benchmark.md) lists the portable
 1× projected input, checksums and commands for the separate 16 GB machine.
-The [V9 visual review and narration notes](tv2-v9-visual-story.md) explain
-what each chart shows and how to present its conclusion and limits in class.
-The [visual handoff package](https://drive.google.com/file/d/1e5KcKHS_4iYsyYTYHLTluaAvwtu6DweM/view?usp=drivesdk)
-contains two self-contained HTML figures and those notes.
 
 ## Tests and handoff
 

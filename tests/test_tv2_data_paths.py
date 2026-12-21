@@ -44,6 +44,7 @@ class DataPathChecks(unittest.TestCase):
             results = data_path_checks({"LANL_OUT": folder, "LANL_CLEAN": str(ROOT)})
             self.assertFalse(dict((name, ok) for name, ok, _ in results)["LANL_CLEAN"])
 
+    @unittest.skipIf(os.name == "nt", "infra/hdfs is a bash wrapper for the Docker host and needs POSIX paths")
     def test_hdfs_wrapper_supports_default_and_explicit_clean_mounts(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder).resolve()

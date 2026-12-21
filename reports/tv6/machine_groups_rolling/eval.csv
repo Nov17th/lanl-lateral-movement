@@ -1,0 +1,13 @@
+map,history,new_targets,in_a_group,share_in_a_group,hit_rate,random,lift,median_hosts_in_touched_groups
+"days 1-58 (fixed, V6)",all earlier days,300,215,0.7167,0.8,0.4143,1.93,5122.0
+"days 1-58 (fixed, V6)",same day,391,261,0.6675,0.6935,0.188,3.69,1499.0
+days 31-58 (fixed),all earlier days,300,179,0.5967,0.7654,0.3818,2.0,3673.0
+days 31-58 (fixed),same day,391,217,0.555,0.6267,0.182,3.44,1254.0
+"past 7 d, window servers",all earlier days,300,169,0.5633,0.7278,0.3816,1.91,2176.0
+"past 7 d, window servers",same day,391,214,0.5473,0.6355,0.1778,3.57,641.0
+"past 14 d, window servers",all earlier days,300,168,0.56,0.7381,0.3805,1.94,2131.0
+"past 14 d, window servers",same day,391,213,0.5448,0.6338,0.1612,3.93,660.0
+"past 7 d, 58-day servers",all earlier days,300,155,0.5167,0.7032,0.3824,1.84,2041.0
+"past 7 d, 58-day servers",same day,391,185,0.4731,0.5892,0.1727,3.41,547.0
+"past 14 d, 58-day servers",all earlier days,300,156,0.52,0.7179,0.3943,1.82,2127.0
+"past 14 d, 58-day servers",same day,391,191,0.4885,0.5916,0.1689,3.5,707.0

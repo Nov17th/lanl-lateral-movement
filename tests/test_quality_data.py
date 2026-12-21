@@ -194,9 +194,85 @@ class ViewAndAppTests(unittest.TestCase):
         self.assertIn("run_quality.py", str(ctx.exception))
         # the real app page opens without an exception
         at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py"), default_timeout=60).run()
-        at.radio(key="dashboard_view").set_value("V8").run()
+        at.segmented_control(key="dashboard_view").set_value("V8").run()
         self.assertEqual(len(at.exception), 0)
         self.assertEqual(len(at.error), 0)
+
+
+class LineageAndFaultTests(unittest.TestCase):
+    """Pure functions and figures added for V8 Lineage and Testing the checks."""
+
+    def _tiny_lineage(self) -> dict:
+        return {
+            "layers": ["raw", "clean", "curated", "analysis", "views"],
+            "status_counts": {"VERIFIED": 3, "UNKNOWN": 2},
+            "nodes": [
+                {"id": "raw.auth", "label": "raw.auth", "layer": "raw", "owner": "TV1", "status": "VERIFIED", "status_reason": "ok"},
+                {"id": "clean.auth", "label": "clean.auth", "layer": "clean", "owner": "TV3", "status": "VERIFIED", "status_reason": "ok"},
+                {"id": "curated.edge", "label": "edge", "layer": "curated", "owner": "TV3", "status": "VERIFIED", "status_reason": "ok"},
+                {"id": "tv4.alerts", "label": "TV4 alerts", "layer": "analysis", "owner": "TV4", "status": "UNKNOWN", "status_reason": "no fp"},
+                {"id": "V3", "label": "V3", "layer": "views", "owner": "TV4", "status": "UNKNOWN", "status_reason": "upstream"},
+            ],
+            "edges": [
+                {"src": "raw.auth", "dst": "clean.auth"},
+                {"src": "clean.auth", "dst": "curated.edge"},
+                {"src": "clean.auth", "dst": "tv4.alerts"},
+                {"src": "tv4.alerts", "dst": "V3"},
+            ],
+        }
+
+    def _tiny_fault_df(self) -> pd.DataFrame:
+        return pd.DataFrame([
+            {"fault_id": "F01", "fault": "dup", "layer": "clean", "C01": "not caught", "C14": "caught",
+             "C20": "skip", "K27": "not caught", "verify_clean": "STALE", "verify_curated": "STALE", "needed_new_check": ""},
+            {"fault_id": "F16", "fault": "flip", "layer": "curated", "C01": "not caught", "C14": "not caught",
+             "C20": "skip", "K27": "caught", "verify_clean": "VERIFIED", "verify_curated": "STALE", "needed_new_check": "K27"},
+        ])
+
+    def test_lineage_ancestors_layout_and_summary(self):
+        lin = self._tiny_lineage()
+        nodes, edges = q.lineage_ancestors(lin, "V3")
+        self.assertEqual(nodes, {"raw.auth", "clean.auth", "tv4.alerts", "V3"})
+        self.assertNotIn("curated.edge", nodes)
+        self.assertIn(("clean.auth", "tv4.alerts"), edges)
+        self.assertEqual(q.lineage_ancestors(lin, "missing"), (set(), set()))
+
+        pos = q.lineage_layout(lin)
+        self.assertEqual(pos["raw.auth"][0], 0.0)
+        self.assertEqual(pos["V3"][0], 4.0)
+
+        msg = q.lineage_unverified_summary(lin)
+        self.assertIn("2 of 5", msg)
+        self.assertIn("UNKNOWN", msg)
+
+    def test_fault_matrix_grid_and_headline(self):
+        df = self._tiny_fault_df()
+        z, txt, hov, y_labels, new_cells = q.fault_matrix_grid(df, drop_all_skip=True)
+        self.assertNotIn("C20", z.columns)
+        self.assertIn("K27", z.columns)
+        self.assertIn("verify_curated", z.columns)
+        self.assertTrue(y_labels[1].startswith("★ F16"))
+        self.assertEqual(new_cells, [(y_labels[1], "K27")])
+        self.assertEqual(txt.loc[y_labels[0], "C14"], "✓")
+        self.assertEqual(txt.loc[y_labels[1], "verify_curated"], "S")
+        self.assertIn("All 2 injected faults are caught", q.fault_headline(df))
+        self.assertIn("K27", q.fault_headline(df))
+
+    def test_missing_lineage_and_fault_files_return_none(self):
+        self.assertIsNone(q.load_lineage(q.QUALITY_DIR / "does_not_exist.json"))
+        self.assertIsNone(q.load_fault_matrix(q.QUALITY_DIR / "does_not_exist.csv"))
+
+    def test_lineage_and_fault_figures_build(self):
+        from dashboard.views import data_quality as view
+        lin = self._tiny_lineage()
+        fig_default = view.lineage_figure(lin)
+        fig_traced = view.lineage_figure(lin, trace_view="V3")
+        self.assertIn("3 of 5", fig_default.layout.title.text)
+        self.assertIn("Tracing V3", fig_traced.layout.title.text)
+
+        fig_fault = view.fault_matrix_figure(self._tiny_fault_df())
+        self.assertIn("All 2 injected faults are caught", fig_fault.layout.title.text)
+        self.assertEqual(fig_fault.data[0].type, "heatmap")
 
 
 if __name__ == "__main__":

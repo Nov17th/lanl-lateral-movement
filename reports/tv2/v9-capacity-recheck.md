@@ -104,7 +104,7 @@ was not controlled. The 8×–32× inputs remain repeated, time-shifted copies o
 the same 58 days. These results were reported by the Windows benchmark session
 on 17 Dec 2026. Its per-run CSV, metadata, and logs remain on the Windows host;
 the Mac dashboard currently uses the reported four-row summary.
-The [Windows summary package](https://drive.google.com/file/d/11yd2IBakVFLjVjT9D-dUYp7IPQSHxSsd/view?usp=drivesdk)
+The Windows summary package (group Drive)
 contains its four-row Parquet table and measurement metadata; it is not a
 replacement for the Windows per-run CSV and logs.
 
@@ -130,7 +130,7 @@ conditions; it is not a controlled thread-scaling law. The operational conclusio
 is narrower and direct: this one Mac completed the 32× V9 query repeatedly in
 under 60 seconds with either tested tuned configuration. The earlier 2-thread
 miss must not be presented as evidence that a cluster is needed at 32×.
-The [Mac tuning package](https://drive.google.com/file/d/1bCkkwJawY6geR9y1ZpdGkJUb4HyhiK6W/view?usp=drivesdk)
+The Mac tuning package (group Drive)
 contains all 12 run rows, metadata, and per-run logs.
 
 ## E. Spark on two physical hosts
@@ -166,7 +166,7 @@ excluded from the Spark job times. The benchmark therefore compares refresh
 time *after* staging, not first-use end-to-end delivery or the project's HDFS
 deployment. The [reproduction runbook](../../docs/tv2-spark-cluster-benchmark.md)
 records the resource settings, paths, and validity checks.
-The [Spark cluster result package](https://drive.google.com/file/d/1-AI24C59-_eTDVAjPtdOZpOBTboJLBTl/view?usp=drivesdk)
+The Spark cluster result package (group Drive)
 contains all nine run rows, metadata, per-run logs, Spark event logs, and the
 SHA-256 transfer manifest; it contains no source Parquet.
 

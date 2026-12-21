@@ -16,11 +16,11 @@ of the same 58-day observations, not additional independent LANL days.
   and 3 GiB executor memory.
 - The same `file:///tmp/v9-data` URI resolves to byte-identical projected
   Parquet on both hosts. On the Mac, `/tmp/v9-data` is a symlink to the local
-  input root. On Windows, `D:\tmp\v9-data` is a junction to a verified mirror;
+  input root. On Windows, `<windows-dir>\v9-data` is a junction to a verified mirror;
   the Windows Spark process starts from drive D. Verify the 2,784 files against
   the SHA-256 transfer manifest before 16×/32× runs. The 32× input totals
   19,673,792,909 compressed Parquet bytes.
-- The Mac master uses `spark://192.168.0.102:7077` in this LAN session. Refresh
+- The Mac master uses `spark://<mac-ip>:7077` in this LAN session. Refresh
   both IPs before a later run. The driver uses port 7090, driver block manager
   7091, and executor block manager 7092. Each worker uses RPC port 7078 on its
   own host. Keep these services on the trusted LAN only.
@@ -47,9 +47,9 @@ both hosts, run:
   --out ../lanl-data/curated/tv2/v9-spark-cluster-20261217 \
   --event-dir /private/tmp/v9-spark-events-benchmark \
   --uri-root file:///tmp/v9-data \
-  --master spark://192.168.0.102:7077 \
-  --driver-host 192.168.0.102 \
-  --required-hosts 192.168.0.102 192.168.0.107 \
+  --master spark://<mac-ip>:7077 \
+  --driver-host <mac-ip> \
+  --required-hosts <mac-ip> <windows-ip> \
   --copies 1 16 32 --repeats 3 --timeout 600
 ```
 
@@ -69,6 +69,6 @@ storage and operational cost.
 The 17 Dec 2026 run completed 9/9 valid applications at 1×, 16×, and 32×.
 Results, limits, and the engine decision are in
 [`reports/tv2/v9-capacity-recheck.md`](../reports/tv2/v9-capacity-recheck.md).
-The [result package](https://drive.google.com/file/d/1-AI24C59-_eTDVAjPtdOZpOBTboJLBTl/view?usp=drivesdk)
+The result package (group Drive)
 contains per-run logs, Spark event logs, and the transfer manifest; it does not
 contain source Parquet.

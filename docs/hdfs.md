@@ -48,9 +48,9 @@ required in `.env.example`. The existing storage laptop uses explicit
 `LANL_CLEAN`/`LANL_CURATED` overrides so its sealed raw mirror and separate
 staging/analysis directories remain in place. No data relocation is needed.
 
-Use the [group Drive folder](https://drive.google.com/drive/folders/1gABleeMqshVsCyWX6HdyugsPwcM6rDuk)
+Use the group Drive folder
 for source data/handoff packages and
-[TV3's clean snapshot](https://drive.google.com/drive/folders/1QiAQFovrH2l3LDBj3sR4fFJTpNN0sm7I)
+TV3's clean snapshot (group Drive)
 for `auth/day=1..58/`. Code and compact reports belong in Git; Parquet and
 per-run evidence stay outside it. The [B1 report](../reports/hdfs/tv2-b1.md)
 records the import and the [B2 report](../reports/hdfs/tv2-b2.md) records the
@@ -136,7 +136,7 @@ To read a small file back onto the host for analysis:
 
 ## Receive TV3 clean auth
 
-TV3's [clean snapshot on Drive](https://drive.google.com/drive/folders/1QiAQFovrH2l3LDBj3sR4fFJTpNN0sm7I)
+TV3's clean snapshot on Drive
 contains 58 auth partitions. Keep its inventory (`clean-manifest.json`) and
 import receipts beside the raw metadata, outside Git. Each inventory entry pins
 the Drive ID, relative path, day, size and source SHA-256. Use the corresponding

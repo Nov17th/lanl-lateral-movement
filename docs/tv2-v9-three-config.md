@@ -29,13 +29,13 @@ line segments merely join measured points and do not forecast a crossover.
 The 2×–32× inputs repeat and time-shift the same 58 real observation days. They
 are synthetic volume tests, not additional independent LANL days. The
 projected Parquet files are byte-identical on both hosts through
-`file:///tmp/v9-data`; Windows uses a verified junction under `D:\tmp`.
+`file:///tmp/v9-data`; Windows uses a verified junction under `<windows-dir>`.
 Input staging, mirror storage, and Spark worker/master startup are outside the
 fresh driver wall time. OS cache is not controlled. The per-run outputs and
 logs are stored outside Git; only the runner, derived summaries and figure
 belong in the repository/data handoff.
 
-The initial runs used Mac `192.168.0.102` and Windows `192.168.0.107`. Use the
+The initial runs used Mac `<mac-ip>` and Windows `<windows-ip>`. Use the
 current addresses when starting the master, workers and driver. Keep the
 Windows worker stopped for the one-worker arm, then start it and verify two
 `ALIVE` workers before the two-worker arm.
@@ -55,8 +55,8 @@ Run from the repository root after installing the versions recorded in
   --rss-limit-gib 5 --timeout 600
 ```
 
-For the Spark runner, use `--required-hosts 192.168.0.102 --cores-max 4`
-with one worker, then `--required-hosts 192.168.0.102 192.168.0.107
+For the Spark runner, use `--required-hosts <mac-ip> --cores-max 4`
+with one worker, then `--required-hosts <mac-ip> <windows-ip>
 --cores-max 8` with both workers. In both cases use `--executor-cores 4
 --executor-memory 3g --shuffle-partitions 8 --copies 1 2 4 8 16 32
 --repeats 3 --timeout 600` and the same input/URI paths as the

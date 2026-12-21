@@ -24,7 +24,7 @@ class LanlDataTests(unittest.TestCase):
                 (86403, "U@D", "A", "B", "LogOn", "Fail", 2),
                 (86404, "C$@D", "A", "B", "LogOn", "Success", 2),
                 (86405, "U@D", "A", "B", "LogOff", "Success", 2),
-            ], columns=["time", "src_user", "src_comp", "dst_comp", "auth_orient", "outcome", "day"])
+            ], columns=["time", "src_user", "src_comp", "dst_comp", "auth_orient", "outcome", "day"]).assign(auth_type="NTLM")
             edge = pd.DataFrame([("U@D", "A", "B", False, 1), ("FUTURE@D", "X", "Y", False, 90000)], columns=["src_user", "src_comp", "dst_comp", "is_local", "first_time"])
             con = duckdb.connect()
             con.register("events", events)
@@ -68,7 +68,7 @@ class LanlDataTests(unittest.TestCase):
                 (10, "U@D", "C", "B", "LogOn", "Success", 1),
                 (11, "U@D", "A", "B", "LogOn", "Success", 1),
                 (12, "U@D", "A", "D", "LogOn", "Success", 1),
-            ], columns=["time", "src_user", "src_comp", "dst_comp", "auth_orient", "outcome", "day"])
+            ], columns=["time", "src_user", "src_comp", "dst_comp", "auth_orient", "outcome", "day"]).assign(auth_type="NTLM")
             edge = pd.DataFrame([
                 ("U@D", "B", "B", True, 1), ("U@D", "A", "B", False, 10),
                 ("U@D", "C", "B", False, 10),
