@@ -71,9 +71,10 @@ def _network_tile(net) -> None:
         return
     last = net.iloc[-1]
     before = last["day_before"]
-    delta = f"{(last[METRIC] - before) / before:+.0%} vs the same hour a day before" if before else None
-    st.metric(f"Human logons, day {int(last['day'])} {int(last['hour']):02d}:00 to {int(last['hour']) + 1:02d}:00",
-              f"{last[METRIC]:,.0f}", delta=delta, delta_color="off")
+    delta = f"{(last[METRIC] - before) / before:+.0%} vs day before" if before else None
+    st.metric(f"Human logons, {int(last['hour']):02d}:00 to {int(last['hour']) + 1:02d}:00",
+              f"{last[METRIC]:,.0f}", delta=delta, delta_color="off",
+              help=f"Day {int(last['day'])}: the last hour ended by the clock, against the same hour a day before.")
     if pd.notna(last.get(f"{METRIC}_upper")):
         above = v1.above_reference(net.tail(1), METRIC).iloc[0]
         st.caption(f"Past weeks at this hour: median {last[f'{METRIC}_median']:,.0f}, up to "
@@ -210,7 +211,8 @@ def _alert_list(alerts: pd.DataFrame, today: int) -> None:
     })
     if not shown["Actions"].astype(bool).any():
         shown = shown.drop(columns="Actions")
-    event = st.dataframe(shown.style.apply(v3._status_style, subset=["Status"]), hide_index=True, width="stretch",
+    event = st.dataframe(shown.style.apply(v3.row_style, axis=1), hide_index=True, width="stretch",
+                         column_config={"Status": st.column_config.TextColumn(width="medium")},
                          on_select="rerun", selection_mode="single-row", key="ov_alerts",
                          height=min(36 + 35 * len(shown), 246))
     rows = list(event.selection.rows) if event and hasattr(event, "selection") else []

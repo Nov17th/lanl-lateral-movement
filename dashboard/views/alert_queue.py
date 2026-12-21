@@ -39,14 +39,16 @@ from dashboard.investigation import InvestigationContext  # noqa: E402
 BUDGET_KEY = "v3_budget"
 WARMUP = "warm-up: the SOC starts on day 4"
 NOT_RAISED = "not raised: the SOC blocked its logons"
-# The Status column: a short name and a cell colour for what the SOC knows of a row, so a decided alert shows
-# without opening it.
+# The Status column: a short name for what the SOC knows of a row, and how the row looks. What still waits for the
+# analyst stands out; a decided alert is only ticked and greyed, so it does not draw the eye.
+FADED = "color: #94a3b8"
 STATUS = {
-    soc.OPEN: ("Awaiting decision", "#fef3c7"), soc.INVESTIGATING: ("Investigating", "#e0f2fe"),
-    soc.MALICIOUS: ("Malicious", "#fee2e2"), soc.BENIGN: ("Benign", "#dcfce7"),
-    WARMUP: ("Warm-up", None), NOT_RAISED: ("Not raised", None),
+    soc.OPEN: ("Awaiting decision", "background-color: #fef3c7; color: #78350f; font-weight: 600"),
+    soc.INVESTIGATING: ("Investigating", ""),
+    soc.MALICIOUS: ("✓ Malicious", None), soc.BENIGN: ("✓ Benign", None),  # None: the whole row is greyed
+    WARMUP: ("Warm-up", "color: #64748b"), NOT_RAISED: ("Not raised", "color: #64748b"),
 }
-STATUS_COLOR = {name: color for name, color in STATUS.values() if color}
+STATUS_CELL = {name: css for name, css in STATUS.values()}
 ACTION_WORDS = {soc.ISOLATE_HOST: "isolate", soc.RESET_ACCOUNT: "reset"}
 # The row chosen in each table, by alert (entity, day): Streamlit drops a table's selection while another view is
 # shown, so V3 keeps its own and selects the row again on the way back.
@@ -212,8 +214,12 @@ def _selected_rows(key: str) -> list[int] | None:
         return list(getattr(getattr(state, "selection", None), "rows", []) or [])
 
 
-def _status_style(column: pd.Series) -> list[str]:
-    return [f"background-color: {STATUS_COLOR[v]}" if v in STATUS_COLOR else "color: #64748b" for v in column]
+def row_style(row: pd.Series) -> list[str]:
+    """A Styler row function for a table with a Status column (see STATUS)."""
+    css = STATUS_CELL.get(row.get("Status"), "")
+    if css is None:
+        return [FADED] * len(row)
+    return [css if col == "Status" else "" for col in row.index]
 
 
 def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str, ident: tuple[str, str]):
@@ -233,9 +239,10 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str,
         display["Red team"] = q[rt_col].eq(True)
     data = display.style.format(precision=2)  # a Styler shows floats with 6 decimals otherwise
     if "Status" in display.columns:
-        data = data.apply(_status_style, subset=["Status"])
+        data = data.apply(row_style, axis=1)
     extra = {"selection_default": {"selection": {"rows": [pos]}}} if back and CAN_PRESELECT else {}
-    wide = {"Actions": st.column_config.TextColumn(width="medium")} if "Actions" in display.columns else None
+    wide = ({c: st.column_config.TextColumn(width="medium") for c in ("Status", "Actions")}
+            if "Status" in display.columns else None)
     event = st.dataframe(data, width="stretch", hide_index=True, column_config=wide,
                          on_select="rerun", selection_mode="single-row", key=key, **extra)
     rows = list(event.selection.rows) if event and hasattr(event, "selection") else []

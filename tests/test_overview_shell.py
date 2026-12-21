@@ -51,6 +51,15 @@ class OverviewShellTests(unittest.TestCase):
         self.assertEqual(v3.action_text(actions).to_dict(), {"A1": "isolate C1, C2; reset U1", "A2": "reset U9"})
         self.assertTrue(v3.action_text(None).empty)
 
+    def test_a_decided_alert_is_greyed_and_a_waiting_one_stands_out(self):
+        rows = pd.DataFrame({"Status": [v3.STATUS[s][0] for s in (soc.OPEN, soc.MALICIOUS, soc.BENIGN)],
+                             "Alert": ["Host C1", "Host C2", "Host C3"]})
+        waiting, malicious, benign = (v3.row_style(r) for _, r in rows.iterrows())
+        self.assertIn("background-color", waiting[0])
+        self.assertEqual(waiting[1], "")
+        self.assertEqual(malicious, [v3.FADED] * 2)
+        self.assertEqual(benign, malicious)  # a verdict is not a colour: both only ticked and greyed
+
     def test_v2_starts_on_the_day_the_first_account_left_the_host(self):
         self.assertEqual(v4.v2_start_day(pd.Series([2 * DAY + 55_349, 3 * DAY]), 4), 3)  # day 3 15:22
         self.assertEqual(v4.v2_start_day(pd.Series([100]), 4), 2)  # day 1: at least day 2, which has a history
