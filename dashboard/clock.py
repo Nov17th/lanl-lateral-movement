@@ -132,7 +132,7 @@ def header(owner="shell", compact=False, note="", extra=None):
                 "Pause" if playing else "Play", icon=":material/pause:" if playing else ":material/play_arrow:",
                 on_click=_toggle, key="clock_toggle")
             settings = st.container(key="bar_clock", width="content").popover(
-                "", icon=":material/schedule:", help="Set the day, hour and step")
+                "", icon=":material/settings:", help="Settings: the day, hour and step, and the SOC")
     else:
         time_col, play_col, settings_col = st.columns([3.2, 1.1, 1.3], vertical_alignment="center")
         time_col.markdown(f"**Day {day} · {hour:02d}:00**  \nSimulated time · {'running' if playing else 'paused'}")
@@ -146,7 +146,6 @@ def header(owner="shell", compact=False, note="", extra=None):
                         help="24 is the end of the day.")
         st.selectbox("Step", list(SPEEDS), key=SPEED_KEY,
                      help=f"Simulated time per step; one step every {TICK_S} s while playing.")
-        st.button("+1 day", on_click=_step, args=(DAY,), disabled=playing)   # the Hour box steps by one hour
         st.caption(f"Known: every logon up to {moment(now())}.")
         if extra is not None:
             st.divider()

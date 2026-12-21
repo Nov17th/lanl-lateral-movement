@@ -9,6 +9,25 @@ from dashboard.style import AMBER, BLUE, style_figure
 from dashboard.spread_data import raised_at, start_of
 from dashboard.views.process_tab import render_for_entity
 
+V2_MAX = 12  # V2 compares at most 12 entities
+
+
+def compare_in_v2(accounts: list[str], start_day: int) -> None:
+    """Open V2 on these accounts (the ones seen in a logon by now), from start_day: a callback, so V2 is drawn with
+    them."""
+    known = set(entities(data_root(), "user", clock.now()))
+    st.session_state["v2_kind"] = "User"
+    st.session_state["v2_entities_user"] = [a for a in accounts if a in known][:V2_MAX]
+    st.session_state["v2_start_day"] = start_day
+    st.session_state["dashboard_view"] = "V2"
+
+
+def v2_start_day(first_outbound, end_day: int) -> int:
+    """V2's Start day for a host's accounts: the day the first of them left the host, so the days before are their
+    history; at least day 2, which has a day before it."""
+    first = (int(min(first_outbound)) - 1) // clock.DAY + 1 if len(first_outbound) else end_day
+    return max(2, min(first, end_day)) if end_day > 1 else 1
+
 
 def render() -> None:
     if not clock.in_shell():
@@ -107,6 +126,13 @@ def render() -> None:
             display["First observed outbound"] = display["First observed outbound"].map(clock.moment)
             st.dataframe(display, hide_index=True, width="stretch",
                          alt="Accounts used for remote logons from this host, their first observed departure and most frequent earlier source host.")
+            top = accounts.sort_values("outbound_logons", ascending=False).head(V2_MAX)
+            start = v2_start_day(top["first_outbound"], (now - 1) // clock.DAY + 1)
+            more = f" (the {V2_MAX} with most logons)" if len(accounts) > V2_MAX else ""
+            st.button(f"Compare these accounts' hours in V2{more}", key="v4_to_v2", icon=":material/arrow_forward:",
+                      on_click=compare_in_v2, args=(list(top["user_id"].astype(str)), start),
+                      help=f"V2 opens on these accounts with Start day {start}, the day the first of them left this "
+                           "host: the days before are their history.")
         st.caption("Familiar source is the most frequent source of successful remote logons on complete days before today's relative day; tied sources are listed together. A sole familiar source is only the sole observed source, not a trusted machine.")
     if visible.empty:
         st.info("No logon events found in the available selected partitions. This does not establish that the period was fully covered.")

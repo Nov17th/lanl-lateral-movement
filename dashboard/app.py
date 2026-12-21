@@ -12,6 +12,7 @@ from dashboard.views import (
     entity_profile,
     host_groups,
     network_rhythm,
+    overview,
     scaling,
     spread_graph,
     threshold_selection,
@@ -40,6 +41,7 @@ def soc_mode_switch() -> None:
 
 
 VIEWS = {
+    "Overview": overview.render,
     "V1 · Network rhythm": network_rhythm.render,
     "V2 · Hourly activity": activity_heatmap.render,
     "V3 · Alert queue": alert_queue.render,
@@ -52,10 +54,28 @@ VIEWS = {
 }
 # The synthetic example and the integration rehearsal stay runnable on their own
 # (streamlit run dashboard/views/example.py), not in the menu.
-TABS = {name.split(" · ")[0]: name for name in VIEWS}   # V1 ... V9
-SHORT = {"V1": "Rhythm", "V2": "Activity", "V3": "Alerts", "V4": "Profile", "V5": "Spread", "V6": "Groups",
-         "V7": "Budget", "V8": "Quality", "V9": "Scaling"}
-FIRST_VIEW = "V3"   # the analyst's shift starts at the alert queue
+TABS = {name.split(" · ")[0]: name for name in VIEWS}   # Overview, V1 ... V9
+SHORT = {"Overview": "", "V1": "Rhythm", "V2": "Activity", "V3": "Alerts", "V4": "Profile", "V5": "Spread",
+         "V6": "Groups", "V7": "Budget", "V8": "Quality", "V9": "Scaling"}
+FIRST_VIEW = "Overview"   # the shift starts with where things stand: the network, the alerts, the cut-offs, the data
+# Each view's widget keys. Streamlit forgets a widget's value while it is off the page, so the shell copies the
+# values of the views not shown into plain session state, and a view opens again as it was left. Only plain values:
+# a table's or a chart's selection cannot be set from code on every Streamlit this runs on (V3 keeps its own).
+KEY_PREFIXES = {"Overview": ("ov_",), "V1": ("v1_",), "V2": ("v2_",), "V3": ("v3_",), "V4": ("v4_", "v4proc_"),
+                "V5": ("v5_",), "V6": ("v6_",), "V7": ("v7_",), "V8": ("v8_",), "V9": ("v9_",)}
+PLAIN = (bool, int, float, str, type(None))
+
+
+def keep_other_views(shown: str) -> None:
+    """Keep the widget values of every view but the one shown (Streamlit's own advice for pages: give each key its
+    own value again)."""
+    prefixes = tuple(p for code, ps in KEY_PREFIXES.items() if code != shown for p in ps)
+    for key in list(st.session_state.keys()):
+        if not str(key).startswith(prefixes):
+            continue
+        value = st.session_state[key]
+        if isinstance(value, PLAIN) or (isinstance(value, (list, tuple)) and all(isinstance(v, PLAIN) for v in value)):
+            st.session_state[key] = value
 
 INK, MUTED, LINE = "#172033", "#64748b", "#e2e8f0"
 BAR_PX, BAR2_PX, SIDE = 56, 100, "2.5rem"   # the bar's height on one and on two rows; the page's side padding
@@ -109,13 +129,15 @@ def main() -> None:
         st.container(key="bar_name", width="content").markdown("LANL investigation dashboard")
         with st.container(key="bar_nav", horizontal=True, vertical_alignment="center"):
             tab = st.segmented_control("View", list(TABS), default=FIRST_VIEW, required=True,
-                                       format_func=lambda code: f"{code} {SHORT[code]}", key="dashboard_view",
+                                       format_func=lambda code: f"{code} {SHORT[code]}".strip(), key="dashboard_view",
                                        label_visibility="collapsed")
         with st.container(key="bar_right", horizontal=True, vertical_alignment="center", gap="small",
                           width="content"):
             # The SOC switch sits with the clock's settings; the bar names the mode after the moment.
             clock.header(compact=True, note=SOC_MODES[sr.mode(st.session_state)], extra=soc_mode_switch)
-    VIEWS[TABS[tab or FIRST_VIEW]]()
+    shown = tab or FIRST_VIEW
+    keep_other_views(shown)
+    VIEWS[TABS[shown]]()
 
 
 if __name__ == "__main__":

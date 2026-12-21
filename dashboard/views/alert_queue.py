@@ -18,6 +18,7 @@ Standalone run:
 """
 from __future__ import annotations
 
+import inspect
 import os
 from pathlib import Path
 import sys
@@ -38,6 +39,22 @@ from dashboard.investigation import InvestigationContext  # noqa: E402
 BUDGET_KEY = "v3_budget"
 WARMUP = "warm-up: the SOC starts on day 4"
 NOT_RAISED = "not raised: the SOC blocked its logons"
+# The Status column: a short name and a cell colour for what the SOC knows of a row, so a decided alert shows
+# without opening it.
+STATUS = {
+    soc.OPEN: ("Awaiting decision", "#fef3c7"), soc.INVESTIGATING: ("Investigating", "#e0f2fe"),
+    soc.MALICIOUS: ("Malicious", "#fee2e2"), soc.BENIGN: ("Benign", "#dcfce7"),
+    WARMUP: ("Warm-up", None), NOT_RAISED: ("Not raised", None),
+}
+STATUS_COLOR = {name: color for name, color in STATUS.values() if color}
+ACTION_WORDS = {soc.ISOLATE_HOST: "isolate", soc.RESET_ACCOUNT: "reset"}
+# The row chosen in each table, by alert (entity, day): Streamlit drops a table's selection while another view is
+# shown, so V3 keeps its own and selects the row again on the way back.
+PICKS_KEY = "v3_picks"
+RESTORED_KEY = "v3_restored"  # tables whose row was brought back without the table showing it (older Streamlit)
+CAN_PRESELECT = "selection_default" in inspect.signature(st.dataframe).parameters  # Streamlit 1.58 and later
+OPEN_TAB_KEY = "v3_open_tab"  # the tab to open on the next visit, when another view sends an alert here
+CAN_OPEN_TAB = "default" in inspect.signature(st.tabs).parameters
 
 def _resolve_tv4_dir() -> Path | None:
     env_out = os.environ.get("LANL_OUT")
@@ -115,14 +132,30 @@ def on_schedule(build, sched) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
 
+def action_text(actions: pd.DataFrame) -> pd.Series:
+    """Per alert_id, the cut-offs its decision took, as 'isolate C1, C2; reset U1'."""
+    if actions is None or actions.empty:
+        return pd.Series(dtype=object)
+    a = actions.sort_values(["kind", "target"])
+    parts = a.groupby(["alert_id", "kind"], sort=False)["target"].agg(", ".join).reset_index()
+    parts["text"] = parts["kind"].map(ACTION_WORDS) + " " + parts["target"]
+    parts["order"] = parts["kind"].map({soc.ISOLATE_HOST: 0, soc.RESET_ACCOUNT: 1})
+    return parts.sort_values("order").groupby("alert_id", sort=False)["text"].agg("; ".join)
+
+
 def with_soc_status(q: pd.DataFrame, kind: str, entity_col: str, raised: pd.DataFrame,
-                    first_day: int = sr.Policy().first_day) -> pd.DataFrame:
-    """q with soc_status, what the SOC knows of each row's alert by now, and soc_hour, the hour the replay raised it.
+                    first_day: int = sr.Policy().first_day, actions: pd.DataFrame | None = None) -> pd.DataFrame:
+    """q with soc_status, what the SOC knows of each row's alert by now, soc_hour, the hour the replay raised it, and
+    soc_actions, the cut-offs taken on it by now (from actions, the replay's actions by now).
     One alert per entity-day: after a cut-off the replay may raise a later hour of the day, or none."""
-    a = raised.loc[raised["kind"] == kind, ["entity", "day", "hour", "status"]]
+    cols = ["entity", "day", "hour", "status"] + (["alert_id"] if "alert_id" in raised.columns else [])
+    a = raised.loc[raised["kind"] == kind, cols]
     a = a.rename(columns={"entity": entity_col, "hour": "soc_hour", "status": "soc_status"})
-    q = q.drop(columns=["soc_hour", "soc_status"], errors="ignore").merge(a, on=[entity_col, "day"], how="left")
+    q = q.drop(columns=["soc_hour", "soc_status", "alert_id", "soc_actions"], errors="ignore")
+    q = q.merge(a, on=[entity_col, "day"], how="left")
     q["soc_status"] = q["soc_status"].fillna(NOT_RAISED).where(q["day"] >= first_day, WARMUP)
+    done = action_text(actions)
+    q["soc_actions"] = q["alert_id"].map(done).astype(object).fillna("") if "alert_id" in q.columns else ""
     return q
 
 
@@ -167,14 +200,55 @@ def _set_context(entity_type: str, entity_id: str, time_seconds: int) -> None:
     st.session_state["selected_time_seconds"] = ctx.time_seconds
 
 
-def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str):
+def _selected_rows(key: str) -> list[int] | None:
+    """The rows selected in the table as the browser sent them for this run, or None if the table was not on the
+    page in the last run (the dashboard showed another view)."""
+    if key not in st.session_state:
+        return None
+    state = st.session_state[key]
+    try:
+        return list(state["selection"]["rows"])
+    except (KeyError, TypeError):
+        return list(getattr(getattr(state, "selection", None), "rows", []) or [])
+
+
+def _status_style(column: pd.Series) -> list[str]:
+    return [f"background-color: {STATUS_COLOR[v]}" if v in STATUS_COLOR else "color: #64748b" for v in column]
+
+
+def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str, ident: tuple[str, str]):
+    """The table, and its chosen row. ident names the columns of an alert's (entity, day): the chosen alert is kept
+    by them, so coming back from another view selects it again."""
+    picks = st.session_state.setdefault(PICKS_KEY, {})
+    restored = st.session_state.setdefault(RESTORED_KEY, set())
+    ids = [(str(e), int(d)) for e, d in zip(q[ident[0]], q[ident[1]])]
+    pos = ids.index(picks[key]) if picks.get(key) in ids else None
+    rows = _selected_rows(key)
+    back = rows is None and pos is not None  # back from another view with a row chosen
+    mark = pos if not CAN_PRESELECT and pos is not None and (back or (key in restored and not rows)) else None
     display = pd.DataFrame({name: (f(q) if callable(f) else q[f]) for name, f in columns.items()})
+    if mark is not None:  # older Streamlit cannot select a row from code: mark it instead
+        display.insert(0, "Chosen", ["▶" if i == mark else "" for i in range(len(display))])
     if show_rt and rt_col in q.columns:
         display["Red team"] = q[rt_col].eq(True)
-    event = st.dataframe(display, use_container_width=True, hide_index=True,
-                         on_select="rerun", selection_mode="single-row", key=key)
-    rows = event.selection.rows if event and hasattr(event, "selection") else []
-    return q.iloc[rows[0]] if rows else None
+    data = display.style.format(precision=2)  # a Styler shows floats with 6 decimals otherwise
+    if "Status" in display.columns:
+        data = data.apply(_status_style, subset=["Status"])
+    extra = {"selection_default": {"selection": {"rows": [pos]}}} if back and CAN_PRESELECT else {}
+    wide = {"Actions": st.column_config.TextColumn(width="medium")} if "Actions" in display.columns else None
+    event = st.dataframe(data, width="stretch", hide_index=True, column_config=wide,
+                         on_select="rerun", selection_mode="single-row", key=key, **extra)
+    rows = list(event.selection.rows) if event and hasattr(event, "selection") else []
+    if rows:
+        picks[key] = ids[rows[0]]
+        restored.discard(key)
+        return q.iloc[rows[0]]
+    if mark is not None:
+        restored.add(key)
+        return q.iloc[mark]
+    picks.pop(key, None)  # the analyst cleared the choice, or the chosen alert left the table
+    restored.discard(key)
+    return None
 
 
 HANDOFF = (("V4", "Open profile"), ("V5", "Trace spread"), ("V6", "Explore groups"))
@@ -311,24 +385,31 @@ def render() -> None:
     alerts = on_schedule(lambda b: queue(str(tv4_dir), u_col, b), sched)
     root = tv4_dir.parent
     raised = None  # the SOC's alerts by now; None without the replay, or on No-NTLM, which the SOC does not use
+    actions = None
     if use_no_ntlm:
         st.caption("SOC status and decisions are on Full scoring only: the SOC replay raises its alerts on it.")
     elif sr.missing_inputs(root):
         st.caption(f"SOC status off: the SOC replay needs {', '.join(sr.missing_inputs(root))} (docs/soc-loop.md).")
     else:
-        raised = soc.alerts_as_of(sr.current_run(root, st.session_state), now)
-    soc_col = {"SOC status": "soc_status"} if raised is not None else {}
+        run = sr.current_run(root, st.session_state)
+        raised, actions = soc.alerts_as_of(run, now), soc.actions_as_of(run, now)
+    # first, so a decided alert shows without opening it
+    soc_col = ({"Status": lambda d: d["soc_status"].map(lambda v: STATUS.get(v, (v,))[0]),
+                "Actions": "soc_actions"} if raised is not None else {})
 
-    tab_user, tab_host = st.tabs(["Account alerts (Q2 + Q5)", "Source host alerts"])
+    tab = st.session_state.pop(OPEN_TAB_KEY, None)
+    tab_user, tab_host = st.tabs(["Account alerts (Q2 + Q5)", "Source host alerts"],
+                                 **({"default": tab} if tab and CAN_OPEN_TAB else {}))
 
     with tab_user:
         q = visible(alerts, ("user_id", "primary_src_comp", "top_dst_comp"))
         if raised is not None and not q.empty:
-            q = with_soc_status(q, "account", "user_id", raised)
+            q = with_soc_status(q, "account", "user_id", raised, actions=actions)
         if q.empty:
             st.info("No account alert raised by now in the chosen days.")
         else:
             sel = _table(q, {
+                **soc_col,
                 "Day": "day",
                 "Alert hour": "hour_of_day",
                 "Raised at": lambda d: d["raised_at"].map(clock.moment),
@@ -342,8 +423,7 @@ def render() -> None:
                 "New hosts so far today": lambda d: d["n_new_so_far"].astype(int),
                 "Reason (alert hour)": "reason_text",
                 "Review rule (down-weighted)": lambda d: d.get("review_rule", pd.Series("", index=d.index)),
-                **soc_col,
-            }, "v3_user_table", show_rt, "is_redteam")
+            }, "v3_user_table", show_rt, "is_redteam", ("user_id", "day"))
             if sel is not None:
                 if raised is not None:
                     _decision(root, sel, "account", sel["user_id"], now, "v3_decide_user")
@@ -357,7 +437,7 @@ def render() -> None:
         q = visible(on_schedule(lambda b: crossings(str(tv4_dir), u_col, b), sched), ())  # search below
         hosts = by_source_host(q, u_col) if not q.empty else q
         if raised is not None and not hosts.empty:
-            hosts = with_soc_status(hosts, "host", "primary_src_comp", raised)
+            hosts = with_soc_status(hosts, "host", "primary_src_comp", raised, actions=actions)
         if search and not hosts.empty:
             hosts = hosts[(hosts["primary_src_comp"] + " " + hosts["accounts"]).str.lower().str.contains(search)]
         if hosts.empty:
@@ -365,6 +445,7 @@ def render() -> None:
         else:
             hosts = hosts.sort_values("raised_at", ascending=False).reset_index(drop=True)
             sel = _table(hosts, {
+                **soc_col,
                 "Day": "day",
                 "Alert hour": "hour_of_day",
                 "Raised at": lambda d: d["raised_at"].map(clock.moment),
@@ -374,8 +455,7 @@ def render() -> None:
                 "Top score": lambda d: d["score"].round(2),
                 "X (day)": lambda d: d["threshold"].round(2),
                 "Targets": "targets",
-                **soc_col,
-            }, "v3_host_table", show_rt, "is_redteam")
+            }, "v3_host_table", show_rt, "is_redteam", ("primary_src_comp", "day"))
             if sel is not None:
                 if raised is not None:
                     _decision(root, sel, "host", sel["primary_src_comp"], now, "v3_decide_host")
