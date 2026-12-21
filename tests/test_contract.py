@@ -10,10 +10,11 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 import duckdb
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -123,7 +124,7 @@ def _write_checks_via_cli(out: Path, layer: str, checks_path: Path, days: str | 
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def test_contract_definitions_and_sql_isolation():
+def _test_contract_definitions_and_sql_isolation():
     assert set(contract.LAYERS) == {"clean", "curated"}
     assert set(contract.CLEAN_TABLES) == {"auth"}
     assert set(contract.CURATED_TABLES) == {
@@ -151,11 +152,11 @@ def test_contract_definitions_and_sql_isolation():
         "04_dim_user.sql",
         "05_dim_host.sql",
     ]
-    with pytest.raises(ValueError):
+    with unittest.TestCase().assertRaises(ValueError):
         contract.rule_sql_files("unknown")
 
 
-def test_manifest_build_determinism_and_no_abs_paths(tmp_path: Path):
+def _test_manifest_build_determinism_and_no_abs_paths(tmp_path: Path):
     out = tmp_path / "data"
     lineage = tmp_path / "lineage"
     _build_synthetic_raw(out)
@@ -192,7 +193,7 @@ def test_manifest_build_determinism_and_no_abs_paths(tmp_path: Path):
             assert "files" not in tinfo
 
 
-def test_checks_pass_shape_and_days_scoping(tmp_path: Path):
+def _test_checks_pass_shape_and_days_scoping(tmp_path: Path):
     out = tmp_path / "data"
     lineage = tmp_path / "lineage"
     _build_synthetic_raw(out)
@@ -231,7 +232,7 @@ def test_checks_pass_shape_and_days_scoping(tmp_path: Path):
     assert all(status == "PASS" for status in cur_one.values()), cur_one
 
 
-def test_checks_catch_injected_faults(tmp_path: Path):
+def _test_checks_catch_injected_faults(tmp_path: Path):
     out = tmp_path / "data"
     lineage = tmp_path / "lineage"
     _build_synthetic_raw(out)
@@ -292,7 +293,7 @@ def test_checks_catch_injected_faults(tmp_path: Path):
     assert k_status2["K25"] == "FAIL"
 
 
-def test_verify_layer_all_four_states(tmp_path: Path):
+def _test_verify_layer_all_four_states(tmp_path: Path):
     out = tmp_path / "data"
     lineage = tmp_path / "lineage"
     clean_checks = tmp_path / "clean_checks.json"
@@ -390,3 +391,31 @@ def test_verify_layer_all_four_states(tmp_path: Path):
     v_up = verify_layer.verify(out, "curated", checks_path=cur_checks)
     assert v_up["status"] == "STALE"
     assert v_up["diffs"]["upstream_changed"] is True
+
+
+class ContractTests(unittest.TestCase):
+    """The checks above, run by the team's runner (python -m unittest discover -s tests); pytest runs them
+    too. Each gets its own temporary folder, as pytest's tmp_path gave."""
+
+    def test_contract_definitions_and_sql_isolation(self):
+        _test_contract_definitions_and_sql_isolation()
+
+    def test_manifest_build_determinism_and_no_abs_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_manifest_build_determinism_and_no_abs_paths(Path(tmp))
+
+    def test_checks_pass_shape_and_days_scoping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_checks_pass_shape_and_days_scoping(Path(tmp))
+
+    def test_checks_catch_injected_faults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_checks_catch_injected_faults(Path(tmp))
+
+    def test_verify_layer_all_four_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_verify_layer_all_four_states(Path(tmp))
+
+
+if __name__ == "__main__":
+    unittest.main()

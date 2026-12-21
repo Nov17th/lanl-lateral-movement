@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import shutil
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 import duckdb
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -102,7 +103,7 @@ def _scalar(path: Path, expr: str):
         return con.execute(f"SELECT {expr} FROM read_parquet('{escaped}')").fetchone()[0]
 
 
-def test_clean_fault_functions(tmp_path: Path):
+def _test_clean_fault_functions(tmp_path: Path):
     base = tmp_path / "base"
     _make_sample(base)
     cpath = lambda d: d / "clean" / "auth" / "day=2" / "data_0.parquet"  # noqa: E731
@@ -173,7 +174,7 @@ def test_clean_fault_functions(tmp_path: Path):
     assert cpath(d1).read_bytes() == cpath(d2).read_bytes()
 
 
-def test_curated_fault_functions_and_k27(tmp_path: Path):
+def _test_curated_fault_functions_and_k27(tmp_path: Path):
     base = tmp_path / "base"
     _make_sample(base)
 
@@ -223,3 +224,20 @@ def test_curated_fault_functions_and_k27(tmp_path: Path):
     assert _scalar(d / "curated" / "edge.parquet", "count(*) FILTER (WHERE is_local IS DISTINCT FROM (src_comp = dst_comp))") == 1
     k_res = {r["id"]: r["status"] for r in check_curated.run_checks(d, days=[2], verbose=False)}
     assert k_res["K27"] == "FAIL"
+
+
+class FaultInjectionTests(unittest.TestCase):
+    """The checks above, run by the team's runner (python -m unittest discover -s tests); pytest runs them
+    too. Each gets its own temporary folder, as pytest's tmp_path gave."""
+
+    def test_clean_fault_functions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_clean_fault_functions(Path(tmp))
+
+    def test_curated_fault_functions_and_k27(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_curated_fault_functions_and_k27(Path(tmp))
+
+
+if __name__ == "__main__":
+    unittest.main()
