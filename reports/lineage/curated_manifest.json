@@ -1,0 +1,579 @@
+{
+  "schema_version": 1,
+  "layer": "curated",
+  "created_utc": "2026-12-20T02:21:35Z",
+  "git": {
+    "commit": "d44b18b41218764b32031eb1943aff7a1fac2305",
+    "dirty": true
+  },
+  "rules_sql": {
+    "pipeline/curated/00_flow_coverage.sql": "18878fbe11ffb17fd522cd97bcf7a43c3f89cb68391c0e2ab52c7ef84fe16c29",
+    "pipeline/curated/01_edge_day.sql": "119185b0ade3ce110dbe38dd19493b06b522da76f7d39d23fb0f616b0205f253",
+    "pipeline/curated/02_host_day.sql": "8b8b17a3a8e170c2623a8bbf63c013305ff6cc4e7ef35bfba5ede0fa912e61d1",
+    "pipeline/curated/03_edge.sql": "1f9f2745345cd4bcd3df1ce910c45ce48227332c10167add216e868e80f68f5f",
+    "pipeline/curated/04_dim_user.sql": "9ca5136b8ed9ffd7a552bb74175ad3bc8a856ab24701661a0ab1dba362603719",
+    "pipeline/curated/05_dim_host.sql": "88ecbc3340775961e6d3816aff207409772371e7644ad663fb0807b0f42fbb6d"
+  },
+  "upstream": {
+    "clean_manifest_fingerprint": "ac7fc979591e5ba868c62ff8965a184f03aeedb0673afeb2cd83054b6ab0b93a"
+  },
+  "tables": {
+    "flow_coverage": {
+      "rel_path": "curated/flow_coverage.parquet",
+      "partitioned_by": [],
+      "schema": [
+        [
+          "day",
+          "BIGINT"
+        ],
+        [
+          "flow_rows",
+          "BIGINT"
+        ],
+        [
+          "ratio_to_full_day",
+          "DOUBLE"
+        ],
+        [
+          "flow_coverage",
+          "VARCHAR"
+        ]
+      ],
+      "schema_hash": "290ece2c3da656afe1f3d29024eb91adb220d3d4df5f4a8b4ff7afa11f68fea9",
+      "schema_consistent": true,
+      "total_rows": 58,
+      "n_days": null,
+      "days": null,
+      "rows_by_day": null,
+      "n_files": 1,
+      "total_bytes": 1415
+    },
+    "edge_day": {
+      "rel_path": "curated/edge_day",
+      "partitioned_by": [
+        "day"
+      ],
+      "schema": [
+        [
+          "day",
+          "BIGINT"
+        ],
+        [
+          "src_user",
+          "VARCHAR"
+        ],
+        [
+          "src_comp",
+          "VARCHAR"
+        ],
+        [
+          "dst_comp",
+          "VARCHAR"
+        ],
+        [
+          "is_local",
+          "BOOLEAN"
+        ],
+        [
+          "n_logon",
+          "BIGINT"
+        ],
+        [
+          "n_ntlm",
+          "BIGINT"
+        ],
+        [
+          "first_time",
+          "BIGINT"
+        ],
+        [
+          "last_time",
+          "BIGINT"
+        ]
+      ],
+      "schema_hash": "7b277a168d36b07233e8c2a379c15ba49f87b289a1bc022014d068fb983d9a88",
+      "schema_consistent": true,
+      "total_rows": 3779984,
+      "n_days": 58,
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58
+      ],
+      "rows_by_day": {
+        "1": 64277,
+        "2": 66981,
+        "3": 52793,
+        "4": 28635,
+        "5": 29833,
+        "6": 78156,
+        "7": 80921,
+        "8": 81677,
+        "9": 81202,
+        "10": 62434,
+        "11": 32468,
+        "12": 34019,
+        "13": 81587,
+        "14": 82784,
+        "15": 88797,
+        "16": 79109,
+        "17": 60852,
+        "18": 30275,
+        "19": 31679,
+        "20": 30592,
+        "21": 79981,
+        "22": 82471,
+        "23": 81546,
+        "24": 61635,
+        "25": 33138,
+        "26": 34289,
+        "27": 79438,
+        "28": 81184,
+        "29": 83765,
+        "30": 81084,
+        "31": 61806,
+        "32": 34338,
+        "33": 35671,
+        "34": 82673,
+        "35": 86607,
+        "36": 88522,
+        "37": 85756,
+        "38": 64594,
+        "39": 34033,
+        "40": 33253,
+        "41": 89504,
+        "42": 90449,
+        "43": 89739,
+        "44": 87492,
+        "45": 62334,
+        "46": 35691,
+        "47": 37046,
+        "48": 36151,
+        "49": 88992,
+        "50": 91207,
+        "51": 98241,
+        "52": 66865,
+        "53": 31064,
+        "54": 32087,
+        "55": 89026,
+        "56": 89802,
+        "57": 89975,
+        "58": 89464
+      },
+      "n_files": 58,
+      "total_bytes": 62310799
+    },
+    "host_day": {
+      "rel_path": "curated/host_day",
+      "partitioned_by": [
+        "day"
+      ],
+      "schema": [
+        [
+          "day",
+          "BIGINT"
+        ],
+        [
+          "host",
+          "VARCHAR"
+        ],
+        [
+          "n_logon_out",
+          "BIGINT"
+        ],
+        [
+          "n_dst_hosts",
+          "BIGINT"
+        ],
+        [
+          "n_users_out",
+          "BIGINT"
+        ],
+        [
+          "n_logon_in",
+          "BIGINT"
+        ],
+        [
+          "n_src_hosts_in",
+          "BIGINT"
+        ],
+        [
+          "n_users_in",
+          "BIGINT"
+        ],
+        [
+          "n_flows_out",
+          "BIGINT"
+        ],
+        [
+          "fanout_smb_rpc",
+          "BIGINT"
+        ],
+        [
+          "flow_coverage",
+          "VARCHAR"
+        ]
+      ],
+      "schema_hash": "3d81a2579d23640e1f29af0bc319e681e3c6ce4c84262565909d9697f8fdefb5",
+      "schema_consistent": true,
+      "total_rows": 482894,
+      "n_days": 58,
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58
+      ],
+      "rows_by_day": {
+        "1": 8826,
+        "2": 9338,
+        "3": 8439,
+        "4": 6340,
+        "5": 6274,
+        "6": 10521,
+        "7": 10895,
+        "8": 10702,
+        "9": 10861,
+        "10": 9420,
+        "11": 6592,
+        "12": 6410,
+        "13": 10698,
+        "14": 10885,
+        "15": 10899,
+        "16": 9737,
+        "17": 7926,
+        "18": 5359,
+        "19": 5231,
+        "20": 5336,
+        "21": 9893,
+        "22": 10069,
+        "23": 10045,
+        "24": 8252,
+        "25": 5401,
+        "26": 5235,
+        "27": 9704,
+        "28": 9743,
+        "29": 9819,
+        "30": 9850,
+        "31": 8158,
+        "32": 5544,
+        "33": 5520,
+        "34": 9821,
+        "35": 9938,
+        "36": 9975,
+        "37": 10026,
+        "38": 8005,
+        "39": 5115,
+        "40": 4979,
+        "41": 9826,
+        "42": 9807,
+        "43": 9774,
+        "44": 9669,
+        "45": 7653,
+        "46": 5191,
+        "47": 5126,
+        "48": 5262,
+        "49": 9700,
+        "50": 9796,
+        "51": 9901,
+        "52": 7598,
+        "53": 4579,
+        "54": 4519,
+        "55": 9360,
+        "56": 9704,
+        "57": 9803,
+        "58": 9845
+      },
+      "n_files": 58,
+      "total_bytes": 4463504
+    },
+    "edge": {
+      "rel_path": "curated/edge.parquet",
+      "partitioned_by": [],
+      "schema": [
+        [
+          "src_user",
+          "VARCHAR"
+        ],
+        [
+          "src_comp",
+          "VARCHAR"
+        ],
+        [
+          "dst_comp",
+          "VARCHAR"
+        ],
+        [
+          "is_local",
+          "BOOLEAN"
+        ],
+        [
+          "first_time",
+          "BIGINT"
+        ],
+        [
+          "first_day",
+          "BIGINT"
+        ],
+        [
+          "last_day",
+          "BIGINT"
+        ],
+        [
+          "n_days",
+          "BIGINT"
+        ],
+        [
+          "n_logon",
+          "BIGINT"
+        ],
+        [
+          "n_ntlm",
+          "BIGINT"
+        ]
+      ],
+      "schema_hash": "92abcc427b1933ac00e0c1a5611b72f11effa41ecd7ce78bdd8465738e1592fb",
+      "schema_consistent": true,
+      "total_rows": 435282,
+      "n_days": null,
+      "days": null,
+      "rows_by_day": null,
+      "n_files": 1,
+      "total_bytes": 6655393
+    },
+    "dim_user": {
+      "rel_path": "curated/dim_user.parquet",
+      "partitioned_by": [],
+      "schema": [
+        [
+          "src_user",
+          "VARCHAR"
+        ],
+        [
+          "domain",
+          "VARCHAR"
+        ],
+        [
+          "first_day",
+          "BIGINT"
+        ],
+        [
+          "last_day",
+          "BIGINT"
+        ],
+        [
+          "n_active_days",
+          "BIGINT"
+        ],
+        [
+          "n_logon",
+          "BIGINT"
+        ],
+        [
+          "n_logon_remote",
+          "BIGINT"
+        ],
+        [
+          "n_src_hosts",
+          "BIGINT"
+        ],
+        [
+          "n_dst_hosts",
+          "BIGINT"
+        ],
+        [
+          "n_ntlm",
+          "BIGINT"
+        ]
+      ],
+      "schema_hash": "615c537c90736e535187ccc41ce56d5c4d8ecb06e480a04ceaaa27473e60ddf0",
+      "schema_consistent": true,
+      "total_rows": 11442,
+      "n_days": null,
+      "days": null,
+      "rows_by_day": null,
+      "n_files": 1,
+      "total_bytes": 227627
+    },
+    "dim_host": {
+      "rel_path": "curated/dim_host.parquet",
+      "partitioned_by": [],
+      "schema": [
+        [
+          "host",
+          "VARCHAR"
+        ],
+        [
+          "first_day",
+          "BIGINT"
+        ],
+        [
+          "last_day",
+          "BIGINT"
+        ],
+        [
+          "n_active_days",
+          "BIGINT"
+        ],
+        [
+          "n_logon_in",
+          "BIGINT"
+        ],
+        [
+          "n_users_in",
+          "BIGINT"
+        ],
+        [
+          "n_src_hosts_in",
+          "BIGINT"
+        ],
+        [
+          "n_logon_out",
+          "BIGINT"
+        ],
+        [
+          "n_users_out",
+          "BIGINT"
+        ],
+        [
+          "n_dst_hosts",
+          "BIGINT"
+        ],
+        [
+          "n_logon_local",
+          "BIGINT"
+        ],
+        [
+          "in_auth",
+          "BOOLEAN"
+        ],
+        [
+          "in_flows",
+          "BOOLEAN"
+        ],
+        [
+          "role",
+          "VARCHAR"
+        ]
+      ],
+      "schema_hash": "129677b7a02f21a426c98ab51521f332d6f9ab396f549942e66d998631e6fd44",
+      "schema_consistent": true,
+      "total_rows": 15574,
+      "n_days": null,
+      "days": null,
+      "rows_by_day": null,
+      "n_files": 1,
+      "total_bytes": 238406
+    }
+  },
+  "fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183"
+}

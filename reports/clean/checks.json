@@ -1,0 +1,348 @@
+{
+  "layer": "clean",
+  "checked_utc": "2026-12-20T02:24:07Z",
+  "days": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58
+  ],
+  "manifest_fingerprint": "ac7fc979591e5ba868c62ff8965a184f03aeedb0673afeb2cd83054b6ab0b93a",
+  "summary": {
+    "total": 31,
+    "pass": 31,
+    "fail": 0,
+    "skip": 0
+  },
+  "checks": [
+    {
+      "id": "C01",
+      "check": "clean auth has the same columns and types as raw auth",
+      "status": "PASS",
+      "value": "time, src_user, dst_user, src_comp, dst_comp, auth_type, logon_type, auth_orient, outcome, day",
+      "expect": "matches raw and contract"
+    },
+    {
+      "id": "C02",
+      "check": "clean rows = raw rows passing HUMAN_OK, every day",
+      "status": "PASS",
+      "value": "days differing=0, raw human=331,860,902, clean=331,860,902, days=58",
+      "expect": "days differing=0"
+    },
+    {
+      "id": "C03",
+      "check": "clean rows per auth_orient = raw rows passing HUMAN_OK",
+      "status": "PASS",
+      "value": "kinds differing=0",
+      "expect": "kinds differing=0"
+    },
+    {
+      "id": "C04",
+      "check": "clean outcome is Success only",
+      "status": "PASS",
+      "value": "other rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C05",
+      "check": "clean src_user is a human account U<n>@<domain>",
+      "status": "PASS",
+      "value": "other rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C06",
+      "check": "clean auth_type: no '?' outside LogOn",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C07",
+      "check": "clean auth_type: no 'N/A' on LogOn",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C08",
+      "check": "clean logon_type: no '?' outside LogOn",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C09",
+      "check": "clean logon_type: no 'N/A' on LogOn",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C10",
+      "check": "clean auth_type in N/A, ?, Kerberos, NTLM, Negotiate, MSV1_0 (no truncated spelling left)",
+      "status": "PASS",
+      "value": "other values=[]",
+      "expect": "no other values"
+    },
+    {
+      "id": "C11",
+      "check": "clean MSV1_0 rows = raw human rows with any spelling of it",
+      "status": "PASS",
+      "value": "21,703 vs raw 21,703",
+      "expect": "equal"
+    },
+    {
+      "id": "C12",
+      "check": "no NULL or empty value in clean",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C13",
+      "check": "clean: day = (time - 1) // 86400 + 1, within 1..58",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C14",
+      "check": "no duplicate rows in clean auth (all columns)",
+      "status": "PASS",
+      "value": "duplicates=0, days=58",
+      "expect": "duplicates=0"
+    },
+    {
+      "id": "C15",
+      "check": "cleaning loses no red team step that raw auth has",
+      "status": "PASS",
+      "value": "735 vs 735",
+      "expect": "equal"
+    },
+    {
+      "id": "C16",
+      "check": "no NULL or empty value in flows",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C17",
+      "check": "flows: day = (time - 1) // 86400 + 1, within 1..58",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C18",
+      "check": "no '?' in flows (src_comp, src_port, dst_comp, dst_port)",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C19",
+      "check": "flows has the columns of the converted file",
+      "status": "PASS",
+      "value": [
+        "time",
+        "duration",
+        "src_comp",
+        "src_port",
+        "dst_comp",
+        "dst_port",
+        "protocol",
+        "packets",
+        "bytes",
+        "day"
+      ],
+      "expect": [
+        "time",
+        "duration",
+        "src_comp",
+        "src_port",
+        "dst_comp",
+        "dst_port",
+        "protocol",
+        "packets",
+        "bytes",
+        "day"
+      ]
+    },
+    {
+      "id": "C20",
+      "check": "no NULL or empty value in dns",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C21",
+      "check": "dns: day = (time - 1) // 86400 + 1, within 1..58",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C22",
+      "check": "no '?' in dns (src_comp, resolved_comp)",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C23",
+      "check": "dns has the columns of the converted file",
+      "status": "PASS",
+      "value": [
+        "time",
+        "src_comp",
+        "resolved_comp",
+        "day"
+      ],
+      "expect": [
+        "time",
+        "src_comp",
+        "resolved_comp",
+        "day"
+      ]
+    },
+    {
+      "id": "C24",
+      "check": "no NULL or empty value in proc",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C25",
+      "check": "proc: day = (time - 1) // 86400 + 1, within 1..58",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C26",
+      "check": "no '?' in proc (user, comp, proc, start_end)",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C27",
+      "check": "proc has the columns of the converted file",
+      "status": "PASS",
+      "value": [
+        "time",
+        "user",
+        "comp",
+        "proc",
+        "start_end",
+        "day"
+      ],
+      "expect": [
+        "time",
+        "user",
+        "comp",
+        "proc",
+        "start_end",
+        "day"
+      ]
+    },
+    {
+      "id": "C28",
+      "check": "no NULL or empty value in redteam",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C29",
+      "check": "redteam: day = (time - 1) // 86400 + 1, within 1..58",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C30",
+      "check": "no '?' in redteam (user, src_comp, dst_comp)",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "C31",
+      "check": "redteam has the columns of the converted file",
+      "status": "PASS",
+      "value": [
+        "time",
+        "user",
+        "src_comp",
+        "dst_comp",
+        "day"
+      ],
+      "expect": [
+        "time",
+        "user",
+        "src_comp",
+        "dst_comp",
+        "day"
+      ]
+    }
+  ]
+}

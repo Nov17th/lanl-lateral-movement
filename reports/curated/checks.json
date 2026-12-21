@@ -1,0 +1,262 @@
+{
+  "layer": "curated",
+  "checked_utc": "2026-12-20T02:58:30Z",
+  "days": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58
+  ],
+  "manifest_fingerprint": "73fc1ac672dab274b7f6b7c18b04ebc840778d5c141c2095e44f1d948ddc7183",
+  "summary": {
+    "total": 27,
+    "pass": 27,
+    "fail": 0,
+    "skip": 0
+  },
+  "checks": [
+    {
+      "id": "K01",
+      "check": "unique key flow_coverage(day)",
+      "status": "PASS",
+      "value": "rows=58 distinct=58",
+      "expect": "rows = distinct"
+    },
+    {
+      "id": "K02",
+      "check": "unique key edge_day(day, src_user, src_comp, dst_comp)",
+      "status": "PASS",
+      "value": "rows=3,779,984 distinct=3,779,984",
+      "expect": "rows = distinct"
+    },
+    {
+      "id": "K03",
+      "check": "unique key host_day(day, host)",
+      "status": "PASS",
+      "value": "rows=482,894 distinct=482,894",
+      "expect": "rows = distinct"
+    },
+    {
+      "id": "K04",
+      "check": "unique key edge(src_user, src_comp, dst_comp)",
+      "status": "PASS",
+      "value": "rows=435,282 distinct=435,282",
+      "expect": "rows = distinct"
+    },
+    {
+      "id": "K05",
+      "check": "unique key dim_user(src_user)",
+      "status": "PASS",
+      "value": "rows=11,442 distinct=11,442",
+      "expect": "rows = distinct"
+    },
+    {
+      "id": "K06",
+      "check": "unique key dim_host(host)",
+      "status": "PASS",
+      "value": "rows=15,574 distinct=15,574",
+      "expect": "rows = distinct"
+    },
+    {
+      "id": "K07",
+      "check": "sum(edge_day.n_logon) = LogOn rows of clean auth",
+      "status": "PASS",
+      "value": "124,409,154 vs 124,409,154",
+      "expect": "equal"
+    },
+    {
+      "id": "K08",
+      "check": "sum(edge.n_logon) = LogOn rows of clean auth",
+      "status": "PASS",
+      "value": "124,409,154 vs 124,409,154",
+      "expect": "equal"
+    },
+    {
+      "id": "K09",
+      "check": "sum(dim_user.n_logon) = LogOn rows of clean auth",
+      "status": "PASS",
+      "value": "124,409,154 vs 124,409,154",
+      "expect": "equal"
+    },
+    {
+      "id": "K10",
+      "check": "sum(edge.n_ntlm) = NTLM LogOn rows of clean auth",
+      "status": "PASS",
+      "value": "11,134,505 vs 11,134,505",
+      "expect": "equal"
+    },
+    {
+      "id": "K11",
+      "check": "dim_user rows = distinct users with a LogOn",
+      "status": "PASS",
+      "value": "11,442 vs 11,442",
+      "expect": "equal"
+    },
+    {
+      "id": "K12",
+      "check": "dim_host rows = hosts in LogOn (src or dst) or flows (src)",
+      "status": "PASS",
+      "value": "15,574 vs 15,574",
+      "expect": "equal"
+    },
+    {
+      "id": "K13",
+      "check": "edge rows = distinct (user, src, dst) of LogOn",
+      "status": "PASS",
+      "value": "435,282 vs 435,282",
+      "expect": "equal"
+    },
+    {
+      "id": "K14",
+      "check": "host_day flow columns = raw flows (all days, all hosts)",
+      "status": "PASS",
+      "value": "mismatches=0",
+      "expect": 0
+    },
+    {
+      "id": "K15",
+      "check": "sum(host_day.n_flows_out) = flows rows",
+      "status": "PASS",
+      "value": "129,977,412 vs 129,977,412",
+      "expect": "equal"
+    },
+    {
+      "id": "K16",
+      "check": "flow columns NULL iff flow_coverage = 'none'",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "K17",
+      "check": "no NULL in edge_day",
+      "status": "PASS",
+      "value": "rows with NULL=0",
+      "expect": 0
+    },
+    {
+      "id": "K18",
+      "check": "no NULL in edge",
+      "status": "PASS",
+      "value": "rows with NULL=0",
+      "expect": 0
+    },
+    {
+      "id": "K19",
+      "check": "no NULL in dim_user",
+      "status": "PASS",
+      "value": "rows with NULL=0",
+      "expect": 0
+    },
+    {
+      "id": "K20",
+      "check": "no NULL in dim_host",
+      "status": "PASS",
+      "value": "rows with NULL=0",
+      "expect": 0
+    },
+    {
+      "id": "K21",
+      "check": "no NULL in flow_coverage",
+      "status": "PASS",
+      "value": "rows with NULL=0",
+      "expect": 0
+    },
+    {
+      "id": "K22",
+      "check": "no NULL in host_day key and auth columns",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "K23",
+      "check": "edge: first_day <= last_day, n_days <= last-first+1, n_ntlm <= n_logon, n_logon >= n_days",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "K24",
+      "check": "edge.first_day = day of first_time",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "K25",
+      "check": "dim_host.role in (server, workstation, other)",
+      "status": "PASS",
+      "value": "rows=0",
+      "expect": 0
+    },
+    {
+      "id": "K26",
+      "check": "all 6 curated tables match contract columns and types",
+      "status": "PASS",
+      "value": "6/6 match",
+      "expect": "6/6 match"
+    },
+    {
+      "id": "K27",
+      "check": "edge and edge_day: is_local equals (src_comp = dst_comp)",
+      "status": "PASS",
+      "value": "edge=0, edge_day=0",
+      "expect": 0
+    }
+  ]
+}
