@@ -9,7 +9,7 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from dashboard import clock
-from dashboard.views import alert_queue, entity_profile, host_groups, spread_graph
+from dashboard.views import activity_heatmap, alert_queue, entity_profile, host_groups, spread_graph
 
 
 APP = str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py")
@@ -33,6 +33,14 @@ class AlertHandoffTests(unittest.TestCase):
         self.patches.enter_context(patch.object(entity_profile, "entities", return_value=["U_TEST", "C_TEST"]))
         self.profile = self.patches.enter_context(patch.object(
             entity_profile, "profile", return_value=(pd.DataFrame(), False)))
+        # V2 on stand-in data: with LANL_OUT set, the real entity list would not hold the test's names
+        self.patches.enter_context(patch.object(activity_heatmap, "data_root", return_value=Path("fixture")))
+        self.patches.enter_context(patch.object(activity_heatmap, "available_days", return_value=[1, 2, 3, 4]))
+        self.patches.enter_context(patch.object(activity_heatmap, "entities", return_value=["U_TEST", "C_TEST"]))
+        self.patches.enter_context(patch.object(
+            activity_heatmap, "hourly_counts",
+            side_effect=lambda root, kind, ids, *days, now=None: pd.DataFrame(
+                [(e, h, 0) for e in ids for h in range(24)], columns=["entity", "hour", "login_count"])))
         self.patches.enter_context(patch.object(spread_graph, "_root_or_stop", return_value="fixture"))
         self.spread = self.patches.enter_context(patch.object(spread_graph, "render_spread"))
         self.patches.enter_context(patch.object(host_groups, "_roots_or_stop", return_value=("fixture", "fixture")))
@@ -76,6 +84,7 @@ class AlertHandoffTests(unittest.TestCase):
                 self.assertEqual(app.session_state["dashboard_view"], "V2")
                 self.assertEqual(app.session_state["v2_kind"], v2_kind)
                 self.assertEqual(app.session_state[f"v2_entities_{kind}"], [entity])
+                self.assertEqual(app.multiselect(key=f"v2_entities_{kind}").value, [entity])  # shown on screen
                 self.assertEqual(app.session_state["v2_start_day"], 3)  # 24 h before the alert hour
 
     def test_profile_changes_alert_and_hides_it_after_backward_clock_move(self):
