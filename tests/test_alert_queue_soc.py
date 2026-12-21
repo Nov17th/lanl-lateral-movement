@@ -106,8 +106,8 @@ class V3WithTheSocTests(unittest.TestCase):
         page = self._open(at(6, 12, 0))
         self.assertFalse(page.exception)
         table = page.dataframe[0].value
-        self.assertIn("SOC status", table.columns)
-        self.assertIn(v3.WARMUP, set(table["SOC status"]))
+        self.assertEqual(list(table.columns[:2]), ["Status", "Actions"])  # first, so a decision shows unopened
+        self.assertIn("Warm-up", set(table["Status"]))
         self.assertEqual(page.select_slider(key=v3.BUDGET_KEY).value, sr.budget_now({}, at(6, 12, 0)))
         page.select_slider(key=v3.BUDGET_KEY).set_value(50).run()
         self.assertEqual(page.session_state[sr.SCHEDULE_KEY][-1], (at(6, 12, 0), 50))

@@ -21,7 +21,7 @@ class DashboardShellTests(unittest.TestCase):
         app.selectbox(key="clock_day_0").set_value(2).run()
         app.number_input(key="clock_hour_0").set_value(6).run()
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
-        app.radio(key="dashboard_view").set_value("V4").run()
+        app.segmented_control(key="dashboard_view").set_value("V4").run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["clock_value"], 86400 + 6 * 3600)
         app.button(key="clock_toggle").click().run()
@@ -34,9 +34,15 @@ class DashboardShellTests(unittest.TestCase):
         self.assertEqual(app.radio(key="soc_mode_switch").value, soc.MANUAL)  # on duty by default
         app.radio(key="soc_mode_switch").set_value(soc.AUTO).run()
         self.assertEqual(app.session_state[sr.MODE_KEY], soc.AUTO)
-        app.radio(key="dashboard_view").set_value("V5").run()
+        app.segmented_control(key="dashboard_view").set_value("V5").run()
         self.assertFalse(app.exception)
         self.assertEqual(app.radio(key="soc_mode_switch").value, soc.AUTO)  # kept across views
+
+    def test_the_lineage_names_the_views_as_the_menu_does(self):
+        from dashboard.app import VIEWS
+        from pipeline import lineage_spec
+        views = {n.label for n in lineage_spec.NODES if n.layer == "views"}
+        self.assertEqual(views, set(VIEWS) - {"Overview"})
 
 
 if __name__ == "__main__":

@@ -120,7 +120,8 @@ def timeline(data, metric, label, highlights=None):
 
 
 def render():
-    st.header("V1 · Hourly network rhythm")
+    if not clock.in_shell():
+        st.header("V1 · Hourly network rhythm")
     now = clock.ensure()
     try:
         data = tv2_data.load("network_hourly.parquet")
@@ -128,8 +129,8 @@ def render():
     except FileNotFoundError:
         st.info("The V1 aggregate data package is missing. Prepare the data before opening this view.")
         return
-    st.caption("For SOC leads · Find elevated activity and prioritize periods for lateral-movement review.")
-    st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
+    if not clock.in_shell():   # in the dashboard the bar shows the moment
+        st.caption(f"As of {clock.moment(now)} · Hourly totals appear when each hour ends.")
     controls = st.container(horizontal=True, gap="medium", key="v1_controls")
     choice = controls.selectbox("Metric", list(METRICS), key="v1_metric", width=280)
     metric, label = METRICS[choice]

@@ -1,6 +1,14 @@
 [theme]
-primaryColor = "#2563eb"
+# Controls in a neutral ink, so colour is left to the data (blue is a data colour in style.BLUE)
+primaryColor = "#334155"
 backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f1f5f9"
 textColor = "#172033"
 font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[global]
+# The shell gives each view's settings back when it is drawn again (dashboard/app.py), also to widgets with a default
+disableWidgetStateDuplicationWarning = true

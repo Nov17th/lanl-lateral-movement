@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 import duckdb
@@ -15,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 from pipeline import build_lineage as bl, layer_manifest, lineage_spec as ls  # noqa: E402
 
 
-def test_lineage_spec_integrity():
+def _test_lineage_spec_integrity():
     ids = [n.id for n in ls.NODES]
     assert len(ids) == len(set(ids)), "duplicate node IDs"
     valid_owners = {"TV1", "TV2", "TV3", "TV4", "TV5", "TV6"}
@@ -50,7 +52,7 @@ def test_lineage_spec_integrity():
             dfs(nid)
 
 
-def test_lineage_edges_match_real_consumer_code():
+def _test_lineage_edges_match_real_consumer_code():
     """Verify every consumer file in lineage_spec references its declared token."""
     for edge in ls.EDGES:
         consumer = REPO_ROOT / edge.consumer_file
@@ -69,7 +71,7 @@ def _write_pq(path: Path, query: str) -> None:
         con.execute(f"COPY ({query}) TO '{escaped}' (FORMAT parquet)")
 
 
-def test_build_lineage_statuses_and_stale_upstream(tmp_path: Path):
+def _test_build_lineage_statuses_and_stale_upstream(tmp_path: Path):
     out = tmp_path / "data"
     # Tiny clean + curated layers matching contract columns.
     _write_pq(
@@ -149,3 +151,22 @@ def test_build_lineage_statuses_and_stale_upstream(tmp_path: Path):
     by_id_stale = {n["id"]: n for n in lin_stale["nodes"]}
     assert by_id_stale["curated.edge"]["status"] == "STALE"
     assert by_id_stale["V2"]["status"] == "STALE"
+
+
+class LineageTests(unittest.TestCase):
+    """The checks above, run by the team's runner (python -m unittest discover -s tests); pytest runs them
+    too. Each gets its own temporary folder, as pytest's tmp_path gave."""
+
+    def test_lineage_spec_integrity(self):
+        _test_lineage_spec_integrity()
+
+    def test_lineage_edges_match_real_consumer_code(self):
+        _test_lineage_edges_match_real_consumer_code()
+
+    def test_build_lineage_statuses_and_stale_upstream(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _test_build_lineage_statuses_and_stale_upstream(Path(tmp))
+
+
+if __name__ == "__main__":
+    unittest.main()
