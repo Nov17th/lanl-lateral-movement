@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write manifests for the TV3 clean and curated Parquet layers.
+"""Write manifests for the clean and curated Parquet layers.
 
     python pipeline/layer_manifest.py --out <LANL_OUT> --layer {clean,curated,all}
         [--lineage-dir reports/lineage] [--no-lineage-copy]
@@ -7,12 +7,12 @@
 Writes <out>/clean/_manifest.json and/or <out>/curated/_manifest.json containing:
   - git commit and dirty flag
   - UTC creation timestamp
-  - sha256 of each TV3 rule .sql file used by the layer
+  - sha256 of each rule .sql file used by the layer
   - per table: DuckDB schema, schema hash, rows per day (from Parquet metadata,
     no full data scan), and per-file size + Parquet footer sha256
   - for curated: the fingerprint of the clean manifest it was built from
 
-Also writes a sanitized counts-only copy (no absolute paths, no per-file map)
+Also writes a counts-only summary copy
 to reports/lineage/{clean,curated}_manifest.json unless --no-lineage-copy is set.
 """
 

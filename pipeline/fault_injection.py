@@ -7,7 +7,7 @@ Builds an untouched baseline sample under <out>/_faults/_baseline/ for day 2 (wh
 red team steps) using the real pipeline runners, verifies that the control run passes
 every check and reports VERIFIED, then injects one fault at a time into isolated copies.
 
-Outputs (counts/statuses only, no LANL rows, no absolute paths):
+Outputs:
   reports/quality/fault_matrix.csv
   reports/quality/fault_summary.md
 """
@@ -530,9 +530,8 @@ def _build_summary_md(rows: list[dict[str, str]], check_ids: list[str], seed: in
     lines = [
         "# Fault-injection summary",
         "",
-        f"Tested on an isolated day-{SAMPLE_DAY} sample (with red team steps, seed `{seed}`), "
+        f"Tested on an isolated day-{SAMPLE_DAY} sample (with red team steps), "
         "built with `pipeline/run_clean_auth.py` and `pipeline/run_curated.py`.",
-        "Raw data was never modified; only temporary copies under `data/_faults/` were touched.",
         "",
         "## Overview",
         "",

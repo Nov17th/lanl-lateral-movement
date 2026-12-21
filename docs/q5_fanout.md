@@ -1,6 +1,6 @@
 # Q5: does the source host of an alert connect to unusually many hosts over SMB/RPC?
 
-Step 5 of TV3. This page explains the result; the numbers are in `reports/q5/group_summary.csv`, built by
+Summary of Q5 results; the numbers are in `reports/q5/group_summary.csv`, built by
 `pipeline/run_q5.py` and counted again, independently, by `pipeline/check_q5.py`.
 
 ## What is measured
@@ -56,9 +56,9 @@ data supports.
   the source host, not a confirmation of each logon.
 - There are only 22 red team host-days in days 1-23 (10 for C17693, 12 for the other three).
 
-## For TV4 and V3
+## Integration with V3 alerts
 
-The TV4 column `src_fanout_rank_pct` equals `rank_all` for every alert of days 1-23 (151,983 alerts, 0 differences) and is
+The alerts column `src_fanout_rank_pct` equals `rank_all` for every alert of days 1-23 (151,983 alerts, 0 differences) and is
 empty from day 24, as agreed. Suggestion for V3: show the rank next to `src_flow_coverage`, and grey it out on `partial` days.
 
 ## Run again

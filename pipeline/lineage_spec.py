@@ -1,9 +1,8 @@
 """Declared lineage graph for the LANL lateral movement pipeline.
 
 Plain Python metadata (stdlib only) describing nodes across five layers
-(raw -> clean -> curated -> analysis -> views), their owners (TV1-TV6),
-and directed edges backed by a real source-file reference verified by
-tests/test_lineage.py so the spec cannot silently go stale.
+(raw -> clean -> curated -> analysis -> views) and directed edges backed
+by consumer file references checked in tests/test_lineage.py.
 """
 
 from __future__ import annotations
@@ -66,19 +65,19 @@ NODES: tuple[LineageNode, ...] = (
     LineageNode("curated.dim_host", "dim_host", "curated", "TV3",
                 "curated/dim_host.parquet", "pipeline/run_curated.py"),
     # Analysis layer (TV1, TV2, TV3, TV4, TV6)
-    LineageNode("tv2.rhythm", "TV2 rhythm", "analysis", "TV2",
+    LineageNode("tv2.rhythm", "network_rhythm", "analysis", "TV2",
                 "curated/tv2/network_hourly.parquet", "analysis/network_rhythm.py"),
-    LineageNode("tv2.scaling", "TV2 scaling", "analysis", "TV2",
+    LineageNode("tv2.scaling", "scaling", "analysis", "TV2",
                 "curated/tv2/scaling_results.parquet", "analysis/run_scaling.py"),
-    LineageNode("tv1.spread", "TV1 spread", "analysis", "TV1",
+    LineageNode("tv1.spread", "spread", "analysis", "TV1",
                 "analysis/spread/remote_logon.parquet", "analysis/spread.py"),
-    LineageNode("tv3.quality", "TV3 quality CSVs", "analysis", "TV3",
+    LineageNode("tv3.quality", "quality_reports", "analysis", "TV3",
                 "reports/quality", "pipeline/run_quality.py"),
-    LineageNode("tv4.alerts", "TV4 alerts", "analysis", "TV4",
+    LineageNode("tv4.alerts", "alerts", "analysis", "TV4",
                 "tv4/alerts_user_day.parquet", "analysis/score_anomalies.py"),
     LineageNode(
         "tv6.logon_proc",
-        "TV6 logon_proc",
+        "logon_proc",
         "analysis",
         "TV6",
         "curated/tv6/logon_proc",
@@ -88,7 +87,7 @@ NODES: tuple[LineageNode, ...] = (
     ),
     LineageNode(
         "tv6.machine_groups",
-        "TV6 host groups",
+        "host_groups",
         "analysis",
         "TV6",
         "curated/tv6/b4_rolling/host_group_by_day.parquet",
@@ -98,7 +97,7 @@ NODES: tuple[LineageNode, ...] = (
     ),
     LineageNode(
         "tv6.isolation_forest",
-        "TV6 IsoForest",
+        "isolation_forest",
         "analysis",
         "TV6",
         "curated/tv6/b6/eval_if_curves.parquet",

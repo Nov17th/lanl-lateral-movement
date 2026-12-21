@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Build reports/lineage/lineage.json from the declared lineage spec, manifests, checks, and TV6 metadata.
+"""Build reports/lineage/lineage.json from the declared lineage spec, manifests, and checks.
 
     python pipeline/build_lineage.py --out <LANL_OUT> [--output reports/lineage/lineage.json]
 
-Every node receives one honest status:
+Verification statuses:
   VERIFIED    verified by checks.json and matching manifest/upstream fingerprints
   STALE       manifest, files, SQL rules, or upstream fingerprint drifted
   FAILED      checks failed on the current files
   UNVERIFIED  required manifest or checks.json is missing
-  UNKNOWN     downstream output records no TV3 input fingerprint (freshness cannot be proven)
-
-Contains counts and statuses only; no LANL rows and no absolute local paths.
+  UNKNOWN     downstream output records no clean/curated input fingerprint
 """
 
 from __future__ import annotations
@@ -43,11 +41,11 @@ RAW_CHECK_IDS: dict[str, tuple[str, ...]] = {
 }
 
 UNKNOWN_REASONS: dict[str, str] = {
-    "tv1.spread": "does not record TV3 clean/auth manifest fingerprint",
-    "tv2.rhythm": "uses TV2's own inputs.json, not TV3's clean/_manifest.json fingerprint",
-    "tv2.scaling": "uses TV2's own inputs.json, not TV3's clean/_manifest.json fingerprint",
-    "tv3.quality": "reports/quality CSVs do not record TV3 clean/_manifest.json fingerprint",
-    "tv4.alerts": "does not record TV3 clean/curated manifest fingerprints",
+    "tv1.spread": "does not record clean/auth manifest fingerprint",
+    "tv2.rhythm": "uses separate inputs.json without clean/auth manifest fingerprint",
+    "tv2.scaling": "uses separate inputs.json without clean/auth manifest fingerprint",
+    "tv3.quality": "quality CSVs do not record clean/auth manifest fingerprint",
+    "tv4.alerts": "does not record clean/curated manifest fingerprints",
 }
 
 
@@ -153,7 +151,7 @@ def build_lineage(
     clean_checks_path: Path | str | None = None,
     curated_checks_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Assemble the lineage graph with honest per-node verification statuses."""
+    """Assemble the lineage graph and per-node verification statuses."""
     out = Path(out)
     cc_path = Path(clean_checks_path) if clean_checks_path else repo_root / "reports" / "clean" / "checks.json"
     kc_path = Path(curated_checks_path) if curated_checks_path else repo_root / "reports" / "curated" / "checks.json"
@@ -251,20 +249,20 @@ def build_lineage(
             rec["checks_total"] = meta["checks_total"]
             if meta["failed_checks"]:
                 rec["status"] = "FAILED"
-                rec["status_reason"] = f"TV6 checks failed: {meta['failed_checks']}"
+                rec["status_reason"] = f"checks failed: {meta['failed_checks']}"
             else:
                 rec["status"] = "UNKNOWN"
                 rec["status_reason"] = (
-                    "TV6 manifest has no TV3 clean/curated manifest fingerprint "
-                    f"(TV6 checks {meta['checks_passed']}/{meta['checks_total']} passed)"
+                    "manifest has no clean/curated input fingerprint "
+                    f"(local checks {meta['checks_passed']}/{meta['checks_total']} passed)"
                     if meta["checks_total"] is not None
-                    else "TV6 manifest has no TV3 clean/curated manifest fingerprint"
+                    else "manifest has no clean/curated input fingerprint"
                 )
 
         else:
             rec["status"] = "UNKNOWN"
             rec["status_reason"] = UNKNOWN_REASONS.get(
-                node.id, "does not record TV3 input manifest fingerprint"
+                node.id, "does not record clean/curated manifest fingerprint"
             )
 
         node_records[node.id] = rec
@@ -293,7 +291,7 @@ def build_lineage(
             reason = f"upstream stale: {', '.join(stale_u)}"
         elif unknown_u:
             status = "UNKNOWN"
-            reason = f"upstream lacks TV3 input fingerprint: {', '.join(unknown_u)}"
+            reason = f"upstream lacks clean/curated input fingerprint: {', '.join(unknown_u)}"
         elif unver_u:
             status = "UNVERIFIED"
             reason = f"upstream unverified: {', '.join(unver_u)}"

@@ -1,8 +1,6 @@
 """V8: data quality. Which source can be trusted, on which days, and what cleaning changed.
 
-Reads the small CSV files in reports/quality/ (counts only), written by pipeline/run_quality.py, so it needs no Parquet.
-Figure design follows lecture 9: columns start at 0, one-hue scale for amounts, shape as well as colour, direct labels,
-a title that states the finding, a caption under each figure, panels lettered a, b, c.
+Reads the count-only CSV files in reports/quality/, written by pipeline/run_quality.py, so it needs no Parquet.
 """
 
 import plotly.graph_objects as go
@@ -21,7 +19,7 @@ NO_DATA = "#cbd5e1"
 AXIS_TITLE = {"size": 14}
 SOURCE_LABELS = {"auth": "auth", "flows": "flows", "dns": "dns", "proc": "proc"}
 
-# Colorblind-safe status encoding: hue + shape + word label (never color alone).
+# Status encoding using distinct colour, marker shape, and glyph.
 STATUS_STYLE = {
     "VERIFIED": (TEAL, "circle", "●"),
     "STALE": (AMBER, "triangle-up", "▲"),
@@ -187,7 +185,7 @@ def lineage_figure(lineage: dict, trace_view: str | None = None) -> go.Figure:
                 continue
             hover = []
             for n in sub:
-                parts = [f"<b>{n['label']}</b> ({n['owner']})", f"Status: {n['status']}"]
+                parts = [f"<b>{n['label']}</b>", f"Status: {n['status']}"]
                 if n.get("rows") is not None:
                     parts.append(f"Rows: {n['rows']:,}")
                 if n.get("checks_total") is not None:
@@ -247,7 +245,7 @@ def lineage_figure(lineage: dict, trace_view: str | None = None) -> go.Figure:
     title_text = (
         f"Tracing {trace_view} back to raw: {len(active_nodes)} nodes along its path"
         if tracing
-        else f"{verified_n} of {total_n} pipeline nodes are VERIFIED; downstream nodes lack TV3 fingerprints"
+        else f"{verified_n} of {total_n} pipeline nodes are VERIFIED; downstream nodes lack clean/curated fingerprints"
     )
     legend_text = "     ".join(
         f'<span style="color:{color}">{glyph}</span> {status} ({counts.get(status, 0)})'
@@ -346,8 +344,7 @@ def render() -> None:
     st.subheader("Scorecard")
     st.markdown(scorecard_html(card), unsafe_allow_html=True)
     st.caption("Real gaps: for auth, LogOn rows with “?” in auth_type or logon_type (elsewhere “?” means not applicable, "
-               "before cleaning); for the other sources, NULL, “?” or empty cells. Percentages are of raw rows. "
-               "Counts come from reports/quality/, produced by pipeline/run_quality.py.")
+               "before cleaning); for the other sources, NULL, “?” or empty cells. Percentages are of raw rows.")
 
     st.subheader("Coverage by day")
     st.plotly_chart(coverage_figure(tables["rows_by_day"]), width="stretch")
@@ -380,7 +377,6 @@ def render() -> None:
         st.info("Fault matrix reports/quality/fault_matrix.csv is not available yet. Run: python pipeline/fault_injection.py --out data")
     else:
         st.plotly_chart(fault_matrix_figure(fault_df), width="stretch")
-        st.caption("Day-2 sample with 16 injected faults (seed 42). Checks skipped on all faults because dns/proc were not "
-                   "copied into the day-2 sample (C20–C27) are omitted. ★ marks faults that required adding a new check "
-                   "(F16 led to K27); F15 was edited in place after manifest writing and is caught by verify_layer via "
-                   "the Parquet footer SHA-256.")
+        st.caption("Evaluated on a day-2 sample with 16 injected faults; checks not applicable to the sample (C20–C27) "
+                   "are omitted. ★ marks faults that required a new invariant check (F16 → K27); F15 modifies a file after "
+                   "manifest creation and is caught by verify_layer.")

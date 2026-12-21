@@ -1,4 +1,4 @@
-"""Tests for the lineage specification (anti-staleness) and build_lineage status logic."""
+"""Tests for the lineage specification and build_lineage status logic."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def test_lineage_spec_integrity():
 
 
 def test_lineage_edges_match_real_consumer_code():
-    """Anti-staleness check: every consumer file in lineage_spec really references the declared token."""
+    """Verify every consumer file in lineage_spec references its declared token."""
     for edge in ls.EDGES:
         consumer = REPO_ROOT / edge.consumer_file
         assert consumer.is_file(), f"missing consumer_file: {edge.consumer_file}"

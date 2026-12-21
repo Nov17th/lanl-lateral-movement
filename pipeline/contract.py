@@ -1,4 +1,4 @@
-"""Data contracts for the TV3 clean and curated Parquet layers.
+"""Data contracts for the clean and curated Parquet layers.
 
 Pure Python metadata (stdlib only) declaring columns, DuckDB types, keys,
 day ranges, partitioning, nullability rules, invariants, and rule SQL files.

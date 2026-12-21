@@ -166,8 +166,7 @@ def build_scorecard(tables: dict[str, pd.DataFrame], conclusions: dict[str, dict
 
 
 def scorecard_html(card: pd.DataFrame) -> str:
-    """Scorecard as an HTML table in the layout of the table rules of lecture 9: no vertical rules, no rules between
-    rows, text left-aligned, numbers right-aligned with the same decimals in a column, header aligned with its data."""
+    """Render scorecard as a borderless HTML table (text left-aligned, numbers right-aligned)."""
     def cell(column: str, value) -> str:
         if column in NUMERIC_COLUMNS:
             text = "–" if pd.isna(value) else f"{value:,.{NUMERIC_COLUMNS[column]}f}"
@@ -251,7 +250,7 @@ def lineage_layout(lineage: dict) -> dict[str, tuple[float, float]]:
 
 
 def lineage_unverified_summary(lineage: dict) -> str:
-    """One honest sentence stating what is not verified and why."""
+    """Summarize unverified nodes and their reasons."""
     nodes = lineage.get("nodes", [])
     total = len(nodes)
     counts: dict[str, int] = {}
@@ -263,7 +262,7 @@ def lineage_unverified_summary(lineage: dict) -> str:
     parts = [f"{counts[s]} {s}" for s in ("STALE", "FAILED", "UNVERIFIED", "UNKNOWN") if counts.get(s)]
     why = []
     if counts.get("UNKNOWN"):
-        why.append("downstream TV1/TV2/TV3-quality/TV4/TV6 outputs do not record TV3 input manifest fingerprints")
+        why.append("downstream analysis outputs do not record clean/curated manifest fingerprints")
     if counts.get("STALE"):
         why.append("recorded files or upstream fingerprints changed")
     if counts.get("FAILED"):
@@ -361,6 +360,6 @@ def fault_headline(df: pd.DataFrame) -> str:
     any_caught = int((df[check_cols].eq("caught").any(axis=1) | df[verify_cols].ne("VERIFIED").any(axis=1)).sum())
     new_checks = sorted({str(x).strip() for x in df.get("needed_new_check", []) if str(x).strip()})
     if any_caught == n:
-        suffix = f"; {', '.join(new_checks)} added after first miss" if new_checks else ""
+        suffix = f"; {', '.join(new_checks)} added to close gap" if new_checks else ""
         return f"All {n} injected faults are caught ({by_check} by checks, {by_verify} by verify_layer{suffix})"
     return f"{any_caught} of {n} injected faults are caught ({by_check} by checks, {by_verify} by verify_layer)"

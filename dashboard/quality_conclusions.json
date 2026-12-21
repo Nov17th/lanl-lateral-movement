@@ -12,8 +12,8 @@
     "limits": "Thin on days 1-24, missing on days 25-26, full from day 27."
   },
   "proc": {
-    "use": "Process tab of V4 (TV6).",
-    "limits": "All 58 days, but machine accounts are not filtered yet (TV6). Days 15 and 51 have about twice the usual rows with no duplicates; cause unknown."
+    "use": "Process tab of V4 (through clean/proc).",
+    "limits": "All 58 days; machine accounts are filtered in clean/proc. Days 15 and 51 have about twice the usual rows with no duplicates; cause unknown."
   },
   "redteam": {
     "use": "Answer key for checking alerts. Not a collection, so no coverage measure.",

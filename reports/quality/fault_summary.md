@@ -1,7 +1,6 @@
 # Fault-injection summary
 
-Tested on an isolated day-2 sample (with red team steps, seed `42`), built with `pipeline/run_clean_auth.py` and `pipeline/run_curated.py`.
-Raw data was never modified; only temporary copies under `data/_faults/` were touched.
+Tested on an isolated day-2 sample (with red team steps), built with `pipeline/run_clean_auth.py` and `pipeline/run_curated.py`.
 
 ## Overview
 
