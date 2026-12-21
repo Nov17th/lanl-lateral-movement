@@ -33,7 +33,7 @@ from dashboard.views import network_rhythm as v1  # noqa: E402
 METRIC = "auth_logons"  # V1's default: successful human logons per hour
 SOURCES = ("auth", "flows", "proc", "dns")  # V8's collected sources, in the order the tile lists them
 KIND_WORD = {"account": "Account", "host": "Host"}
-TABLE_OF = {"account": ("v3_user_table", "Account alerts (Q2 + Q5)"), "host": ("v3_host_table", "Source host alerts")}
+TABLE_OF = {"account": ("v3_user_table", v3.TABS[0]), "host": ("v3_host_table", v3.TABS[1])}
 
 
 def _open(view: str) -> None:
@@ -166,10 +166,9 @@ def _decide_in_v3(kind: str, entity: str, day: int, today: int) -> None:
     table, tab = TABLE_OF[kind]
     st.session_state.setdefault(v3.PICKS_KEY, {})[table] = (str(entity), int(day))
     st.session_state.setdefault(v3.RESTORED_KEY, set()).discard(table)
-    st.session_state.pop(table, None)
     st.session_state["v3_days_back"] = max(int(st.session_state.get("v3_days_back", 1)), today - int(day) + 1)
     st.session_state["v3_search"] = ""
-    st.session_state[v3.OPEN_TAB_KEY] = tab
+    st.session_state[v3.TAB_KEY] = tab
     st.session_state["dashboard_view"] = "V3"
 
 

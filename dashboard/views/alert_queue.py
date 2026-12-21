@@ -43,20 +43,22 @@ NOT_RAISED = "not raised: the SOC blocked its logons"
 # analyst stands out; a decided alert is only ticked and greyed, so it does not draw the eye.
 FADED = "color: #94a3b8"
 STATUS = {
-    soc.OPEN: ("Awaiting decision", "background-color: #fef3c7; color: #78350f; font-weight: 600"),
+    soc.OPEN: ("Awaiting decision", "color: #b45309; font-weight: 600"),
     soc.INVESTIGATING: ("Investigating", ""),
     soc.MALICIOUS: ("✓ Malicious", None), soc.BENIGN: ("✓ Benign", None),  # None: the whole row is greyed
     WARMUP: ("Warm-up", "color: #64748b"), NOT_RAISED: ("Not raised", "color: #64748b"),
 }
 STATUS_CELL = {name: css for name, css in STATUS.values()}
 ACTION_WORDS = {soc.ISOLATE_HOST: "isolate", soc.RESET_ACCOUNT: "reset"}
-# The row chosen in each table, by alert (entity, day): Streamlit drops a table's selection while another view is
-# shown, so V3 keeps its own and selects the row again on the way back.
+# The alert chosen in each table, by (entity, day). A table's own selection is a row number: Streamlit drops it while
+# another view is shown, and it points at another alert once new alerts push the rows down. So V3 keeps the alert,
+# and selects its row again on the way back or when the rows move.
 PICKS_KEY = "v3_picks"
+TABLES_KEY = "v3_tables"  # per table: the alerts of its rows in the last run, and the version of its widget key
 RESTORED_KEY = "v3_restored"  # tables whose row was brought back without the table showing it (older Streamlit)
 CAN_PRESELECT = "selection_default" in inspect.signature(st.dataframe).parameters  # Streamlit 1.58 and later
-OPEN_TAB_KEY = "v3_open_tab"  # the tab to open on the next visit, when another view sends an alert here
-CAN_OPEN_TAB = "default" in inspect.signature(st.tabs).parameters
+TAB_KEY = "v3_tab"  # the open tab, kept while another view is shown; another view may set it
+TABS = ("Account alerts (Q2 + Q5)", "Source host alerts")
 
 def _resolve_tv4_dir() -> Path | None:
     env_out = os.environ.get("LANL_OUT")
@@ -224,14 +226,26 @@ def row_style(row: pd.Series) -> list[str]:
 
 def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str, ident: tuple[str, str]):
     """The table, and its chosen row. ident names the columns of an alert's (entity, day): the chosen alert is kept
-    by them, so coming back from another view selects it again."""
+    by them, so the tick stays on it when the analyst comes back from another view or new alerts move the rows."""
     picks = st.session_state.setdefault(PICKS_KEY, {})
     restored = st.session_state.setdefault(RESTORED_KEY, set())
+    tables = st.session_state.setdefault(TABLES_KEY, {})
     ids = [(str(e), int(d)) for e, d in zip(q[ident[0]], q[ident[1]])]
-    pos = ids.index(picks[key]) if picks.get(key) in ids else None
-    rows = _selected_rows(key)
-    back = rows is None and pos is not None  # back from another view with a row chosen
-    mark = pos if not CAN_PRESELECT and pos is not None and (back or (key in restored and not rows)) else None
+    before, version = tables.get(key, ((), 0))
+    rows = _selected_rows(f"{key}_{version}")
+    if rows is None:  # the table was not on the page in the last run: the alert kept
+        chosen = picks.get(key)
+    elif rows:  # the row ticked, in the rows the analyst saw
+        chosen = before[rows[0]] if rows[0] < len(before) else None
+    else:  # nothing ticked: cleared, or kept by a mark (older Streamlit)
+        chosen = picks.get(key) if key in restored else None
+    moved = rows is not None and tuple(ids) != tuple(before)
+    if moved and chosen is not None:  # the rows moved under the tick: a new table, ticked on the same alert
+        version += 1
+    tables[key] = (tuple(ids), version)
+    pos = ids.index(chosen) if chosen in ids else None
+    again = pos is not None and (rows is None or moved)  # select the row from code
+    mark = pos if not CAN_PRESELECT and pos is not None and (again or key in restored) else None
     display = pd.DataFrame({name: (f(q) if callable(f) else q[f]) for name, f in columns.items()})
     if mark is not None:  # older Streamlit cannot select a row from code: mark it instead
         display.insert(0, "Chosen", ["▶" if i == mark else "" for i in range(len(display))])
@@ -240,11 +254,12 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str,
     data = display.style.format(precision=2)  # a Styler shows floats with 6 decimals otherwise
     if "Status" in display.columns:
         data = data.apply(row_style, axis=1)
-    extra = {"selection_default": {"selection": {"rows": [pos]}}} if back and CAN_PRESELECT else {}
-    wide = ({c: st.column_config.TextColumn(width="medium") for c in ("Status", "Actions")}
-            if "Status" in display.columns else None)
+    extra = {"selection_default": {"selection": {"rows": [pos]}}} if again and CAN_PRESELECT else {}
+    # room for the cut-offs only once a row has some
+    wide = ({"Actions": st.column_config.TextColumn(width="medium")}
+            if "Actions" in display.columns and display["Actions"].astype(bool).any() else None)
     event = st.dataframe(data, width="stretch", hide_index=True, column_config=wide,
-                         on_select="rerun", selection_mode="single-row", key=key, **extra)
+                         on_select="rerun", selection_mode="single-row", key=f"{key}_{version}", **extra)
     rows = list(event.selection.rows) if event and hasattr(event, "selection") else []
     if rows:
         picks[key] = ids[rows[0]]
@@ -253,8 +268,9 @@ def _table(q: pd.DataFrame, columns: dict, key: str, show_rt: bool, rt_col: str,
     if mark is not None:
         restored.add(key)
         return q.iloc[mark]
-    picks.pop(key, None)  # the analyst cleared the choice, or the chosen alert left the table
     restored.discard(key)
+    if chosen is None:
+        picks.pop(key, None)  # the analyst cleared the choice; an alert out of the rows for now stays kept
     return None
 
 
@@ -404,9 +420,7 @@ def render() -> None:
     soc_col = ({"Status": lambda d: d["soc_status"].map(lambda v: STATUS.get(v, (v,))[0]),
                 "Actions": "soc_actions"} if raised is not None else {})
 
-    tab = st.session_state.pop(OPEN_TAB_KEY, None)
-    tab_user, tab_host = st.tabs(["Account alerts (Q2 + Q5)", "Source host alerts"],
-                                 **({"default": tab} if tab and CAN_OPEN_TAB else {}))
+    tab_user, tab_host = st.tabs(list(TABS), key=TAB_KEY, on_change="rerun")  # tracked, so it is kept
 
     with tab_user:
         q = visible(alerts, ("user_id", "primary_src_comp", "top_dst_comp"))

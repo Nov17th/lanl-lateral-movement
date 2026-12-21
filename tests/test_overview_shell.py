@@ -55,7 +55,8 @@ class OverviewShellTests(unittest.TestCase):
         rows = pd.DataFrame({"Status": [v3.STATUS[s][0] for s in (soc.OPEN, soc.MALICIOUS, soc.BENIGN)],
                              "Alert": ["Host C1", "Host C2", "Host C3"]})
         waiting, malicious, benign = (v3.row_style(r) for _, r in rows.iterrows())
-        self.assertIn("background-color", waiting[0])
+        self.assertIn("font-weight: 600", waiting[0])
+        self.assertNotIn("background", waiting[0])  # coloured text is enough
         self.assertEqual(waiting[1], "")
         self.assertEqual(malicious, [v3.FADED] * 2)
         self.assertEqual(benign, malicious)  # a verdict is not a colour: both only ticked and greyed
