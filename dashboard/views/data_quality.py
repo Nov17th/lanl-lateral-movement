@@ -9,15 +9,26 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from dashboard.quality_data import (QualityDataMissing, build_scorecard, coverage_headline, coverage_matrix,
-                                    load_conclusions, load_quality, redteam_days, scorecard_html, spellings)
-from dashboard.style import BLUE, AMBER, style_figure
+from dashboard.quality_data import (LINEAGE_LAYER_LABELS, QualityDataMissing, build_scorecard, coverage_headline,
+                                    coverage_matrix, fault_headline, fault_matrix_grid, lineage_ancestors,
+                                    lineage_layout, lineage_unverified_summary, load_conclusions, load_fault_matrix,
+                                    load_lineage, load_quality, redteam_days, scorecard_html, spellings)
+from dashboard.style import BLUE, TEAL, AMBER, style_figure
 
 GRAY = "#94a3b8"        # "before" and "no data"
 DARK_GRAY = "#475569"
 NO_DATA = "#cbd5e1"
 AXIS_TITLE = {"size": 14}
 SOURCE_LABELS = {"auth": "auth", "flows": "flows", "dns": "dns", "proc": "proc"}
+
+# Colorblind-safe status encoding: hue + shape + word label (never color alone).
+STATUS_STYLE = {
+    "VERIFIED": (TEAL, "circle", "●"),
+    "STALE": (AMBER, "triangle-up", "▲"),
+    "FAILED": ("#b91c1c", "x", "✕"),
+    "UNVERIFIED": ("#6d28d9", "diamond", "◆"),
+    "UNKNOWN": ("#64748b", "square", "■"),
+}
 
 
 def _tick_days() -> list[int]:
@@ -128,6 +139,196 @@ def spellings_figure(at) -> go.Figure:
     return fig
 
 
+def lineage_figure(lineage: dict, trace_view: str | None = None) -> go.Figure:
+    """Layered left-to-right lineage graph (raw -> clean -> curated -> analysis -> views)."""
+    pos = lineage_layout(lineage)
+    nodes = lineage.get("nodes", [])
+    edges = lineage.get("edges", [])
+    active_nodes, active_edges = (
+        lineage_ancestors(lineage, trace_view) if trace_view else (set(), set())
+    )
+    tracing = bool(trace_view and active_nodes)
+
+    fig = go.Figure()
+
+    # Draw dimmed edges first, then highlighted edges on top.
+    for is_hi in (False, True):
+        ex, ey = [], []
+        for edge in edges:
+            src, dst = edge["src"], edge["dst"]
+            if src not in pos or dst not in pos:
+                continue
+            hi = (not tracing) or ((src, dst) in active_edges)
+            if hi != is_hi:
+                continue
+            x0, y0 = pos[src]
+            x1, y1 = pos[dst]
+            ex.extend([x0, x1, None])
+            ey.extend([y0, y1, None])
+        if ex:
+            fig.add_trace(go.Scatter(
+                x=ex, y=ey, mode="lines", hoverinfo="skip", showlegend=False,
+                line={
+                    "width": 1.6 if is_hi else 0.9,
+                    "color": "#64748b" if (is_hi and not tracing) else ("#0f766e" if is_hi else "#e2e8f0"),
+                },
+            ))
+
+    # Draw nodes by status so each status keeps its own shape and color.
+    # Place direct labels as white-backed annotations above each marker so edges never strike through text.
+    label_annotations = []
+    for status, (color, symbol, glyph) in STATUS_STYLE.items():
+        grp = [n for n in nodes if n["status"] == status and n["id"] in pos]
+        if not grp:
+            continue
+        for is_hi in (False, True):
+            sub = [n for n in grp if ((not tracing) or (n["id"] in active_nodes)) == is_hi]
+            if not sub:
+                continue
+            hover = []
+            for n in sub:
+                parts = [f"<b>{n['label']}</b> ({n['owner']})", f"Status: {n['status']}"]
+                if n.get("rows") is not None:
+                    parts.append(f"Rows: {n['rows']:,}")
+                if n.get("checks_total") is not None:
+                    parts.append(f"Checks: {n['checks_passed']}/{n['checks_total']} passed")
+                if n.get("finished_utc"):
+                    parts.append(f"Built: {n['finished_utc']}")
+                if n.get("code_commit"):
+                    parts.append(f"Commit: {n['code_commit'][:8]}")
+                if n.get("status_reason"):
+                    parts.append(n["status_reason"])
+                hover.append("<br>".join(parts))
+
+            fig.add_trace(go.Scatter(
+                x=[pos[n["id"]][0] for n in sub],
+                y=[pos[n["id"]][1] for n in sub],
+                mode="markers",
+                marker={
+                    "symbol": symbol,
+                    "size": 14 if is_hi else 10,
+                    "color": color if is_hi else "#e2e8f0",
+                    "line": {"width": 1.3 if is_hi else 0.7, "color": "#172033" if is_hi else "#cbd5e1"},
+                },
+                hovertext=hover,
+                hovertemplate="%{hovertext}<extra></extra>",
+                name=f"{glyph} {status}",
+                showlegend=False,
+            ))
+            for n in sub:
+                nx, ny = pos[n["id"]]
+                is_view = n["layer"] == "views"
+                label_annotations.append({
+                    "x": nx,
+                    "y": ny,
+                    "xanchor": "left" if is_view else "center",
+                    "xshift": 12 if is_view else 0,
+                    "yanchor": "middle" if is_view else "bottom",
+                    "yshift": 0 if is_view else 10,
+                    "text": n["label"],
+                    "showarrow": False,
+                    "font": {"size": 11, "color": "#172033" if is_hi else "#94a3b8"},
+                    "bgcolor": "rgba(255,255,255,0.92)" if is_hi else "rgba(255,255,255,0.72)",
+                    "borderpad": 1.5,
+                })
+
+    layers = lineage.get("layers") or list(LINEAGE_LAYER_LABELS)
+    for x, layer in enumerate(layers):
+        fig.add_annotation(
+            x=float(x), y=1.11, text=f"<b>{LINEAGE_LAYER_LABELS.get(layer, layer)}</b>",
+            xanchor="left" if layer == "views" else "center",
+            xshift=12 if layer == "views" else 0,
+            showarrow=False, font={"size": 13, "color": "#172033"},
+        )
+
+    counts = lineage.get("status_counts") or {}
+    verified_n = counts.get("VERIFIED", 0)
+    total_n = len(nodes)
+    title_text = (
+        f"Tracing {trace_view} back to raw: {len(active_nodes)} nodes along its path"
+        if tracing
+        else f"{verified_n} of {total_n} pipeline nodes are VERIFIED; downstream nodes lack TV3 fingerprints"
+    )
+    legend_text = "     ".join(
+        f'<span style="color:{color}">{glyph}</span> {status} ({counts.get(status, 0)})'
+        for status, (color, _, glyph) in STATUS_STYLE.items()
+        if counts.get(status, 0) > 0
+    )
+    style_figure(fig)
+    fig.update_layout(
+        title={"text": title_text, "font": {"size": 15}, "x": 0},
+        height=660,
+        margin={"l": 20, "r": 20, "t": 100, "b": 25},
+        xaxis={"visible": False, "range": [-0.32, 4.68], "showgrid": False, "zeroline": False},
+        yaxis={"visible": False, "range": [-0.07, 1.18], "showgrid": False, "zeroline": False},
+    )
+    for ann in label_annotations:
+        fig.add_annotation(**ann)
+    fig.add_annotation(
+        x=0, y=1.07, xref="paper", yref="paper", xanchor="left", showarrow=False,
+        text=legend_text, font={"size": 12, "color": "#172033"},
+    )
+    return fig
+
+
+def fault_matrix_figure(df) -> go.Figure:
+    """Faults x check IDs (+ verify_layer) heatmap with redundant symbol coding."""
+    z, txt, hov, y_labels, new_cells = fault_matrix_grid(df, drop_all_skip=True)
+    cols = list(z.columns)
+    has_skip = bool((z == 1).any().any())
+    colorscale = [
+        [0.0, "#f8fafc"], [0.249, "#f8fafc"],   # 0: not caught
+        [0.25, "#e2e8f0"], [0.499, "#e2e8f0"],  # 1: skip
+        [0.50, "#dbeafe"], [0.749, "#dbeafe"],  # 2: caught (soft blue fill + ✓ ink)
+        [0.75, "#fef3c7"], [1.0, "#fef3c7"],    # 3: verify STALE (soft amber fill + S ink)
+    ]
+    fig = go.Figure(go.Heatmap(
+        z=z.to_numpy(), x=cols, y=y_labels,
+        zmin=0, zmax=3, colorscale=colorscale, showscale=False,
+        text=txt.to_numpy(), texttemplate="%{text}", textfont={"size": 11, "color": "#172033"},
+        customdata=hov.to_numpy(),
+        hovertemplate="%{customdata}<extra></extra>",
+        xgap=2, ygap=2,
+    ))
+    # Highlight cells where a newly added check caught a previously missed fault.
+    col_idx = {c: i for i, c in enumerate(cols)}
+    row_idx = {y: i for i, y in enumerate(y_labels)}
+    for yl, cname in new_cells:
+        xi, yi = col_idx[cname], row_idx[yl]
+        fig.add_shape(
+            type="rect", x0=xi - 0.5, x1=xi + 0.5, y0=yi - 0.5, y1=yi + 0.5,
+            line={"color": AMBER, "width": 3}, fillcolor="rgba(0,0,0,0)",
+        )
+    # Subtle divider before verify columns.
+    if "verify_clean" in col_idx:
+        xv = col_idx["verify_clean"] - 0.5
+        fig.add_shape(
+            type="line", x0=xv, x1=xv, y0=-0.5, y1=len(y_labels) - 0.5,
+            line={"color": "#475569", "width": 1.5, "dash": "dot"},
+        )
+    style_figure(fig)
+    fig.update_layout(
+        title={"text": fault_headline(df), "font": {"size": 15}, "x": 0},
+        height=560,
+        margin={"l": 20, "r": 20, "t": 85, "b": 85},
+        xaxis={"tickfont": {"size": 10}, "tickangle": -45, "showgrid": False, "side": "bottom"},
+        yaxis={"autorange": "reversed", "tickfont": {"size": 11}, "showgrid": False},
+    )
+    legend_parts = [
+        f'<span style="color:{BLUE}">■</span> ✓ caught by check',
+        f'<span style="color:{AMBER}">■</span> S flagged STALE by verify_layer',
+    ]
+    if has_skip:
+        legend_parts.append(f'<span style="color:{DARK_GRAY}">■</span> – skipped')
+    legend_parts.extend(["blank = not caught", "★ = needed new check"])
+    fig.add_annotation(
+        x=0, y=1.06, xref="paper", yref="paper", xanchor="left", showarrow=False,
+        text="    ".join(legend_parts),
+        font={"size": 12, "color": "#172033"},
+    )
+    return fig
+
+
 def render() -> None:
     st.header("V8 · Data quality")
     st.markdown("**User:** data engineer · **Question:** Which sources can be trusted, and on which days? · "
@@ -161,3 +362,25 @@ def render() -> None:
     st.plotly_chart(spellings_figure(tables["auth_type_before_after"]), width="stretch")
     st.caption("c: “?” in auth_type is not applicable outside LogOn and becomes N/A; names cut short by the source log are "
                "merged back into one. A type with no dot in one state has no rows in it.")
+
+    st.subheader("Lineage")
+    lineage = load_lineage()
+    if lineage is None:
+        st.info("Lineage file reports/lineage/lineage.json is not available yet. Run: python pipeline/build_lineage.py --out data")
+    else:
+        view_ids = [n["id"] for n in lineage.get("nodes", []) if n["layer"] == "views"]
+        choice = st.selectbox("Trace a view", ["All (no trace)", *view_ids], key="v8_trace_view")
+        traced = None if choice == "All (no trace)" else choice
+        st.plotly_chart(lineage_figure(lineage, trace_view=traced), width="stretch")
+        st.caption(lineage_unverified_summary(lineage))
+
+    st.subheader("Testing the checks")
+    fault_df = load_fault_matrix()
+    if fault_df is None:
+        st.info("Fault matrix reports/quality/fault_matrix.csv is not available yet. Run: python pipeline/fault_injection.py --out data")
+    else:
+        st.plotly_chart(fault_matrix_figure(fault_df), width="stretch")
+        st.caption("Day-2 sample with 16 injected faults (seed 42). Checks skipped on all faults because dns/proc were not "
+                   "copied into the day-2 sample (C20–C27) are omitted. ★ marks faults that required adding a new check "
+                   "(F16 led to K27); F15 was edited in place after manifest writing and is caught by verify_layer via "
+                   "the Parquet footer SHA-256.")
