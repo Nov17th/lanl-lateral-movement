@@ -389,7 +389,7 @@
     },
     {
       "id": "V2",
-      "label": "V2 \u00b7 Activity heatmap",
+      "label": "V2 \u00b7 Hourly activity",
       "layer": "views",
       "owner": "TV5",
       "rel_path": "dashboard/views/activity_heatmap.py",
@@ -440,7 +440,7 @@
     },
     {
       "id": "V5",
-      "label": "V5 \u00b7 Spread graph",
+      "label": "V5 \u00b7 Spread tree",
       "layer": "views",
       "owner": "TV1",
       "rel_path": "dashboard/views/spread_graph.py",
@@ -457,7 +457,7 @@
     },
     {
       "id": "V6",
-      "label": "V6 \u00b7 Host clusters",
+      "label": "V6 \u00b7 Machine groups",
       "layer": "views",
       "owner": "TV6",
       "rel_path": "dashboard/views/host_groups.py",
@@ -474,7 +474,7 @@
     },
     {
       "id": "V7",
-      "label": "V7 \u00b7 Thresholds",
+      "label": "V7 \u00b7 Alert budget",
       "layer": "views",
       "owner": "TV4",
       "rel_path": "dashboard/views/threshold_selection.py",
@@ -508,7 +508,7 @@
     },
     {
       "id": "V9",
-      "label": "V9 \u00b7 Scaling",
+      "label": "V9 \u00b7 Engine scaling",
       "layer": "views",
       "owner": "TV2",
       "rel_path": "dashboard/views/scaling.py",

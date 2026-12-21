@@ -38,6 +38,12 @@ class DashboardShellTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.radio(key="soc_mode_switch").value, soc.AUTO)  # kept across views
 
+    def test_the_lineage_names_the_views_as_the_menu_does(self):
+        from dashboard.app import VIEWS
+        from pipeline import lineage_spec
+        views = {n.label for n in lineage_spec.NODES if n.layer == "views"}
+        self.assertEqual(views, set(VIEWS) - {"Overview"})
+
 
 if __name__ == "__main__":
     unittest.main()
