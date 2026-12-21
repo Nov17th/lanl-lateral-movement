@@ -60,6 +60,12 @@ class OverviewShellTests(unittest.TestCase):
         self.assertEqual(malicious, [v3.FADED] * 2)
         self.assertEqual(benign, malicious)  # a verdict is not a colour: both only ticked and greyed
 
+    def test_the_network_line_is_ticked_by_whole_days(self):
+        from dashboard.views.overview import _day_ticks
+        vals, text = _day_ticks(3, 4)
+        self.assertEqual(vals[0], 3)
+        self.assertEqual(text, ["Day 3", "06:00", "12:00", "18:00", "Day 4", "06:00", "12:00", "18:00"])
+
     def test_v2_starts_on_the_day_the_first_account_left_the_host(self):
         self.assertEqual(v4.v2_start_day(pd.Series([2 * DAY + 55_349, 3 * DAY]), 4), 3)  # day 3 15:22
         self.assertEqual(v4.v2_start_day(pd.Series([100]), 4), 2)  # day 1: at least day 2, which has a history

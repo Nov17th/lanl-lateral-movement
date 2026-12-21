@@ -31,7 +31,6 @@ from dashboard.views import alert_queue as v3  # noqa: E402
 from dashboard.views import network_rhythm as v1  # noqa: E402
 
 METRIC = "auth_logons"  # V1's default: successful human logons per hour
-WINDOW_H = 48  # hours of the network line
 SOURCES = ("auth", "flows", "proc", "dns")  # V8's collected sources, in the order the tile lists them
 KIND_WORD = {"account": "Account", "host": "Host"}
 TABLE_OF = {"account": ("v3_user_table", "Account alerts (Q2 + Q5)"), "host": ("v3_host_table", "Source host alerts")}
@@ -70,41 +69,66 @@ def _network_tile(net) -> None:
         st.caption("The first hour ends at day 1 01:00.")
         return
     last = net.iloc[-1]
-    before = last["day_before"]
-    delta = f"{(last[METRIC] - before) / before:+.0%} vs day before" if before else None
+    median = last[f"{METRIC}_median"]
+    # V1's reference once it exists (day 8 on); before that, the day before
+    base, word = (median, "past median") if pd.notna(median) and median else (last["day_before"], "day before")
+    delta = f"{(last[METRIC] - base) / base:+.0%} vs {word}" if pd.notna(base) and base else None
     st.metric(f"Human logons, {int(last['hour']):02d}:00 to {int(last['hour']) + 1:02d}:00",
               f"{last[METRIC]:,.0f}", delta=delta, delta_color="off",
-              help=f"Day {int(last['day'])}: the last hour ended by the clock, against the same hour a day before.")
-    if pd.notna(last.get(f"{METRIC}_upper")):
+              help=f"Day {int(last['day'])}: the last hour ended by the clock. From day 8 against the median of the "
+                   "same hour in past weeks, as V1; before that against the same hour a day before.")
+    if pd.notna(last[f"{METRIC}_upper"]):
         above = v1.above_reference(net.tail(1), METRIC).iloc[0]
-        st.caption(f"Past weeks at this hour: median {last[f'{METRIC}_median']:,.0f}, up to "
-                   f"{last[f'{METRIC}_upper']:,.0f}. " + ("Above that range." if above else "Within it."))
+        st.caption(f"Past weeks at this hour reach {last[f'{METRIC}_upper']:,.0f}: "
+                   + ("above that range." if above else "within range."))
     else:
         st.caption("The weekly reference starts on day 8 (V1).")
 
 
-def _network_chart(net) -> None:
-    window = net.tail(WINDOW_H)
+def _day_ticks(lo: int, hi: int) -> tuple[list[float], list[str]]:
+    """Ticks every 6 hours from day lo to the end of day hi, on x = relative day (day N 00:00 is N)."""
+    vals = [lo + k / 4 for k in range((hi - lo + 1) * 4)]
+    return vals, [f"Day {int(v)}" if v == int(v) else f"{round(v % 1 * 24):02d}:00" for v in vals]
+
+
+def _network_chart(net, now: int) -> None:
+    """Yesterday and today, drawn as V1 draws them: the past weeks' median and variation once they exist (day 8 on),
+    and before that the same hours a day before."""
+    today = (max(now, 1) - 1) // clock.DAY + 1
+    lo = max(1, today - 1)
+    window = net[net["hour_bin"] >= (lo - 1) * 24]
     x = window["hour_bin"] / 24 + 1
+    median, lower, upper = (window[f"{METRIC}_{k}"] for k in ("median", "lower", "upper"))
     fig = go.Figure()
-    if window[f"{METRIC}_upper"].notna().any():
-        fig.add_trace(go.Scatter(x=x, y=window[f"{METRIC}_lower"], mode="lines", line={"width": 0},
+    valid = lower.notna() & upper.notna()
+    for n, (_, block) in enumerate(window[valid].groupby(valid.ne(valid.shift()).cumsum()[valid])):
+        bx = block["hour_bin"] / 24 + 1  # one polygon per run of hours with a reference, as V1, so none bridges a gap
+        fig.add_trace(go.Scatter(x=bx, y=block[f"{METRIC}_lower"], mode="lines", line={"width": 0},
                                  showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=x, y=window[f"{METRIC}_upper"], mode="lines", line={"width": 0}, fill="tonexty",
-                                 fillcolor="rgba(15,118,110,0.16)", name="Past weeks"))
-    fig.add_trace(go.Scatter(x=x, y=window["day_before"], mode="lines", name="Day before",
-                             line={"color": "#94a3b8", "dash": "dot", "width": 1.5},
-                             hovertemplate="Day before: %{y:,.0f}<extra></extra>"))
+        fig.add_trace(go.Scatter(x=bx, y=block[f"{METRIC}_upper"], mode="lines", line={"width": 0}, fill="tonexty",
+                                 fillcolor="rgba(15,118,110,0.16)", name="Past variation", legendgroup="ref",
+                                 showlegend=n == 0, hoverinfo="skip"))
+    if median.notna().any():
+        fig.add_trace(go.Scatter(x=x, y=median, mode="lines", name="Past median",
+                                 line={"color": "#0f766e", "dash": "dash", "width": 2},
+                                 hovertemplate="Past median: %{y:,.0f}<extra></extra>"))
+    before = window["day_before"].where(median.isna())  # only where V1 has no weekly reference yet
+    if before.notna().any():
+        fig.add_trace(go.Scatter(x=x, y=before, mode="lines", name="Day before",
+                                 line={"color": "#94a3b8", "dash": "dot", "width": 1.5},
+                                 hovertemplate="Day before: %{y:,.0f}<extra></extra>"))
     fig.add_trace(go.Scatter(x=x, y=window[METRIC], mode="lines", name="Observed",
                              line={"color": "#2563eb", "width": 2.5},
                              customdata=window[["day", "hour"]],
-                             hovertemplate="Day %{customdata[0]}, %{customdata[1]}:00<br>%{y:,.0f}<extra></extra>"))
+                             hovertemplate="Day %{customdata[0]}, %{customdata[1]:02d}:00<br>%{y:,.0f}<extra></extra>"))
     style_figure(fig)
-    fig.update_layout(height=260, margin={"l": 10, "r": 10, "t": 10, "b": 10}, xaxis_title="Relative day",
+    vals, text = _day_ticks(lo, today)
+    fig.update_xaxes(range=[lo, today + 1], tickvals=vals, ticktext=text)
+    fig.update_layout(height=260, margin={"l": 10, "r": 10, "t": 10, "b": 10},
                       yaxis_title="Logons per hour", legend={"orientation": "h", "y": 1.12, "x": 0})
     st.plotly_chart(fig, width="stretch", theme=None, key="ov_network",
-                    alt="Human logons per hour over the last two days, with the same hours a day before and the "
-                        "range of past weeks where it exists.")
+                    alt="Human logons per hour, yesterday and today up to the clock, with V1's weekly reference from "
+                        "day 8 and the same hours a day before until then.")
 
 
 def _warmup_alerts(tv4: Path, now: int, today: int) -> pd.DataFrame:
@@ -149,7 +173,7 @@ def _decide_in_v3(kind: str, entity: str, day: int, today: int) -> None:
     st.session_state["dashboard_view"] = "V3"
 
 
-def _alerts_tile(alerts: pd.DataFrame | None, warmup: bool, auto: bool) -> None:
+def _alerts_tile(alerts: pd.DataFrame | None, warmup: bool, auto: bool, today: int) -> None:
     if alerts is None:
         st.metric("Alerts", "Unknown")
         st.caption("The alert queues (tv4/) are missing.")
@@ -158,10 +182,12 @@ def _alerts_tile(alerts: pd.DataFrame | None, warmup: bool, auto: bool) -> None:
         st.metric("Alerts today, warm-up", f"{len(alerts)}")
         st.caption("The SOC starts on day 4: review only, nothing to decide.")
         return
-    waiting = alerts["status"].isin([soc.OPEN, soc.INVESTIGATING]).sum()
-    st.metric("Alerts under investigation" if auto else "Alerts awaiting decision", f"{waiting}")
-    decided = alerts["status"].isin([soc.MALICIOUS, soc.BENIGN]).sum()
-    st.caption(f"{decided} decided today" + (", by the automatic team." if auto else "."))
+    waiting = alerts["status"].isin([soc.OPEN, soc.INVESTIGATING])
+    earlier = int((waiting & (alerts["day"] < today)).sum())
+    st.metric("Alerts under investigation" if auto else "Alerts awaiting decision", f"{int(waiting.sum()):,}")
+    decided = int(alerts["status"].isin([soc.MALICIOUS, soc.BENIGN]).sum())
+    st.caption((f"{earlier:,} of them from earlier days. " if earlier else "")
+               + f"{decided} decided today" + (" by the automatic team." if auto else "."))
 
 
 def _cutoffs(run, now: int) -> pd.DataFrame:
@@ -255,16 +281,16 @@ def render() -> None:
     net = _network(now)
 
     tiles = st.columns(4, gap="medium")
-    for col, draw in zip(tiles, (lambda: _network_tile(net), lambda: _alerts_tile(alerts, warmup, auto),
+    for col, draw in zip(tiles, (lambda: _network_tile(net), lambda: _alerts_tile(alerts, warmup, auto, today),
                                  lambda: _cutoffs_tile(cut), lambda: _data_tile(today))):
         with col.container(border=True):
             draw()
 
     left, right = st.columns([1.1, 1], gap="medium")
     with left.container(border=True):
-        st.markdown("**Network: human logons per hour, last two days**")
+        st.markdown("**Network: human logons per hour, yesterday and today**")
         if net is not None and not net.empty:
-            _network_chart(net)
+            _network_chart(net, now)
         else:
             st.caption("No hour has ended yet." if net is not None else "V1's data package is missing.")
         _open_button("V1", "Open V1 Rhythm", "ov_open_v1")
