@@ -8,6 +8,7 @@ from dashboard.lanl_data import available_days, data_root, entities, host_remote
 from dashboard.style import AMBER, BLUE, style_figure
 from dashboard.spread_data import raised_at, start_of
 from dashboard.views.process_tab import render_for_entity
+from dashboard.process_data import relative_clock
 
 V2_MAX = 12  # V2 compares at most 12 entities
 
@@ -186,6 +187,9 @@ def render() -> None:
         if first.empty:
             st.info("No first-observed remote visits in the displayed events.")
         else:
+            first = first.copy()
+            event_time = relative_clock(first.pop("time_seconds"))
+            first.insert(0, "Time (relative)", "Day " + event_time["day"].astype(str) + " " + event_time["clock"])
             st.dataframe(first, hide_index=True, width="stretch",
                          alt="First observed remote visits in the displayed authentication events, including authentication type.")
     # Lazy: the process tab's queries run only while the expander is open, not at every step of the clock
